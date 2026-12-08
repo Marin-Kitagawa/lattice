@@ -265,6 +265,9 @@ impl Lattice {
         );
 
         let mut root = root;
+        if self.column_edit.is_some() {
+            root = root.child(self.column_editor(window, cx));
+        }
         if self.editor.is_some() {
             root = root.child(self.task_editor(window, cx));
         }

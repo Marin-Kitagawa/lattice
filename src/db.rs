@@ -1746,25 +1746,29 @@ impl Database {
 
     /// Columns are statuses. First load seeds the four flow columns for the account.
     pub fn load_board_columns(&self, account: i64) -> Result<Vec<Status>> {
-        let mut columns: Vec<Status> = {
-            let mut stmt = self.conn.prepare(
-                "SELECT status FROM board_columns WHERE account_id=?1 ORDER BY position, rowid",
-            )?;
-            let rows = stmt.query_map(params![account], |r| r.get::<_, String>(0))?;
-            rows.flatten().map(|s| Status::from_key(&s)).collect()
-        };
-        if columns.is_empty() {
-            for (i, status) in [Status::Todo, Status::Incomplete, Status::Done, Status::Canceled]
-                .into_iter()
-                .enumerate()
-            {
+        // Every status deserves a column. On first load (and after the v0.2
+        // upgrade) fill in any statuses the account was missing; removals made
+        // afterwards are respected.
+        let flag = format!("board_all_v2_{account}");
+        if self.get_setting(&flag).as_deref() != Some("1") {
+            for (i, status) in Status::ALL.iter().enumerate() {
                 self.conn.execute(
                     "INSERT OR IGNORE INTO board_columns (account_id,status,position) VALUES (?1,?2,?3)",
                     params![account, status.key(), i as i64],
                 )?;
-                columns.push(status);
+                self.conn.execute(
+                    "UPDATE board_columns SET position=?3 WHERE account_id=?1 AND status=?2",
+                    params![account, status.key(), i as i64],
+                )?;
             }
+            self.set_setting(&flag, "1");
         }
+
+        let mut stmt = self.conn.prepare(
+            "SELECT status FROM board_columns WHERE account_id=?1 ORDER BY position, rowid",
+        )?;
+        let rows = stmt.query_map(params![account], |r| r.get::<_, String>(0))?;
+        let columns: Vec<Status> = rows.flatten().map(|s| Status::from_key(&s)).collect();
         Ok(columns)
     }
 

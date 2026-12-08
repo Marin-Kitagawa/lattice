@@ -73,28 +73,30 @@ impl Lattice {
         } else {
             "+ COLUMN"
         };
-        actions = actions.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(11.))
-                .py(px(5.))
-                .rounded(px(if brass { 0. } else { 999. }))
-                .border_1()
-                .border_color(if self.board_add_open {
-                    c(pal.accent)
-                } else {
-                    c(pal.line_2)
-                })
-                .cursor_pointer()
-                .hover(move |s| s.bg(a(pal.accent, 0.07)))
-                .child(self.mono(add_label, if brass { 7.5 } else { 8.5 }, c(pal.text_2)))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    this.board_add_open = !this.board_add_open;
-                    cx.notify();
-                })),
-        );
+        if !self.available_columns().is_empty() {
+            actions = actions.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(11.))
+                    .py(px(5.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(if self.board_add_open {
+                        c(pal.accent)
+                    } else {
+                        c(pal.line_2)
+                    })
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.accent, 0.07)))
+                    .child(self.mono(add_label, if brass { 7.5 } else { 8.5 }, c(pal.text_2)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.board_add_open = !this.board_add_open;
+                        cx.notify();
+                    })),
+            );
+        }
         head = head.child(actions);
         col = col.child(head);
 
@@ -327,10 +329,16 @@ impl Lattice {
                         div()
                             .flex_1()
                             .min_w(px(0.))
+                            .cursor_pointer()
                             .child(self.t(
                                 status.label(),
                                 if brass { 11.5 } else { 12. },
                                 c(pal.text),
+                            ))
+                            .on_mouse_down(MouseButton::Left, cx.listener(
+                                move |this, _, window, cx| {
+                                    this.open_column_editor(status, window, cx)
+                                },
                             )),
                     )
                     .child(self.mono(
@@ -348,6 +356,21 @@ impl Lattice {
                                 if brass { 7. } else { 8. },
                                 c(pal.teal),
                             )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(18.))
+                            .h(px(18.))
+                            .rounded(px(if brass { 0. } else { 5. }))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(a(pal.accent, 0.12)))
+                            .child(icons::icon("pencil", 9.0, c(pal.text_3)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                                this.open_column_editor(status, window, cx)
+                            })),
                     )
                     .child(
                         div()

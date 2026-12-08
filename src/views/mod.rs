@@ -2,6 +2,7 @@
 
 pub(crate) mod auth;
 pub(crate) mod board;
+pub(crate) mod column;
 pub(crate) mod editor;
 pub(crate) mod habits;
 pub(crate) mod insights;

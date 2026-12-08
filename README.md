@@ -51,14 +51,19 @@ ids are remapped when the old id has been taken.
 
 ## Board
 
-- **Board** turns the statuses into columns. The default four are *to-do, incomplete, done,
-  canceled*; `+ COLUMN` adds any of the other 18 statuses as its own column (and `×` removes one).
+- **Board** turns every one of the 22 statuses into its own column, for every profile. Columns
+  wrap; remove one with `×` and bring it back with `+ COLUMN` (the button only appears while a
+  status is missing).
 - Drag a card and drop it over another column to change the task's status; drop it back where it
   was to cancel.
+- Click a column's title (or its pencil) to open the **column editor**: every task in that column
+  with `EDIT` (the full task modal), `MOVE` (a status picker that moves the task to another
+  column), and `REMOVE` (to trash). `ADD TASK TO THIS COLUMN` jumps straight into the column's
+  composer.
 - Every column has its own composer — writing a task there files it under that status
   immediately, and it shows up in **Tasks** like any other.
-- Tasks whose status is not on the board are counted in the `N off-board` chip; add that column
-  to bring them in. Columns wrap onto new rows instead of hiding off-screen.
+- Only top-level tasks appear as cards; nested tasks show as an `N nested` count and are edited
+  from the task modal.
 
 ## Task editor
 

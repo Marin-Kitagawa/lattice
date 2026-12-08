@@ -211,6 +211,9 @@ pub(crate) struct Lattice {
     pub(crate) kanban_composer: String,
     pub(crate) kanban_focus: FocusHandle,
     pub(crate) drag_task: Option<i64>,
+    pub(crate) column_edit: Option<Status>,
+    pub(crate) column_move: Option<i64>,
+    pub(crate) column_focus: FocusHandle,
 
     // time tracking
     pub(crate) time: Vec<TimeEntry>,
@@ -300,6 +303,9 @@ impl Lattice {
             kanban_composer: String::new(),
             kanban_focus: cx.focus_handle(),
             drag_task: None,
+            column_edit: None,
+            column_move: None,
+            column_focus: cx.focus_handle(),
             time: Vec::new(),
             time_edit: None,
             time_minutes: String::new(),
@@ -411,6 +417,8 @@ impl Lattice {
         self.kanban_add = None;
         self.drag_task = None;
         self.time_edit = None;
+        self.column_edit = None;
+        self.column_move = None;
         if view == Page::Board {
             self.filter = TaskFilter::All;
         }
@@ -951,6 +959,34 @@ impl Lattice {
         cx.notify();
     }
 
+    pub(crate) fn open_column_editor(
+        &mut self,
+        status: Status,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.column_edit = Some(status);
+        self.column_move = None;
+        self.column_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_column_editor(&mut self, cx: &mut Context<Self>) {
+        self.column_edit = None;
+        self.column_move = None;
+        cx.notify();
+    }
+
+    pub(crate) fn move_task_to(
+        &mut self,
+        task: i64,
+        status: Status,
+        cx: &mut Context<Self>,
+    ) {
+        self.column_move = None;
+        self.set_status(task, status, cx);
+    }
+
     pub(crate) fn cancel_kanban_add(&mut self, cx: &mut Context<Self>) {
         self.kanban_add = None;
         self.kanban_composer.clear();
@@ -1048,6 +1084,8 @@ impl Lattice {
         });
         self.editor_field = EditField::Title;
         self.time_edit = None;
+        self.column_edit = None;
+        self.column_move = None;
         self.editor_title_focus.focus(window, cx);
         cx.notify();
     }
