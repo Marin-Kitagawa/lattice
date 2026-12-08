@@ -124,6 +124,10 @@ CREATE TABLE IF NOT EXISTS habits (
     step        REAL NOT NULL DEFAULT 1,
     tone        TEXT NOT NULL DEFAULT 'accent',
     position    INTEGER NOT NULL DEFAULT 0,
+    note        TEXT NOT NULL DEFAULT '',
+    reminder    TEXT NOT NULL DEFAULT '',
+    reminder_days INTEGER NOT NULL DEFAULT 127,
+    last_notified TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL
 );
 
@@ -255,7 +259,7 @@ impl Database {
     /// losing data. The link tables become the truth; the old *_id columns are
     /// kept as a mirror so nothing that reads them breaks.
     fn migrate(&mut self) -> Result<()> {
-        let columns: [(&str, &str); 13] = [
+        let columns: [(&str, &str); 17] = [
             ("tasks", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("profiles", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("workspaces", "account_id INTEGER NOT NULL DEFAULT 1"),
@@ -269,6 +273,10 @@ impl Database {
             ("tasks", "priority TEXT NOT NULL DEFAULT 'unset'"),
             ("tasks", "area TEXT NOT NULL DEFAULT ''"),
             ("tasks", "description TEXT NOT NULL DEFAULT ''"),
+            ("habits", "note TEXT NOT NULL DEFAULT ''"),
+            ("habits", "reminder TEXT NOT NULL DEFAULT ''"),
+            ("habits", "reminder_days INTEGER NOT NULL DEFAULT 127"),
+            ("habits", "last_notified TEXT NOT NULL DEFAULT ''"),
         ];
         for (table, decl) in columns {
             let mut present = false;
@@ -276,7 +284,7 @@ impl Database {
                 let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
                 let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
                 for name in rows.flatten() {
-                    if decl.starts_with(&name) {
+                    if decl.split_whitespace().next() == Some(name.as_str()) {
                         present = true;
                     }
                 }
@@ -2636,8 +2644,8 @@ impl Database {
 
     pub fn load_habits(&self, account: i64) -> Result<Vec<Habit>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id,name,unit,goal,step,tone,position FROM habits
-             WHERE account_id=?1 ORDER BY position,id",
+            "SELECT id,name,unit,goal,step,tone,position,note,reminder,reminder_days,last_notified
+             FROM habits WHERE account_id=?1 ORDER BY position,id",
         )?;
         let rows = stmt.query_map(params![account], |r| {
             Ok(Habit {
@@ -2648,6 +2656,10 @@ impl Database {
                 step: r.get(4)?,
                 tone: r.get(5)?,
                 position: r.get(6)?,
+                note: r.get(7)?,
+                reminder: r.get(8)?,
+                reminder_days: r.get::<_, i64>(9).unwrap_or(127) as u8,
+                last_notified: r.get(10)?,
             })
         })?;
         Ok(rows.flatten().collect())
@@ -2668,11 +2680,61 @@ impl Database {
             |r| r.get(0),
         )?;
         self.conn.execute(
-            "INSERT INTO habits (account_id,name,unit,goal,step,tone,position,created_at)
-             VALUES (?1,?2,?3,?4,?5,'accent',?6,?7)",
+            "INSERT INTO habits (account_id,name,unit,goal,step,tone,position,note,reminder,reminder_days,last_notified,created_at)
+             VALUES (?1,?2,?3,?4,?5,'accent',?6,'','',127,'',?7)",
             params![account, name, unit, goal, step, pos, now],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_habit(
+        &self,
+        id: i64,
+        name: &str,
+        unit: &str,
+        goal: f64,
+        step: f64,
+        tone: &str,
+        note: &str,
+        reminder: &str,
+        reminder_days: u8,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE habits
+             SET name=?1, unit=?2, goal=?3, step=?4, tone=?5, note=?6,
+                 reminder=?7, reminder_days=?8,
+                 last_notified = CASE
+                     WHEN reminder <> ?7 OR reminder_days <> ?8 THEN ''
+                     ELSE last_notified
+                 END
+             WHERE id=?9",
+            params![
+                name.trim(),
+                unit.trim(),
+                goal.max(0.1),
+                step.max(0.1),
+                tone,
+                note,
+                reminder.trim(),
+                reminder_days as i64,
+                id
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_habit(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM habits WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn mark_habit_notified(&self, id: i64, day: &str) {
+        let _ = self.conn.execute(
+            "UPDATE habits SET last_notified=?1 WHERE id=?2",
+            params![day, id],
+        );
     }
 
     pub fn load_logs(&self) -> Result<Vec<HabitLog>> {
@@ -2759,6 +2821,27 @@ impl Database {
             "UPDATE moods SET svg=?1 WHERE id=?2",
             params![svg, id],
         )?;
+        Ok(())
+    }
+
+    pub fn update_mood(
+        &self,
+        id: i64,
+        key: &str,
+        emoji: &str,
+        note: &str,
+        svg: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE moods SET key=?1, emoji=?2, note=?3, svg=?4 WHERE id=?5",
+            params![key, emoji, note, svg, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_mood(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM moods WHERE id=?1", params![id])?;
         Ok(())
     }
 

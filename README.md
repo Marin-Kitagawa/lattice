@@ -67,7 +67,8 @@ ids are remapped when the old id has been taken.
 
 ## Task editor
 
-Click a task's title (or its pencil) to open the edit modal:
+**New task** (the top-bar button, which adapts to the current page) opens the create modal; a
+task's title or pencil opens the same modal in edit mode.
 
 - title, one-line description, status (all 22 marks in a grid), priority, and any number of
   projects;
@@ -93,10 +94,19 @@ Nothing is written until **Save changes**; Esc or Cancel discards the draft.
 
 ## Habits and mood
 
-- Habits have a name, a free-form amount and unit (“50 pages”, “4 bottles”, “1 entry”), a goal,
-  a 30-day dot grid and a consistency figure.
-- Mood entries are timestamped, carry a note, and accept an optional SVG “mark” as inline SVG
-  or a `file://` path.
+- **Habits** have a name, a free-form amount and unit ("50 pages", "4 bottles", "1 entry"), a
+  goal and a step, a colour, a weekday schedule, an intention note, and a 30-day consistency
+  strip. `New habit` opens the full create modal; each card's `EDIT` opens the same modal to
+  change, delete or re-schedule it.
+- Reminders: switch **REMINDER ON** and set a time. At that minute (on a scheduled day) an in-app
+  notification appears once, and only if the habit is still short of its goal. Editing the
+  reminder resets the day's notification.
+- **Mood** carries 78 named feelings grouped into Core, Bright, Warm, Steady, Low, Tired, Anxious,
+  Angry and Complex — each with its own emoji. The page keeps a six-mood quick row; `ALL 78
+  MOODS` and the top-bar `New mood` open the full picker with search, note, SVG mark and (for an
+  existing entry) delete. Recent entries have a pencil to re-open them.
+- Mood entries are timestamped, carry a note, and accept an optional SVG "mark" as inline SVG
+  or a `file://` path (shown as a preview in the mood editor).
 - Insights charts every status, the mood month, the habit week and the rhythm of days kept.
 
 ## Accounts

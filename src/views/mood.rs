@@ -75,7 +75,8 @@ impl Lattice {
 
         // picker
         let mut picker = div().flex().gap(px(if brass { 6. } else { 8. }));
-        for def in MOODS {
+        for key in QUICK_MOODS {
+            let def = mood_def(key);
             let active = today.as_ref().map(|m| m.key == def.key).unwrap_or(false);
             let tone = c(pal.accent);
             let mut cell = div()
@@ -240,19 +241,48 @@ impl Lattice {
                             FontWeight::SEMIBOLD
                         }),
                     )
-                    .child(self.mono(
-                        today
-                            .as_ref()
-                            .map(|m| {
-                                format!(
-                                    "LOGGED {}",
-                                    m.ts.split('T').nth(1).unwrap_or("").to_string()
-                                )
-                            })
-                            .unwrap_or_else(|| "NOT YET TODAY".into()),
-                        if brass { 7.5 } else { 8.5 },
-                        c(pal.text_3),
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(self.mono(
+                                today
+                                    .as_ref()
+                                    .map(|m| {
+                                        format!(
+                                            "LOGGED {}",
+                                            m.ts.split('T').nth(1).unwrap_or("").to_string()
+                                        )
+                                    })
+                                    .unwrap_or_else(|| "NOT YET TODAY".into()),
+                                if brass { 7.5 } else { 8.5 },
+                                c(pal.text_3),
+                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .px(px(8.))
+                                    .py(px(3.))
+                                    .rounded(px(if brass { 0. } else { 999. }))
+                                    .border_1()
+                                    .border_color(a(pal.accent, 0.4))
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(a(pal.accent, 0.08)))
+                                    .child(self.mono(
+                                        format!("ALL {} MOODS", MOODS.len()),
+                                        if brass { 7. } else { 8. },
+                                        c(pal.accent),
+                                    ))
+                                    .on_mouse_down(MouseButton::Left, cx.listener(
+                                        |this, _, window, cx| {
+                                            this.open_mood_editor(None, window, cx)
+                                        },
+                                    )),
+                            ),
+                    ),
             )
             .child(picker)
             .child(note_row)
@@ -384,7 +414,25 @@ impl Lattice {
                         format!("{:.1}", def.score),
                         if brass { 9. } else { 10. },
                         c(pal.text_3),
-                    )),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(22.))
+                            .h(px(22.))
+                            .rounded(px(if brass { 0. } else { 6. }))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(a(pal.accent, 0.09)))
+                            .child(icons::icon("pencil", 10.0, c(pal.text_3)))
+                            .on_mouse_down(MouseButton::Left, cx.listener({
+                                let entry = entry.clone();
+                                move |this, _, window, cx| {
+                                    this.open_mood_editor(Some(entry.clone()), window, cx)
+                                }
+                            })),
+                    ),
             );
         }
         if self.moods.is_empty() {

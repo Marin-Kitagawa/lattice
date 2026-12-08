@@ -447,11 +447,57 @@ impl Lattice {
                                 FontWeight::SEMIBOLD
                             }),
                     )
-                    .child(self.mono(
-                        format!("{kept} days kept"),
-                        if brass { 7. } else { 8. },
-                        c(pal.text_3),
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(3.))
+                                    .when(!habit.reminder.trim().is_empty(), |d| {
+                                        d.child(icons::icon("clock", 9.0, c(pal.teal)))
+                                    })
+                                    .when(!habit.reminder.trim().is_empty(), |d| {
+                                        d.child(self.mono(
+                                            habit.reminder.clone(),
+                                            if brass { 6.5 } else { 7.5 },
+                                            c(pal.teal),
+                                        ))
+                                    }),
+                            )
+                            .child(self.mono(
+                                format!("{kept} days kept"),
+                                if brass { 7. } else { 8. },
+                                c(pal.text_3),
+                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .h(px(22.))
+                                    .px(px(7.))
+                                    .rounded(px(if brass { 0. } else { 999. }))
+                                    .border_1()
+                                    .border_color(a(pal.line, 0.9))
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(a(pal.accent, 0.09)).border_color(c(pal.accent)))
+                                    .child(self.mono(
+                                        "EDIT",
+                                        if brass { 6.5 } else { 7.5 },
+                                        c(pal.text_2),
+                                    ))
+                                    .on_mouse_down(MouseButton::Left, cx.listener(
+                                        move |this, _, window, cx| {
+                                            cx.stop_propagation();
+                                            this.open_habit_editor(id, window, cx)
+                                        },
+                                    )),
+                            ),
+                    ),
             )
             .child(
                 div()

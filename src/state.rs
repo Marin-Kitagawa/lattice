@@ -123,9 +123,47 @@ pub(crate) struct TimeTarget {
     pub project: Option<i64>,
 }
 
-/// The task edit modal's draft. Nothing is written until Save.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum HabitField {
+    Name,
+    Unit,
+    Goal,
+    Step,
+    Reminder,
+    Note,
+}
+
+pub(crate) struct HabitEditor {
+    pub id: Option<i64>,
+    pub name: String,
+    pub unit: String,
+    pub goal: String,
+    pub step: String,
+    pub tone: String,
+    pub note: String,
+    pub reminder: String,
+    pub days: u8,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum MoodField {
+    Search,
+    Note,
+    Svg,
+}
+
+pub(crate) struct MoodEditor {
+    pub id: Option<i64>,
+    pub key: String,
+    pub note: String,
+    pub svg: String,
+    pub search: String,
+    pub ts: String,
+}
+
+/// The task edit modal's draft. `id == None` means a brand-new task.
 pub(crate) struct TaskEditor {
-    pub id: i64,
+    pub id: Option<i64>,
     pub title: String,
     pub description: String,
     pub notes: String,
@@ -192,11 +230,26 @@ pub(crate) struct Lattice {
     pub(crate) habit_form_open: bool,
     pub(crate) habit_form: String,
     pub(crate) habit_focus: FocusHandle,
+    pub(crate) habit_editor: Option<HabitEditor>,
+    pub(crate) habit_field: HabitField,
+    pub(crate) habit_name_focus: FocusHandle,
+    pub(crate) habit_unit_focus: FocusHandle,
+    pub(crate) habit_goal_focus: FocusHandle,
+    pub(crate) habit_step_focus: FocusHandle,
+    pub(crate) habit_reminder_focus: FocusHandle,
+    pub(crate) habit_note_focus: FocusHandle,
+    pub(crate) habit_editor_focus: FocusHandle,
 
     pub(crate) mood_note: String,
     pub(crate) mood_svg: String,
     pub(crate) mood_focus: FocusHandle,
     pub(crate) svg_focus: FocusHandle,
+    pub(crate) mood_editor: Option<MoodEditor>,
+    pub(crate) mood_field: MoodField,
+    pub(crate) mood_search_focus: FocusHandle,
+    pub(crate) mood_edit_note_focus: FocusHandle,
+    pub(crate) mood_edit_svg_focus: FocusHandle,
+    pub(crate) mood_editor_focus: FocusHandle,
 
     pub(crate) picker: Option<i64>,
     pub(crate) toast: Option<String>,
@@ -221,6 +274,7 @@ pub(crate) struct Lattice {
     pub(crate) time_minutes: String,
     pub(crate) time_focus: FocusHandle,
     pub(crate) _tick_task: Option<Task<()>>,
+    pub(crate) _reminder_task: Option<Task<()>>,
 
     // task editor modal
     pub(crate) editor: Option<TaskEditor>,
@@ -288,10 +342,25 @@ impl Lattice {
             habit_form_open: false,
             habit_form: String::new(),
             habit_focus: cx.focus_handle(),
+            habit_editor: None,
+            habit_field: HabitField::Name,
+            habit_name_focus: cx.focus_handle(),
+            habit_unit_focus: cx.focus_handle(),
+            habit_goal_focus: cx.focus_handle(),
+            habit_step_focus: cx.focus_handle(),
+            habit_reminder_focus: cx.focus_handle(),
+            habit_note_focus: cx.focus_handle(),
+            habit_editor_focus: cx.focus_handle(),
             mood_note: String::new(),
             mood_svg: String::new(),
             mood_focus: cx.focus_handle(),
             svg_focus: cx.focus_handle(),
+            mood_editor: None,
+            mood_field: MoodField::Search,
+            mood_search_focus: cx.focus_handle(),
+            mood_edit_note_focus: cx.focus_handle(),
+            mood_edit_svg_focus: cx.focus_handle(),
+            mood_editor_focus: cx.focus_handle(),
             picker: None,
             toast: None,
             toast_gen: 0,
@@ -311,6 +380,7 @@ impl Lattice {
             time_minutes: String::new(),
             time_focus: cx.focus_handle(),
             _tick_task: None,
+            _reminder_task: None,
             editor: None,
             editor_field: EditField::Title,
             editor_title_focus: cx.focus_handle(),
@@ -321,6 +391,8 @@ impl Lattice {
             editor_minutes_focus: cx.focus_handle(),
         };
         this.reload();
+        this.check_reminders(cx);
+        this.ensure_reminder_ticker(cx);
         this
     }
 
@@ -1067,7 +1139,7 @@ impl Lattice {
             return;
         };
         self.editor = Some(TaskEditor {
-            id: task.id,
+            id: Some(task.id),
             title: task.title,
             description: task.description,
             notes: task.note,
@@ -1095,9 +1167,45 @@ impl Lattice {
         cx.notify();
     }
 
+    pub(crate) fn open_new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let projects: Vec<i64> = self
+            .project_filter
+            .map(|id| vec![id])
+            .or_else(|| {
+                self.workspace_projects()
+                    .first()
+                    .map(|p| p.id)
+                    .or_else(|| self.profile_projects().first().map(|p| p.id))
+                    .map(|id| vec![id])
+            })
+            .unwrap_or_default();
+        self.editor = Some(TaskEditor {
+            id: None,
+            title: String::new(),
+            description: String::new(),
+            notes: String::new(),
+            status: Status::Todo,
+            priority: TaskPriority::Unset,
+            project_ids: projects,
+            tags: Vec::new(),
+            new_tags: String::new(),
+            tags_open: false,
+            preview: false,
+            subtask: String::new(),
+            minutes: String::new(),
+            error: None,
+        });
+        self.editor_field = EditField::Title;
+        self.time_edit = None;
+        self.column_edit = None;
+        self.column_move = None;
+        self.editor_title_focus.focus(window, cx);
+        cx.notify();
+    }
+
     pub(crate) fn save_editor(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.editor.as_ref() else { return };
-        let id = editor.id;
+        let id_opt = editor.id;
         let title = editor.title.trim().to_string();
         if title.is_empty() {
             if let Some(editor) = self.editor.as_mut() {
@@ -1112,6 +1220,30 @@ impl Lattice {
         let priority = editor.priority;
         let tags = editor.tags.clone();
         let projects = editor.project_ids.clone();
+
+        let id = match id_opt {
+            Some(id) => id,
+            None => {
+                let Some(account) = self.account.as_ref().map(|a| a.id) else {
+                    return;
+                };
+                match self.db.insert_task_in_status(
+                    account,
+                    None,
+                    &projects,
+                    &title,
+                    status,
+                    priority,
+                    &tags,
+                ) {
+                    Ok(id) => id,
+                    Err(err) => {
+                        self.flash(format!("Could not create: {err}"), cx);
+                        return;
+                    }
+                }
+            }
+        };
 
         if let Err(err) = self
             .db
@@ -1128,9 +1260,17 @@ impl Lattice {
             self.flash(format!("Could not save projects: {err}"), cx);
             return;
         }
+        let created = id_opt.is_none();
         self.editor = None;
         self.reload();
-        self.flash(format!("Saved · {title}"), cx);
+        self.flash(
+            if created {
+                format!("Created · {title}")
+            } else {
+                format!("Saved · {title}")
+            },
+            cx,
+        );
         cx.notify();
     }
 
@@ -1162,11 +1302,11 @@ impl Lattice {
 
     pub(crate) fn add_editor_subtask(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.editor.as_ref() else { return };
+        let Some(parent) = editor.id else { return };
         let title = editor.subtask.trim().to_string();
         if title.is_empty() {
             return;
         }
-        let parent = editor.id;
         let projects = editor.project_ids.clone();
         let Some(account) = self.account.as_ref().map(|a| a.id) else {
             return;
@@ -1373,7 +1513,7 @@ impl Lattice {
     pub(crate) fn add_editor_minutes(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.editor.as_mut() else { return };
         let raw = std::mem::take(&mut editor.minutes);
-        let id = editor.id;
+        let Some(id) = editor.id else { return };
         match parse_duration(&raw) {
             Some(seconds) if seconds > 0 => {
                 self.log_time(Some(id), None, seconds, cx);
@@ -1586,6 +1726,274 @@ impl Lattice {
         cx.notify();
     }
 
+    // ---------------------------------------------------------------- habits
+
+    pub(crate) fn habit_editor_focus(&self, field: HabitField) -> &FocusHandle {
+        match field {
+            HabitField::Name => &self.habit_name_focus,
+            HabitField::Unit => &self.habit_unit_focus,
+            HabitField::Goal => &self.habit_goal_focus,
+            HabitField::Step => &self.habit_step_focus,
+            HabitField::Reminder => &self.habit_reminder_focus,
+            HabitField::Note => &self.habit_note_focus,
+        }
+    }
+
+    pub(crate) fn open_habit_editor(
+        &mut self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(habit) = self.habits.iter().find(|h| h.id == id).cloned() else {
+            return;
+        };
+        self.habit_editor = Some(HabitEditor {
+            id: Some(habit.id),
+            name: habit.name,
+            unit: habit.unit,
+            goal: trim_num(habit.goal),
+            step: trim_num(habit.step),
+            tone: habit.tone,
+            note: habit.note,
+            reminder: habit.reminder,
+            days: habit.reminder_days,
+        });
+        self.habit_field = HabitField::Name;
+        self.habit_editor_focus.focus(window, cx);
+        self.habit_name_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_habit_editor(&mut self, cx: &mut Context<Self>) {
+        self.habit_editor = None;
+        cx.notify();
+    }
+
+    pub(crate) fn open_new_habit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.habit_editor = Some(HabitEditor {
+            id: None,
+            name: String::new(),
+            unit: String::new(),
+            goal: String::new(),
+            step: "1".to_string(),
+            tone: "accent".to_string(),
+            note: String::new(),
+            reminder: String::new(),
+            days: 127,
+        });
+        self.habit_field = HabitField::Name;
+        self.habit_editor_focus.focus(window, cx);
+        self.habit_name_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn habit_goto(
+        &mut self,
+        field: HabitField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.habit_field = field;
+        let handle = self.habit_editor_focus(field).clone();
+        handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn habit_key(
+        &mut self,
+        field: HabitField,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.habit_field = field;
+        if ev.keystroke.key == "escape" {
+            self.close_habit_editor(cx);
+            return;
+        }
+        if ev.keystroke.key == "enter" {
+            match field {
+                HabitField::Name => self.habit_goto(HabitField::Unit, window, cx),
+                HabitField::Unit => self.habit_goto(HabitField::Goal, window, cx),
+                HabitField::Goal => self.habit_goto(HabitField::Step, window, cx),
+                HabitField::Step => self.habit_goto(HabitField::Reminder, window, cx),
+                HabitField::Reminder => self.habit_goto(HabitField::Note, window, cx),
+                HabitField::Note => {
+                    if let Some(editor) = self.habit_editor.as_mut() {
+                        editor.note.push('\n');
+                    }
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        if ev.keystroke.key == "backspace" {
+            if let Some(editor) = self.habit_editor.as_mut() {
+                match field {
+                    HabitField::Name => {
+                        editor.name.pop();
+                    }
+                    HabitField::Unit => {
+                        editor.unit.pop();
+                    }
+                    HabitField::Goal => {
+                        editor.goal.pop();
+                    }
+                    HabitField::Step => {
+                        editor.step.pop();
+                    }
+                    HabitField::Reminder => {
+                        editor.reminder.pop();
+                    }
+                    HabitField::Note => {
+                        editor.note.pop();
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+        let Some(ch) = &ev.keystroke.key_char else { return };
+        if ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform {
+            return;
+        }
+        let Some(ch) = ch.chars().next() else { return };
+        if let Some(editor) = self.habit_editor.as_mut() {
+            match field {
+                HabitField::Name => editor.name.push(ch),
+                HabitField::Unit => editor.unit.push(ch),
+                HabitField::Goal => {
+                    if ch.is_ascii_digit() || ch == '.' {
+                        editor.goal.push(ch)
+                    }
+                }
+                HabitField::Step => {
+                    if ch.is_ascii_digit() || ch == '.' || ch == ':' {
+                        editor.step.push(ch)
+                    }
+                }
+                HabitField::Reminder => {
+                    if ch.is_ascii_digit() || ch == ':' {
+                        editor.reminder.push(ch)
+                    }
+                }
+                HabitField::Note => editor.note.push(ch),
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn save_habit_editor(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.habit_editor.as_ref() else {
+            return;
+        };
+        let id_opt = editor.id;
+        let name = editor.name.trim().to_string();
+        if name.is_empty() {
+            self.flash("A habit needs a name", cx);
+            return;
+        }
+        let goal = editor.goal.parse::<f64>().unwrap_or(1.0).max(0.1);
+        let step = editor.step.parse::<f64>().unwrap_or(1.0).max(0.1);
+        if !editor.reminder.is_empty() && parse_hhmm(&editor.reminder).is_none() {
+            self.flash("Reminder time should look like 07:30", cx);
+            return;
+        }
+        let id = match id_opt {
+            Some(id) => id,
+            None => {
+                let Some(account) = self.account.as_ref().map(|a| a.id) else {
+                    return;
+                };
+                match self.db.insert_habit(account, &name, &editor.unit, goal, step) {
+                    Ok(id) => id,
+                    Err(err) => {
+                        self.flash(format!("Could not create: {err}"), cx);
+                        return;
+                    }
+                }
+            }
+        };
+        if let Err(err) = self.db.update_habit(
+            id,
+            &name,
+            &editor.unit,
+            goal,
+            step,
+            &editor.tone,
+            &editor.note,
+            &editor.reminder,
+            editor.days,
+        ) {
+            self.flash(format!("Could not save: {err}"), cx);
+            return;
+        }
+        self.habit_editor = None;
+        self.reload();
+        self.flash(format!("Saved · {name}"), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn delete_habit(&mut self, id: i64, cx: &mut Context<Self>) {
+        if let Err(err) = self.db.delete_habit(id) {
+            self.flash(format!("Could not delete: {err}"), cx);
+            return;
+        }
+        self.habit_editor = None;
+        self.reload();
+        self.flash("Habit removed", cx);
+        cx.notify();
+    }
+
+    /// Fires in-app reminders for habits whose time has come and which are not
+    /// complete yet. One notification per habit per day.
+    pub(crate) fn check_reminders(&mut self, cx: &mut Context<Self>) {
+        let now = Local::now();
+        let today = day_of(0);
+        let minutes = now.hour() as i64 * 60 + now.minute() as i64;
+        let bit = 1u8 << now.weekday().num_days_from_monday();
+        let due = self
+            .habits
+            .iter()
+            .find(|habit| {
+                !habit.reminder.trim().is_empty()
+                    && habit.reminder_days & bit != 0
+                    && habit.last_notified != today
+                    && parse_hhmm(&habit.reminder).map(|m| m <= minutes).unwrap_or(false)
+                    && self.habit_today(habit.id) < habit.goal
+            })
+            .cloned();
+        if let Some(habit) = due {
+            self.db.mark_habit_notified(habit.id, &today);
+            let message = if habit.note.trim().is_empty() {
+                format!(
+                    "Reminder · {} — {} {}",
+                    habit.name,
+                    trim_num(habit.goal),
+                    habit.unit
+                )
+            } else {
+                format!("Reminder · {} — {}", habit.name, habit.note)
+            };
+            self.flash(message, cx);
+            self.reload();
+            cx.notify();
+        }
+    }
+
+    fn ensure_reminder_ticker(&mut self, cx: &mut Context<Self>) {
+        if self._reminder_task.is_some() {
+            return;
+        }
+        self._reminder_task = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(20))
+                .await;
+            let _ = this.update(cx, |state, cx| state.check_reminders(cx));
+        }));
+    }
+
     pub(crate) fn bump_habit(&mut self, id: i64, delta: f64, cx: &mut Context<Self>) {
         let habit = self.habits.iter().find(|h| h.id == id).cloned();
         let Some(habit) = habit else { return };
@@ -1660,6 +2068,187 @@ impl Lattice {
             }
             Err(err) => self.flash(format!("Could not log: {err}"), cx),
         }
+        cx.notify();
+    }
+
+    pub(crate) fn mood_editor_focus(&self, field: MoodField) -> &FocusHandle {
+        match field {
+            MoodField::Search => &self.mood_search_focus,
+            MoodField::Note => &self.mood_edit_note_focus,
+            MoodField::Svg => &self.mood_edit_svg_focus,
+        }
+    }
+
+    pub(crate) fn open_mood_editor(
+        &mut self,
+        entry: Option<MoodEntry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let today = self.mood_today().cloned();
+        let (id, key, note, svg, ts) = match entry.or(today) {
+            Some(entry) => (
+                Some(entry.id),
+                entry.key,
+                entry.note,
+                entry.svg.unwrap_or_default(),
+                entry.ts.replace('T', " · "),
+            ),
+            None => (
+                None,
+                "calm".to_string(),
+                String::new(),
+                String::new(),
+                Local::now().format("%Y-%m-%d · %H:%M").to_string(),
+            ),
+        };
+        self.mood_editor = Some(MoodEditor {
+            id,
+            key,
+            note,
+            svg,
+            search: String::new(),
+            ts,
+        });
+        self.mood_field = MoodField::Search;
+        self.mood_editor_focus.focus(window, cx);
+        self.mood_search_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_new_mood_editor(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.mood_editor = Some(MoodEditor {
+            id: None,
+            key: "calm".to_string(),
+            note: String::new(),
+            svg: String::new(),
+            search: String::new(),
+            ts: Local::now().format("%Y-%m-%d · %H:%M").to_string(),
+        });
+        self.mood_field = MoodField::Search;
+        self.mood_editor_focus.focus(window, cx);
+        self.mood_search_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_mood_editor(&mut self, cx: &mut Context<Self>) {
+        self.mood_editor = None;
+        cx.notify();
+    }
+
+    pub(crate) fn mood_goto(
+        &mut self,
+        field: MoodField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.mood_field = field;
+        let handle = self.mood_editor_focus(field).clone();
+        handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn mood_key(
+        &mut self,
+        field: MoodField,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.mood_field = field;
+        if ev.keystroke.key == "escape" {
+            self.close_mood_editor(cx);
+            return;
+        }
+        if ev.keystroke.key == "enter" {
+            match field {
+                MoodField::Search => self.mood_goto(MoodField::Note, window, cx),
+                MoodField::Note => self.mood_goto(MoodField::Svg, window, cx),
+                MoodField::Svg => self.save_mood_editor(cx),
+            }
+            return;
+        }
+        if ev.keystroke.key == "backspace" {
+            if let Some(editor) = self.mood_editor.as_mut() {
+                match field {
+                    MoodField::Search => {
+                        editor.search.pop();
+                    }
+                    MoodField::Note => {
+                        editor.note.pop();
+                    }
+                    MoodField::Svg => {
+                        editor.svg.pop();
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+        let Some(ch) = &ev.keystroke.key_char else { return };
+        if ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform {
+            return;
+        }
+        let Some(ch) = ch.chars().next() else { return };
+        if let Some(editor) = self.mood_editor.as_mut() {
+            match field {
+                MoodField::Search => editor.search.push(ch),
+                MoodField::Note => editor.note.push(ch),
+                MoodField::Svg => editor.svg.push(ch),
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn pick_mood_in_editor(&mut self, key: &str, cx: &mut Context<Self>) {
+        if let Some(editor) = self.mood_editor.as_mut() {
+            editor.key = key.to_string();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn save_mood_editor(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.mood_editor.as_ref() else {
+            return;
+        };
+        let def = mood_def(&editor.key);
+        let svg = if editor.svg.trim().is_empty() {
+            None
+        } else {
+            Some(editor.svg.trim())
+        };
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let result = match editor.id {
+            Some(id) => self
+                .db
+                .update_mood(id, def.key, def.emoji, &editor.note, svg),
+            None => self.db.insert_mood(account, def.key, def.emoji, &editor.note, svg),
+        };
+        match result {
+            Ok(_) => {
+                self.mood_editor = None;
+                self.reload();
+                self.flash(format!("Mood · {}", def.line), cx);
+            }
+            Err(err) => self.flash(format!("Could not save: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn delete_mood_entry(&mut self, id: i64, cx: &mut Context<Self>) {
+        if let Err(err) = self.db.delete_mood(id) {
+            self.flash(format!("Could not delete: {err}"), cx);
+            return;
+        }
+        self.mood_editor = None;
+        self.reload();
+        self.flash("Mood entry removed", cx);
         cx.notify();
     }
 
@@ -2200,6 +2789,7 @@ impl Lattice {
                 let count = self.moods.iter().filter(|m| m.key == def.key).count();
                 (*def, count)
             })
+            .filter(|(_, count)| *count > 0)
             .collect()
     }
 
@@ -2387,6 +2977,18 @@ pub(crate) fn parse_task_grammar(raw: &str) -> (String, Vec<String>, Option<Task
         }
     }
     (words.join(" "), tags, priority)
+}
+
+/// "07:30" → minutes since midnight.
+pub(crate) fn parse_hhmm(raw: &str) -> Option<i64> {
+    let (h, m) = raw.trim().split_once(':')?;
+    let h: i64 = h.parse().ok()?;
+    let m: i64 = m.parse().ok()?;
+    if (0..24).contains(&h) && (0..60).contains(&m) {
+        Some(h * 60 + m)
+    } else {
+        None
+    }
 }
 
 /// "25" minutes, "1.5h" hours, "90m", or "1:30".

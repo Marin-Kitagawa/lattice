@@ -526,6 +526,10 @@ pub struct Habit {
     pub step: f64,
     pub tone: String,
     pub position: i64,
+    pub note: String,
+    pub reminder: String,
+    pub reminder_days: u8,
+    pub last_notified: String,
 }
 
 #[derive(Clone, Debug)]
@@ -553,51 +557,115 @@ pub struct MoodDef {
     pub label: &'static str,
     pub score: f64,
     pub line: &'static str,
+    pub category: &'static str,
 }
 
-pub const MOODS: [MoodDef; 6] = [
-    MoodDef {
-        key: "awful",
-        emoji: "\u{1F616}",
-        label: "awful",
-        score: 1.0,
-        line: "Heavy, today.",
-    },
-    MoodDef {
-        key: "low",
-        emoji: "\u{1F615}",
-        label: "low",
-        score: 2.0,
-        line: "Running low.",
-    },
-    MoodDef {
-        key: "flat",
-        emoji: "\u{1F610}",
-        label: "flat",
-        score: 3.0,
-        line: "Flat, but here.",
-    },
-    MoodDef {
-        key: "calm",
-        emoji: "\u{1F60C}",
-        label: "calm",
-        score: 4.0,
-        line: "Calm, mostly.",
-    },
-    MoodDef {
-        key: "good",
-        emoji: "\u{1F642}",
-        label: "good",
-        score: 5.0,
-        line: "Good, gently.",
-    },
-    MoodDef {
-        key: "great",
-        emoji: "\u{1F604}",
-        label: "great",
-        score: 6.0,
-        line: "Bright, today.",
-    },
+pub const MOOD_CATEGORIES: [&str; 9] = [
+    "Core",
+    "Bright",
+    "Warm",
+    "Steady",
+    "Low",
+    "Tired",
+    "Anxious",
+    "Angry",
+    "Complex",
+];
+
+/// The six that stay on the quick row; the rest live in the mood editor.
+pub const QUICK_MOODS: [&str; 6] = ["awful", "low", "flat", "calm", "good", "great"];
+
+/// A deliberately broad emotional vocabulary, grouped by family rather than by
+/// valence — Plutchik's eight plus the everyday words Ekman and the Geneva
+/// Emotion Wheel leave out. Every one is a real option, not decoration.
+pub const MOODS: [MoodDef; 78] = [
+    // core
+    MoodDef { key: "awful", emoji: "😖", label: "awful", score: 1.0, line: "Heavy, today.", category: "Core" },
+    MoodDef { key: "low", emoji: "😔", label: "low", score: 2.0, line: "Running low.", category: "Core" },
+    MoodDef { key: "flat", emoji: "😐", label: "flat", score: 3.0, line: "Flat, but here.", category: "Core" },
+    MoodDef { key: "calm", emoji: "😌", label: "calm", score: 4.0, line: "Calm, mostly.", category: "Core" },
+    MoodDef { key: "good", emoji: "🙂", label: "good", score: 5.0, line: "Good, gently.", category: "Core" },
+    MoodDef { key: "great", emoji: "😄", label: "great", score: 6.0, line: "Bright, today.", category: "Core" },
+    // bright
+    MoodDef { key: "happy", emoji: "😊", label: "happy", score: 5.4, line: "Light and easy.", category: "Bright" },
+    MoodDef { key: "joyful", emoji: "😁", label: "joyful", score: 5.7, line: "Lit from inside.", category: "Bright" },
+    MoodDef { key: "excited", emoji: "🤩", label: "excited", score: 5.8, line: "Buzzing with it.", category: "Bright" },
+    MoodDef { key: "playful", emoji: "😜", label: "playful", score: 5.3, line: "A little silly.", category: "Bright" },
+    MoodDef { key: "amused", emoji: "😏", label: "amused", score: 4.8, line: "Quietly funny.", category: "Bright" },
+    MoodDef { key: "hopeful", emoji: "🌱", label: "hopeful", score: 4.9, line: "Something is growing.", category: "Bright" },
+    MoodDef { key: "inspired", emoji: "💡", label: "inspired", score: 5.4, line: "Ideas arriving.", category: "Bright" },
+    MoodDef { key: "motivated", emoji: "💪", label: "motivated", score: 5.1, line: "Ready to push.", category: "Bright" },
+    MoodDef { key: "curious", emoji: "🧐", label: "curious", score: 4.7, line: "Leaning in.", category: "Bright" },
+    MoodDef { key: "amazed", emoji: "🤯", label: "amazed", score: 5.2, line: "Mind wide open.", category: "Bright" },
+    MoodDef { key: "awed", emoji: "😮", label: "awed", score: 5.0, line: "Small and wide.", category: "Bright" },
+    // warm
+    MoodDef { key: "proud", emoji: "🏆", label: "proud", score: 5.2, line: "Standing taller.", category: "Warm" },
+    MoodDef { key: "grateful", emoji: "🙏", label: "grateful", score: 5.1, line: "Counting it.", category: "Warm" },
+    MoodDef { key: "loved", emoji: "🥰", label: "loved", score: 5.6, line: "Held.", category: "Warm" },
+    MoodDef { key: "affectionate", emoji: "😍", label: "affectionate", score: 5.5, line: "Soft toward someone.", category: "Warm" },
+    MoodDef { key: "tender", emoji: "🫶", label: "tender", score: 4.7, line: "Gentle edges.", category: "Warm" },
+    MoodDef { key: "moved", emoji: "🥲", label: "moved", score: 4.3, line: "Touched by it.", category: "Warm" },
+    MoodDef { key: "nostalgic", emoji: "🥹", label: "nostalgic", score: 4.0, line: "Looking back softly.", category: "Warm" },
+    // steady
+    MoodDef { key: "confident", emoji: "😎", label: "confident", score: 5.0, line: "Steady in it.", category: "Steady" },
+    MoodDef { key: "content", emoji: "☺️", label: "content", score: 4.6, line: "Enough, actually.", category: "Steady" },
+    MoodDef { key: "peaceful", emoji: "😇", label: "peaceful", score: 4.5, line: "Quiet inside.", category: "Steady" },
+    MoodDef { key: "serene", emoji: "🕊️", label: "serene", score: 4.4, line: "Nothing pulling.", category: "Steady" },
+    MoodDef { key: "relieved", emoji: "😮‍💨", label: "relieved", score: 4.2, line: "The knot let go.", category: "Steady" },
+    MoodDef { key: "focused", emoji: "🎯", label: "focused", score: 4.8, line: "One thing only.", category: "Steady" },
+    MoodDef { key: "determined", emoji: "😤", label: "determined", score: 4.6, line: "Teeth set.", category: "Steady" },
+    // low
+    MoodDef { key: "lonely", emoji: "🥺", label: "lonely", score: 2.0, line: "Too quiet.", category: "Low" },
+    MoodDef { key: "sad", emoji: "😢", label: "sad", score: 2.1, line: "It weighs.", category: "Low" },
+    MoodDef { key: "down", emoji: "😞", label: "down", score: 2.2, line: "Low ceiling.", category: "Low" },
+    MoodDef { key: "disappointed", emoji: "🫤", label: "disappointed", score: 2.4, line: "Fell short.", category: "Low" },
+    MoodDef { key: "discouraged", emoji: "😟", label: "discouraged", score: 2.3, line: "Why bother.", category: "Low" },
+    MoodDef { key: "hopeless", emoji: "😶‍🌫️", label: "hopeless", score: 1.5, line: "No door.", category: "Low" },
+    MoodDef { key: "heartbroken", emoji: "💔", label: "heartbroken", score: 1.4, line: "A clean break.", category: "Low" },
+    MoodDef { key: "grieving", emoji: "🖤", label: "grieving", score: 1.3, line: "Missing them.", category: "Low" },
+    MoodDef { key: "melancholy", emoji: "🌧️", label: "melancholy", score: 2.0, line: "Rain, inside.", category: "Low" },
+    MoodDef { key: "bored", emoji: "🥱", label: "bored", score: 2.4, line: "Nothing wants me.", category: "Low" },
+    MoodDef { key: "numb", emoji: "🫥", label: "numb", score: 2.0, line: "Blurred out.", category: "Low" },
+    MoodDef { key: "empty", emoji: "🕳️", label: "empty", score: 1.7, line: "A hollow room.", category: "Low" },
+    // tired
+    MoodDef { key: "tired", emoji: "😴", label: "tired", score: 2.2, line: "Running on empty.", category: "Tired" },
+    MoodDef { key: "exhausted", emoji: "😩", label: "exhausted", score: 1.8, line: "Bone tired.", category: "Tired" },
+    MoodDef { key: "sleepy", emoji: "😪", label: "sleepy", score: 2.5, line: "Eyelids heavy.", category: "Tired" },
+    MoodDef { key: "drained", emoji: "🪫", label: "drained", score: 1.6, line: "Nothing left.", category: "Tired" },
+    // anxious
+    MoodDef { key: "anxious", emoji: "😰", label: "anxious", score: 2.2, line: "Waiting for the drop.", category: "Anxious" },
+    MoodDef { key: "worried", emoji: "😥", label: "worried", score: 2.5, line: "What if.", category: "Anxious" },
+    MoodDef { key: "nervous", emoji: "😬", label: "nervous", score: 2.6, line: "Tight smile.", category: "Anxious" },
+    MoodDef { key: "stressed", emoji: "😫", label: "stressed", score: 2.0, line: "Too many threads.", category: "Anxious" },
+    MoodDef { key: "overwhelmed", emoji: "😵‍💫", label: "overwhelmed", score: 1.9, line: "All at once.", category: "Anxious" },
+    MoodDef { key: "tense", emoji: "😖", label: "tense", score: 2.4, line: "Held too tight.", category: "Anxious" },
+    MoodDef { key: "restless", emoji: "😵", label: "restless", score: 2.4, line: "Can't settle.", category: "Anxious" },
+    MoodDef { key: "insecure", emoji: "🫣", label: "insecure", score: 2.3, line: "Watching myself.", category: "Anxious" },
+    MoodDef { key: "afraid", emoji: "😨", label: "afraid", score: 2.0, line: "Something near.", category: "Anxious" },
+    MoodDef { key: "panicked", emoji: "😱", label: "panicked", score: 1.2, line: "Alarm.", category: "Anxious" },
+    MoodDef { key: "uneasy", emoji: "😧", label: "uneasy", score: 2.6, line: "A quiet wrong.", category: "Anxious" },
+    MoodDef { key: "overstimulated", emoji: "🫠", label: "overstimulated", score: 2.2, line: "Too much input.", category: "Anxious" },
+    // angry
+    MoodDef { key: "irritated", emoji: "😒", label: "irritated", score: 2.6, line: "Prickly.", category: "Angry" },
+    MoodDef { key: "frustrated", emoji: "😣", label: "frustrated", score: 2.2, line: "Blocked.", category: "Angry" },
+    MoodDef { key: "annoyed", emoji: "🙄", label: "annoyed", score: 2.8, line: "Eye roll.", category: "Angry" },
+    MoodDef { key: "angry", emoji: "😠", label: "angry", score: 1.8, line: "Hot.", category: "Angry" },
+    MoodDef { key: "furious", emoji: "🤬", label: "furious", score: 1.2, line: "White heat.", category: "Angry" },
+    MoodDef { key: "resentful", emoji: "😤", label: "resentful", score: 2.1, line: "Keeping score.", category: "Angry" },
+    MoodDef { key: "jealous", emoji: "🥴", label: "jealous", score: 2.4, line: "Comparing.", category: "Angry" },
+    MoodDef { key: "envious", emoji: "😑", label: "envious", score: 2.3, line: "Theirs, not mine.", category: "Angry" },
+    MoodDef { key: "disgusted", emoji: "🤢", label: "disgusted", score: 1.6, line: "Turned.", category: "Angry" },
+    MoodDef { key: "contemptuous", emoji: "🙃", label: "contemptuous", score: 2.2, line: "Above it.", category: "Angry" },
+    // complex
+    MoodDef { key: "confused", emoji: "😕", label: "confused", score: 2.8, line: "The map is missing.", category: "Complex" },
+    MoodDef { key: "conflicted", emoji: "🫥", label: "conflicted", score: 2.6, line: "Two directions.", category: "Complex" },
+    MoodDef { key: "ambivalent", emoji: "😶", label: "ambivalent", score: 3.0, line: "Both, somehow.", category: "Complex" },
+    MoodDef { key: "skeptical", emoji: "🤨", label: "skeptical", score: 3.2, line: "Not convinced.", category: "Complex" },
+    MoodDef { key: "guilty", emoji: "😳", label: "guilty", score: 1.9, line: "Carrying it.", category: "Complex" },
+    MoodDef { key: "ashamed", emoji: "😞", label: "ashamed", score: 1.7, line: "Wish to vanish.", category: "Complex" },
+    MoodDef { key: "embarrassed", emoji: "🫣", label: "embarrassed", score: 2.3, line: "Warm cheeks.", category: "Complex" },
+    MoodDef { key: "vulnerable", emoji: "🫂", label: "vulnerable", score: 3.0, line: "Open.", category: "Complex" },
+    MoodDef { key: "surprised", emoji: "😲", label: "surprised", score: 4.0, line: "Didn't see that.", category: "Complex" },
 ];
 
 pub fn mood_def(key: &str) -> MoodDef {
@@ -605,5 +673,11 @@ pub fn mood_def(key: &str) -> MoodDef {
         .iter()
         .copied()
         .find(|m| m.key == key)
-        .unwrap_or(MOODS[3])
+        .unwrap_or_else(|| {
+            MOODS
+                .iter()
+                .copied()
+                .find(|m| m.key == "calm")
+                .unwrap()
+        })
 }

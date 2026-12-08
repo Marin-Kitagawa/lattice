@@ -15,7 +15,7 @@ impl Lattice {
             return div().into_any_element();
         }
 
-        let (id, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, preview, subtask, minutes, error) = {
+        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, preview, subtask, minutes, error) = {
             let e = self.editor.as_ref().unwrap();
             (
                 e.id,
@@ -34,11 +34,15 @@ impl Lattice {
                 e.error.clone(),
             )
         };
-        let total = self.time_for_task(id);
-        let running = self
-            .running_entry()
-            .map(|e| e.task_id == Some(id))
+        let total = id_opt.map(|id| self.time_for_task(id)).unwrap_or(0);
+        let running = id_opt
+            .map(|id| {
+                self.running_entry()
+                    .map(|e| e.task_id == Some(id))
+                    .unwrap_or(false)
+            })
             .unwrap_or(false);
+        let editing = id_opt.is_some();
 
         let mut body = div()
             .flex()
@@ -333,11 +337,12 @@ impl Lattice {
             ));
         }
 
-        // subtasks
+        // subtasks + time only exist once the task exists
+        if let Some(task_id) = id_opt {
         let children: Vec<TaskItem> = self
             .tasks
             .iter()
-            .filter(|t| t.parent_id == Some(id))
+            .filter(|t| t.parent_id == Some(task_id))
             .cloned()
             .collect();
         let mut sub_col = div().flex().flex_col().gap(px(4.));
@@ -424,10 +429,13 @@ impl Lattice {
         }, cx));
         time_row = time_row.child(self.ed_small_button(
             if running { "STOP" } else { "START" },
-            move |this: &mut Self, cx: &mut Context<Self>| this.toggle_timer(Some(id), None, cx),
+            move |this: &mut Self, cx: &mut Context<Self>| {
+                this.toggle_timer(Some(task_id), None, cx)
+            },
             cx,
         ));
         body = body.child(self.ed_section("TIME", time_row));
+        }
 
         if let Some(err) = &error {
             body = body.child(
@@ -448,7 +456,9 @@ impl Lattice {
             .border_t_1()
             .border_color(a(pal.line, 0.8))
             .child(self.mono(
-                format!("EDITING · #{}", id),
+                id_opt
+                    .map(|id| format!("EDITING · #{id}"))
+                    .unwrap_or_else(|| "NEW TASK".to_string()),
                 if brass { 7. } else { 8. },
                 c(pal.text_3),
             ))
@@ -479,7 +489,11 @@ impl Lattice {
                             .bg(c(pal.accent))
                             .cursor_pointer()
                             .hover(move |s| s.bg(c(pal.accent_2)))
-                            .child(self.t("Save changes", 11.0, c(pal.on_accent)))
+                            .child(self.t(
+                                if editing { "Save changes" } else { "Create task" },
+                                11.0,
+                                c(pal.on_accent),
+                            ))
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.save_editor(cx)
                             })),
@@ -505,8 +519,10 @@ impl Lattice {
                     .justify_between()
                     .child(self.section_title(
                         "the task",
-                        "Edit task",
-                        format!("#{} · press Esc to close", id),
+                        if editing { "Edit task" } else { "New task" },
+                        id_opt
+                            .map(|id| format!("#{id} · press Esc to close"))
+                            .unwrap_or_else(|| "fills the lattice · press Esc to close".to_string()),
                     ))
                     .child(
                         div()

@@ -265,6 +265,12 @@ impl Lattice {
         );
 
         let mut root = root;
+        if self.habit_editor.is_some() {
+            root = root.child(self.habit_editor_modal(window, cx));
+        }
+        if self.mood_editor.is_some() {
+            root = root.child(self.mood_editor_modal(window, cx));
+        }
         if self.column_edit.is_some() {
             root = root.child(self.column_editor(window, cx));
         }
@@ -1284,8 +1290,16 @@ impl Lattice {
                 .border_color(c(pal.accent))
                 .cursor_pointer()
                 .child(
-                    self.t("New entry", 11.5, c(pal.accent_2))
-                        .font_weight(FontWeight::MEDIUM),
+                    self.t(
+                        match self.view {
+                            Page::Habits => "New habit",
+                            Page::Mood => "New mood",
+                            _ => "New entry",
+                        },
+                        11.5,
+                        c(pal.accent_2),
+                    )
+                    .font_weight(FontWeight::MEDIUM),
                 )
                 .child(
                     div()
@@ -1302,9 +1316,11 @@ impl Lattice {
                         .text_color(c(0x0A0D12))
                 })
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                    this.view = Page::Today;
-                    this.composer_focus.focus(window, cx);
-                    cx.notify();
+                    match this.view {
+                        Page::Habits => this.open_new_habit(window, cx),
+                        Page::Mood => this.open_new_mood_editor(window, cx),
+                        _ => this.open_new_task(window, cx),
+                    }
                 }))
         } else {
             div()
@@ -1325,14 +1341,24 @@ impl Lattice {
                 )])
                 .child(icons::icon("plus", 12.0, c(pal.on_accent)))
                 .child(
-                    self.t("New task", 12.5, c(pal.on_accent))
-                        .font_weight(FontWeight::SEMIBOLD),
+                    self.t(
+                        match self.view {
+                            Page::Habits => "New habit",
+                            Page::Mood => "New mood",
+                            _ => "New task",
+                        },
+                        12.5,
+                        c(pal.on_accent),
+                    )
+                    .font_weight(FontWeight::SEMIBOLD),
                 )
                 .hover(move |s| s.bg(c(pal.accent_2)))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                    this.view = Page::Today;
-                    this.composer_focus.focus(window, cx);
-                    cx.notify();
+                    match this.view {
+                        Page::Habits => this.open_new_habit(window, cx),
+                        Page::Mood => this.open_new_mood_editor(window, cx),
+                        _ => this.open_new_task(window, cx),
+                    }
                 }))
         };
 
@@ -1589,7 +1615,8 @@ impl Lattice {
             .flex()
             .w_full()
             .gap(px(if brass { 4. } else { 5. }));
-        for def in MOODS {
+        for key in QUICK_MOODS {
+            let def = mood_def(key);
             let active = today.as_ref().map(|m| m.key == def.key).unwrap_or(false);
             let tone = c(pal.accent);
             let mut cell = div()
