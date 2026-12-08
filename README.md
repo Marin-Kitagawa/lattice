@@ -59,13 +59,16 @@ ids are remapped when the old id has been taken.
 
 ## Accounts
 
-Sign in, or create as many ledgers on this machine as you like. Seeded accounts (password):
+Sign in, or create as many ledgers on this machine as you like.
+
+A fresh install seeds one demo ledger:
 
 | Name | Email | Password |
 | --- | --- | --- |
 | Amara | `amara@lattice.local` | `lattice` |
-| Nadia | `nadia@lattice.local` | `brasskey` |
-| Iris | `iris@lattice.local` | `irisk` |
+
+Additional ledgers (the local test database also has Nadia and Iris) are created from
+*Begin a ledger* on the sign-in card.
 
 Passwords are salted and stretched (20 000 SHA-256 rounds) in `src/db.rs`. The session is
 remembered in `settings.session`; sign out from the arrow on the account card.

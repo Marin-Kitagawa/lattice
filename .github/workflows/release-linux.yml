@@ -70,7 +70,20 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: Lattice ${{ github.ref_name }}
-          generate_release_notes: true
-          append_body: true
+          body: |
+            Native builds of Lattice for Windows, Linux and macOS.
+
+            | Platform | Asset |
+            | --- | --- |
+            | Windows | `lattice-${{ github.ref_name }}-windows-x86_64.zip` |
+            | Linux | `lattice-${{ github.ref_name }}-linux-x86_64.tar.gz` |
+            | macOS (universal) | `lattice-${{ github.ref_name }}-macos-universal.zip` |
+
+            Windows: unzip and run `lattice.exe`; the SQLite ledger lives beside it.
+            Linux: needs an X11 session and Vulkan drivers (Mesa on most desktops).
+            macOS: unsigned — right-click → Open the first time, or run
+            `xattr -dr com.apple.quarantine /path/to/lattice`.
+
+            First run seeds a demo ledger: `amara@lattice.local` / `lattice`, or begin your own.
           files: ${{ env.ASSET }}
           fail_on_unmatched_files: true
