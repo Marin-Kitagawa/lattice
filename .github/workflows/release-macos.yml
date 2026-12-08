@@ -16,7 +16,7 @@ concurrency:
 jobs:
   macos:
     name: Build & publish (universal, arm64 + x86_64)
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
