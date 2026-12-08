@@ -1,0 +1,834 @@
+//! The task edit modal: every parameter, markdown notes, tags, nesting and time.
+
+use crate::icons;
+use crate::model::*;
+use crate::state::*;
+use crate::theme::{a, c};
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+impl Lattice {
+    pub(crate) fn task_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        if self.editor.is_none() {
+            return div().into_any_element();
+        }
+
+        let (id, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, preview, subtask, minutes, error) = {
+            let e = self.editor.as_ref().unwrap();
+            (
+                e.id,
+                e.title.clone(),
+                e.description.clone(),
+                e.notes.clone(),
+                e.status,
+                e.priority,
+                e.project_ids.clone(),
+                e.tags.clone(),
+                e.new_tags.clone(),
+                e.tags_open,
+                e.preview,
+                e.subtask.clone(),
+                e.minutes.clone(),
+                e.error.clone(),
+            )
+        };
+        let total = self.time_for_task(id);
+        let running = self
+            .running_entry()
+            .map(|e| e.task_id == Some(id))
+            .unwrap_or(false);
+
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .id("editor-scroll")
+            .max_h(px(640.))
+            .overflow_y_scroll()
+            .pr(px(4.));
+
+        body = body
+            .child(self.ed_field(
+                "TITLE",
+                EditField::Title,
+                &title,
+                "What needs doing?",
+                if brass { 14. } else { 15. },
+                1,
+                window,
+                cx,
+            ))
+            .child(self.ed_field(
+                "DESCRIPTION",
+                EditField::Description,
+                &description,
+                "One line of context",
+                11.5,
+                1,
+                window,
+                cx,
+            ));
+
+        // status
+        body = body.child(self.ed_section(
+            "STATUS",
+            self.ed_status_grid(status, cx),
+        ));
+
+        // priority
+        body = body.child(self.ed_section(
+            "PRIORITY",
+            self.ed_priority_row(priority, cx),
+        ));
+
+        // projects
+        let mut project_row = div().flex().flex_wrap().gap(px(5.));
+        let mut any_project = false;
+        let mut seen: Vec<i64> = Vec::new();
+        for project in self.profile_projects() {
+            any_project = true;
+            seen.push(project.id);
+            let pid = project.id;
+            project_row = project_row.child(self.ed_toggle_chip(
+                &project.name,
+                project_ids.contains(&pid),
+                crate::theme::tone_color(&pal, &project.tone),
+                move |this: &mut Self, cx: &mut Context<Self>| {
+                    if let Some(e) = this.editor.as_mut() {
+                        if e.project_ids.contains(&pid) {
+                            e.project_ids.retain(|p| *p != pid);
+                        } else {
+                            e.project_ids.push(pid);
+                        }
+                    }
+                    cx.notify();
+                },
+                cx,
+            ));
+        }
+        for pid in &project_ids {
+            if seen.contains(pid) {
+                continue;
+            }
+            if let Some(project) = self.projects.iter().find(|p| p.id == *pid) {
+                project_row = project_row.child(self.ed_toggle_chip(
+                    &project.name,
+                    true,
+                    crate::theme::tone_color(&pal, &project.tone),
+                    {
+                        let pid = *pid;
+                        move |this: &mut Self, cx: &mut Context<Self>| {
+                            if let Some(e) = this.editor.as_mut() {
+                                e.project_ids.retain(|p| *p != pid);
+                            }
+                            cx.notify();
+                        }
+                    },
+                    cx,
+                ));
+            }
+        }
+        if !any_project {
+            project_row = project_row.child(self.mono(
+                "NO PROJECTS IN THIS PROFILE",
+                if brass { 7. } else { 8. },
+                c(pal.text_3),
+            ));
+        }
+        body = body.child(self.ed_section("PROJECTS", project_row));
+
+        // tags
+        let mut tag_heading = div().flex().items_center().gap(px(6.));
+        for tag in &tags {
+            tag_heading = tag_heading.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .px(px(7.))
+                    .py(px(3.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .bg(if brass { a(pal.blue, 0.10) } else { a(pal.blue, 0.09) })
+                    .child(self.mono(
+                        format!("#{tag}"),
+                        if brass { 7.5 } else { 8.5 },
+                        c(pal.blue),
+                    ))
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .child(icons::icon("x", 8.0, c(pal.blue)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener({
+                                    let tag = tag.clone();
+                                    move |this, _, _, cx| this.toggle_editor_tag(&tag, cx)
+                                }),
+                            ),
+                    ),
+            );
+        }
+        let mut tags_open_btn = div()
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(if brass { 0. } else { 999. }))
+            .border_1()
+            .border_color(c(pal.line_2))
+            .cursor_pointer()
+            .child(icons::icon("tag", 10.0, c(pal.text_2)))
+            .child(self.mono(
+                format!("TAGS ({})", tags.len()),
+                if brass { 7. } else { 8. },
+                c(pal.text_2),
+            ));
+        tags_open_btn = tags_open_btn.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            if let Some(e) = this.editor.as_mut() {
+                e.tags_open = !e.tags_open;
+            }
+            cx.notify();
+        }));
+        tag_heading = tag_heading.child(tags_open_btn);
+        body = body.child(self.ed_section("TAGS", tag_heading));
+
+        if tags_open {
+            let mut menu = div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .p(px(10.))
+                .rounded(px(if brass { 1. } else { 12. }))
+                .border_1()
+                .border_color(c(pal.line))
+                .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.surface_2) });
+
+            let mut all = self.tag_counts().into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+            for tag in &tags {
+                if !all.contains(tag) {
+                    all.push(tag.clone());
+                }
+            }
+            all.sort();
+            let mut chips = div().flex().flex_wrap().gap(px(5.));
+            if all.is_empty() {
+                chips = chips.child(self.mono(
+                    "NO TAGS YET · CREATE SOME BELOW",
+                    if brass { 7. } else { 8. },
+                    c(pal.text_3),
+                ));
+            }
+            for tag in all {
+                let active = tags.contains(&tag);
+                chips = chips.child(
+                    div()
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded(px(if brass { 0. } else { 999. }))
+                        .border_1()
+                        .border_color(if active { c(pal.blue) } else { a(pal.line, 0.9) })
+                        .bg(if active {
+                            if brass {
+                                a(pal.blue, 0.12)
+                            } else {
+                                c(pal.blue)
+                            }
+                        } else {
+                            a(0x000000, 0.0)
+                        })
+                        .cursor_pointer()
+                        .child(self.mono(
+                            format!("#{tag}"),
+                            if brass { 7.5 } else { 8.5 },
+                            if active {
+                                if brass {
+                                    c(pal.blue)
+                                } else {
+                                    c(pal.bg)
+                                }
+                            } else {
+                                c(pal.text_2)
+                            },
+                        ))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener({
+                                let tag = tag.clone();
+                                move |this, _, _, cx| this.toggle_editor_tag(&tag, cx)
+                            }),
+                        ),
+                );
+            }
+            menu = menu.child(chips);
+            menu = menu.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(div().flex_1().min_w(px(0.)).child(self.ed_field(
+                        "NEW TAGS · COMMA SEPARATED",
+                        EditField::NewTags,
+                        &new_tags,
+                        "print, errands, ideas",
+                        10.5,
+                        1,
+                        window,
+                        cx,
+                    )))
+                    .child(self.ed_small_button("CREATE", {
+                        move |this: &mut Self, cx: &mut Context<Self>| this.create_editor_tags(cx)
+                    }, cx)),
+            );
+            body = body.child(menu);
+        }
+
+        // notes + markdown preview
+        let mut notes_head = div().flex().items_center().gap(px(8.));
+        notes_head = notes_head.child(self.mono(
+            "NOTES · MARKDOWN",
+            if brass { 7. } else { 8. },
+            c(pal.text_3),
+        ));
+        let preview_label = if preview { "EDIT" } else { "PREVIEW" };
+        notes_head = notes_head.child(
+            div()
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(if brass { 0. } else { 5. }))
+                .cursor_pointer()
+                .hover(move |s| s.bg(a(pal.accent, 0.09)))
+                .child(self.mono(preview_label, if brass { 7. } else { 8. }, c(pal.accent)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    if let Some(e) = this.editor.as_mut() {
+                        e.preview = !e.preview;
+                    }
+                    cx.notify();
+                })),
+        );
+        body = body.child(notes_head);
+        if preview {
+            let mut boxed = div()
+                .w_full()
+                .min_h(px(120.))
+                .p(px(12.))
+                .rounded(px(if brass { 1. } else { 12. }))
+                .border_1()
+                .border_color(c(pal.line))
+                .bg(if brass { a(0xFFFFFF, 0.012) } else { c(pal.bg_soft) });
+            boxed = boxed.child(self.markdown_preview(&notes));
+            body = body.child(boxed);
+        } else {
+            body = body.child(self.ed_field(
+                "",
+                EditField::Notes,
+                &notes,
+                "Write in markdown — # heading, - bullet, **bold**, `code`",
+                12.0,
+                6,
+                window,
+                cx,
+            ));
+        }
+
+        // subtasks
+        let children: Vec<TaskItem> = self
+            .tasks
+            .iter()
+            .filter(|t| t.parent_id == Some(id))
+            .cloned()
+            .collect();
+        let mut sub_col = div().flex().flex_col().gap(px(4.));
+        for child in &children {
+            sub_col = sub_col.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .py(px(3.))
+                    .child(self.status_badge(child.status, if brass { 16. } else { 17. }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .text_size(px(if brass { 11. } else { 11.5 }))
+                            .text_color(c(pal.text_2))
+                            .child(child.title.clone())
+                            .text_ellipsis(),
+                    )
+                    .child(self.mono(
+                        format!("#{}", child.id),
+                        if brass { 7. } else { 8. },
+                        c(pal.text_3),
+                    )),
+            );
+        }
+        if children.is_empty() {
+            sub_col = sub_col.child(self.mono(
+                "NO NESTED TASKS YET",
+                if brass { 7. } else { 8. },
+                c(pal.text_3),
+            ));
+        }
+        sub_col = sub_col.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .pt(px(4.))
+                .child(div().flex_1().min_w(px(0.)).child(self.ed_field(
+                    "",
+                    EditField::Subtask,
+                    &subtask,
+                    "Add a nested task…",
+                    10.5,
+                    1,
+                    window,
+                    cx,
+                )))
+                .child(self.ed_small_button("NEST", {
+                    move |this: &mut Self, cx: &mut Context<Self>| this.add_editor_subtask(cx)
+                }, cx)),
+        );
+        body = body.child(self.ed_section(
+            &format!("NESTED TASKS ({})", children.len()),
+            sub_col,
+        ));
+
+        // time
+        let mut time_row = div().flex().items_center().gap(px(8.)).flex_wrap();
+        time_row = time_row.child(self.mono(
+            fmt_duration(total),
+            if brass { 12. } else { 12.5 },
+            c(pal.text),
+        ));
+        time_row = time_row.child(self.mono(
+            if running { "RUNNING" } else { "TRACKED" },
+            if brass { 7. } else { 8. },
+            if running { c(pal.accent) } else { c(pal.text_3) },
+        ));
+        time_row = time_row.child(div().w(px(120.)).child(self.ed_field(
+            "",
+            EditField::Minutes,
+            &minutes,
+            "25 or 1.5h",
+            10.5,
+            1,
+            window,
+            cx,
+        )));
+        time_row = time_row.child(self.ed_small_button("LOG", {
+            move |this: &mut Self, cx: &mut Context<Self>| this.add_editor_minutes(cx)
+        }, cx));
+        time_row = time_row.child(self.ed_small_button(
+            if running { "STOP" } else { "START" },
+            move |this: &mut Self, cx: &mut Context<Self>| this.toggle_timer(Some(id), None, cx),
+            cx,
+        ));
+        body = body.child(self.ed_section("TIME", time_row));
+
+        if let Some(err) = &error {
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(icons::icon("alert", 10.0, c(pal.accent)))
+                    .child(self.t(err.clone(), 10.5, c(pal.accent))),
+            );
+        }
+
+        let footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .pt(px(12.))
+            .border_t_1()
+            .border_color(a(pal.line, 0.8))
+            .child(self.mono(
+                format!("EDITING · #{}", id),
+                if brass { 7. } else { 8. },
+                c(pal.text_3),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .px(px(14.))
+                            .py(px(7.))
+                            .rounded(px(if brass { 1. } else { 999. }))
+                            .border_1()
+                            .border_color(c(pal.line_2))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(a(pal.text, 0.04)))
+                            .child(self.t("Cancel", 11.0, c(pal.text_2)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                this.close_editor(cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .px(px(16.))
+                            .py(px(7.))
+                            .rounded(px(if brass { 1. } else { 999. }))
+                            .bg(c(pal.accent))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(c(pal.accent_2)))
+                            .child(self.t("Save changes", 11.0, c(pal.on_accent)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                this.save_editor(cx)
+                            })),
+                    ),
+            );
+
+        let card = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .w(px(760.))
+            .max_h(px(760.))
+            .p(px(if brass { 22. } else { 24. }))
+            .rounded(px(if brass { 2. } else { 20. }))
+            .border_1()
+            .border_color(if brass { c(pal.line) } else { c(pal.line_2) })
+            .bg(if brass { c(pal.surface) } else { c(pal.surface) })
+            .shadow(vec![crate::app::bs(px(0.), px(24.), px(60.), px(-26.), a(pal.shadow, 0.45))])
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(self.section_title(
+                        "the task",
+                        "Edit task",
+                        format!("#{} · press Esc to close", id),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(26.))
+                            .h(px(26.))
+                            .rounded(px(if brass { 1. } else { 7. }))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(a(pal.accent, 0.10)))
+                            .child(icons::icon("x", 13.0, c(pal.text_2)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                this.close_editor(cx)
+                            })),
+                    ),
+            )
+            .child(body)
+            .child(footer);
+
+        div()
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .size_full()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(if brass {
+                a(0x000000, 0.62)
+            } else {
+                a(0x372A22, 0.38)
+            })
+            .child(card)
+            .into_any_element()
+    }
+
+    // ------------------------------------------------------------- pieces
+
+    fn ed_section(&self, label: &str, content: impl IntoElement) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .child(self.mono(
+                label.to_string(),
+                if brass { 7. } else { 8. },
+                c(pal.text_3),
+            ))
+            .child(content)
+            .into_any_element()
+    }
+
+    fn ed_field(
+        &self,
+        label: &str,
+        field: EditField,
+        value: &str,
+        placeholder: &str,
+        size: f32,
+        rows: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let handle = self.editor_focus(field).clone();
+        let focused = handle.is_focused(window);
+        let empty = value.trim().is_empty();
+
+        let mut text_col = div().flex().flex_col();
+        for line in value.split('\n') {
+            text_col = text_col.child(
+                div()
+                    .min_h(px(size * 1.45))
+                    .text_size(px(size))
+                    .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
+                    .child(if line.is_empty() && value.is_empty() {
+                        placeholder.to_string()
+                    } else if line.is_empty() {
+                        " ".to_string()
+                    } else {
+                        line.to_string()
+                    }),
+            );
+        }
+        if focused {
+            text_col = text_col.child(div().w(px(1.2)).h(px(size)).bg(c(pal.accent)));
+        }
+
+        let mut boxed = div()
+            .flex()
+            .flex_col()
+            .min_h(px(size * 1.45 * rows as f32 + 14.))
+            .px(px(if brass { 10. } else { 12. }))
+            .py(px(if brass { 8. } else { 9. }))
+            .rounded(px(if brass { 1. } else { 10. }))
+            .border_1()
+            .border_color(if focused { c(pal.accent) } else { c(pal.line) })
+            .bg(if brass { a(0xFFFFFF, 0.015) } else { c(pal.bg_soft) })
+            .cursor_text()
+            .track_focus(&handle)
+            .child(text_col)
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                this.editor_field = field;
+                let handle = this.editor_focus(field).clone();
+                handle.focus(window, cx);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
+                this.editor_key(field, ev, window, cx);
+            }));
+
+        if !label.is_empty() {
+            boxed = div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(self.mono(
+                    label.to_string(),
+                    if brass { 6.5 } else { 7.5 },
+                    c(pal.text_3),
+                ))
+                .child(boxed);
+        }
+        boxed.into_any_element()
+    }
+
+    fn ed_toggle_chip(
+        &self,
+        label: &str,
+        active: bool,
+        tone: Hsla,
+        toggle: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        div()
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .px(px(8.))
+            .py(px(3.5))
+            .rounded(px(if brass { 0. } else { 999. }))
+            .border_1()
+            .border_color(if active { tone } else { a(pal.line, 0.9) })
+            .bg(if active {
+                if brass {
+                    tone.opacity(0.12)
+                } else {
+                    tone
+                }
+            } else {
+                a(0x000000, 0.0)
+            })
+            .cursor_pointer()
+            .child(
+                div()
+                    .w(px(5.))
+                    .h(px(5.))
+                    .rounded(px(2.5))
+                    .bg(if active && !brass { c(pal.bg) } else { tone }),
+            )
+            .child(self.t(
+                label.to_string(),
+                if brass { 9. } else { 9.5 },
+                if active {
+                    if brass {
+                        tone
+                    } else {
+                        c(pal.bg)
+                    }
+                } else {
+                    c(pal.text_2)
+                },
+            ))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                toggle(this, cx)
+            }))
+            .into_any_element()
+    }
+
+    fn ed_small_button(
+        &self,
+        label: &str,
+        action: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(if brass { 24. } else { 26. }))
+            .px(px(10.))
+            .rounded(px(if brass { 1. } else { 999. }))
+            .border_1()
+            .border_color(c(pal.line_2))
+            .cursor_pointer()
+            .hover(move |s| s.bg(a(pal.accent, 0.08)))
+            .child(self.mono(
+                label.to_string(),
+                if brass { 7. } else { 8. },
+                c(pal.text_2),
+            ))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| action(this, cx)))
+            .into_any_element()
+    }
+
+    fn ed_status_grid(&self, current: Status, cx: &mut Context<Self>) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let mut grid = div().flex().flex_col().gap(px(3.));
+        for chunk in Status::ALL.chunks(6) {
+            let mut row = div().flex().gap(px(3.));
+            for &status in chunk {
+                let active = status == current;
+                let mut cell = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .w(px(if brass { 112. } else { 114. }))
+                    .h(px(if brass { 24. } else { 26. }))
+                    .px(px(4.))
+                    .rounded(px(if brass { 0. } else { 6. }))
+                    .cursor_pointer()
+                    .child(self.status_badge(status, if brass { 14. } else { 15. }))
+                    .child(self.mono(
+                        status.code(),
+                        if brass { 6.5 } else { 7.5 },
+                        if active { c(pal.text) } else { c(pal.text_3) },
+                    ))
+                    .child(
+                        div().flex_1().min_w(px(0.)).child(
+                            self.t(
+                                status.label(),
+                                if brass { 8.5 } else { 9. },
+                                if active { c(pal.text) } else { c(pal.text_2) },
+                            )
+                            .text_ellipsis(),
+                        ),
+                    );
+                if active {
+                    cell = cell.bg(if brass {
+                        a(pal.accent, 0.10)
+                    } else {
+                        c(pal.accent_bg)
+                    });
+                } else {
+                    cell = cell.hover(move |s| {
+                        s.bg(if brass {
+                            a(pal.accent, 0.05)
+                        } else {
+                            a(0xFFFFFF, 0.7)
+                        })
+                    });
+                }
+                row = row.child(cell.on_mouse_down(MouseButton::Left, cx.listener(
+                    move |this, _, _, cx| {
+                        if let Some(e) = this.editor.as_mut() {
+                            e.status = status;
+                        }
+                        cx.notify();
+                    },
+                )));
+            }
+            grid = grid.child(row);
+        }
+        grid.into_any_element()
+    }
+
+    fn ed_priority_row(&self, current: TaskPriority, cx: &mut Context<Self>) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let mut row = div().flex().items_center().gap(px(5.));
+        for priority in TaskPriority::ALL {
+            let active = priority == current;
+            let tone = priority_color(&pal, priority);
+            let label = format!("{} {}", priority.code(), priority.label());
+            row = row.child(
+                div()
+                    .px(px(8.))
+                    .py(px(3.5))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(if active { tone } else { a(pal.line, 0.9) })
+                    .bg(if active {
+                        if brass {
+                            tone.opacity(0.12)
+                        } else {
+                            tone
+                        }
+                    } else {
+                        a(0x000000, 0.0)
+                    })
+                    .cursor_pointer()
+                    .child(self.mono(
+                        label,
+                        if brass { 7.5 } else { 8.5 },
+                        if active {
+                            if brass {
+                                tone
+                            } else {
+                                c(pal.bg)
+                            }
+                        } else {
+                            c(pal.text_2)
+                        },
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(e) = this.editor.as_mut() {
+                            e.priority = priority;
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        row.into_any_element()
+    }
+}

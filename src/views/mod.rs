@@ -1,8 +1,11 @@
 //! Everything that draws inside the main column.
 
 pub(crate) mod auth;
+pub(crate) mod board;
+pub(crate) mod editor;
 pub(crate) mod habits;
 pub(crate) mod insights;
+pub(crate) mod markdown;
 pub(crate) mod mood;
 pub(crate) mod structure;
 pub(crate) mod tasks;
@@ -52,7 +55,11 @@ impl Lattice {
                 FontWeight::MEDIUM
             })
             .max_w(px(if brass { 430. } else { 400. }))
-            .text_ellipsis();
+            .text_ellipsis()
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                this.open_editor(id, window, cx)
+            }));
         if done || canceled {
             title = title.line_through();
         }
@@ -130,9 +137,26 @@ impl Lattice {
             .flex()
             .items_center()
             .gap(px(4.))
+            .child(self.task_time_chip(id, cx))
             .child(priority_chip.on_mouse_down(MouseButton::Left, cx.listener(
                 move |this, _, _, cx| this.cycle_priority(id, cx),
             )))
+            .child(
+                div()
+                    .id(("edit", id as usize))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(22.))
+                    .h(px(22.))
+                    .rounded(px(if brass { 1. } else { 8. }))
+                    .cursor_pointer()
+                    .child(icons::icon("pencil", 11.0, c(pal.text_3)))
+                    .hover(move |s| s.bg(a(pal.accent, 0.08)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                        this.open_editor(id, window, cx)
+                    })),
+            )
             .child(
                 div()
                     .id(("nest", id as usize))
@@ -204,8 +228,20 @@ impl Lattice {
             });
         }
 
-        let _ = window;
-        row.into_any_element()
+        let mut stack = div().flex().flex_col();
+        stack = stack.child(row);
+        if let Some(target) = self.time_edit {
+            if target.task == Some(id) {
+                stack = stack.child(
+                    div()
+                        .pl(px(8. + depth as f32 * 20.))
+                        .pr(px(8.))
+                        .pb(px(5.))
+                        .child(self.time_drawer(target, window, cx)),
+                );
+            }
+        }
+        stack.into_any_element()
     }
 
     pub(crate) fn task_tree(
@@ -521,6 +557,192 @@ impl Lattice {
         );
 
         field.into_any_element()
+    }
+
+    // ------------------------------------------------------------- time drawer
+
+    /// The little clock + total shown on every task row and board card.
+    pub(crate) fn task_time_chip(&mut self, id: i64, cx: &mut Context<Self>) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let total = self.time_for_task(id);
+        let running = self
+            .running_entry()
+            .map(|e| e.task_id == Some(id))
+            .unwrap_or(false);
+        let shown = if running {
+            fmt_duration(self.running_entry().map(|e| e.elapsed()).unwrap_or(0))
+        } else {
+            fmt_duration(total)
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .px(px(5.))
+            .py(px(2.))
+            .rounded(px(if brass { 0. } else { 999. }))
+            .cursor_pointer()
+            .hover(move |s| s.bg(a(pal.teal, 0.10)))
+            .child(icons::icon(
+                "clock",
+                9.5,
+                if running { c(pal.accent) } else { c(pal.text_3) },
+            ))
+            .child(self.mono(
+                shown,
+                if brass { 6.5 } else { 7.5 },
+                if running { c(pal.accent) } else { c(pal.text_3) },
+            ))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                this.open_time(Some(id), None, window, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// Play/pause for a task or a project.
+    pub(crate) fn timer_button(
+        &mut self,
+        task: Option<i64>,
+        project: Option<i64>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let running = self
+            .running_entry()
+            .map(|e| (e.task_id, e.project_id) == (task, project))
+            .unwrap_or(false);
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(20.))
+            .h(px(20.))
+            .rounded(px(if brass { 0. } else { 6. }))
+            .cursor_pointer()
+            .hover(move |s| s.bg(a(pal.accent, 0.10)))
+            .child(icons::icon(
+                if running { "pause" } else { "play" },
+                9.5,
+                if running { c(pal.accent) } else { c(pal.text_3) },
+            ))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                this.toggle_timer(task, project, cx)
+            }))
+            .into_any_element()
+    }
+
+    /// The in-place time entry strip, opened from a row, card or project.
+    pub(crate) fn time_drawer(
+        &mut self,
+        target: TimeTarget,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let focused = self.time_focus.is_focused(window);
+        let total = match (target.task, target.project) {
+            (Some(task), _) => self.time_for_task(task),
+            (None, Some(project)) => self.time_for_project(project),
+            _ => 0,
+        };
+        let running = self
+            .running_entry()
+            .map(|e| (e.task_id, e.project_id) == (target.task, target.project))
+            .unwrap_or(false);
+
+        let field = div()
+            .flex()
+            .items_center()
+            .w(px(84.))
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(px(if brass { 0. } else { 7. }))
+            .border_1()
+            .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
+            .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
+            .cursor_text()
+            .track_focus(&self.time_focus)
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(if brass { 10. } else { 11. }))
+                    .text_color(c(pal.text))
+                    .child(if self.time_minutes.is_empty() {
+                        "15".to_string()
+                    } else {
+                        self.time_minutes.clone()
+                    }),
+            )
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.time_focus.focus(window, cx);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                this.time_key(ev, window, cx)
+            }));
+
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(7.))
+            .p(px(if brass { 8. } else { 9. }))
+            .rounded(px(if brass { 1. } else { 12. }))
+            .border_1()
+            .border_color(if brass {
+                c(pal.accent_dim)
+            } else {
+                c(pal.line_2)
+            })
+            .bg(if brass {
+                a(pal.surface, 0.6)
+            } else {
+                c(pal.surface_2)
+            })
+            .child(self.mono(
+                "TIME",
+                if brass { 6.5 } else { 7.5 },
+                c(pal.text_3),
+            ))
+            .child(self.mono(
+                fmt_duration(total),
+                if brass { 9. } else { 10. },
+                c(pal.text),
+            ))
+            .child(field)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(22.))
+                    .px(px(9.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .bg(c(pal.accent))
+                    .cursor_pointer()
+                    .child(self.mono("LOG", if brass { 6.5 } else { 7.5 }, c(pal.on_accent)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.add_time_from_drawer(cx)
+                    })),
+            )
+            .child(self.timer_button(target.task, target.project, cx))
+            .child(self.mono(
+                if running { "RUNNING" } else { "MIN · 1.5H OK" },
+                if brass { 6. } else { 7. },
+                if running { c(pal.accent) } else { c(pal.text_3) },
+            ))
+            .child(
+                div()
+                    .cursor_pointer()
+                    .child(icons::icon("x", 10.0, c(pal.text_3)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.close_time(cx)
+                    })),
+            )
+            .into_any_element()
     }
 
     // -------------------------------------------------------- status palette

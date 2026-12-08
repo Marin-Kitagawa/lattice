@@ -392,6 +392,7 @@ pub struct TaskItem {
     pub project_ids: Vec<i64>,
     pub project: String,
     pub title: String,
+    pub description: String,
     pub status: Status,
     pub priority: TaskPriority,
     pub tags: Vec<String>,
@@ -401,6 +402,39 @@ pub struct TaskItem {
     pub created_at: String,
     pub updated_at: String,
     pub done_at: Option<String>,
+}
+
+/// One span of tracked time. A running entry has `ended_at == None` and its
+/// elapsed seconds are computed from `started_at` at render time.
+#[derive(Clone, Debug)]
+pub struct TimeEntry {
+    pub id: i64,
+    pub task_id: Option<i64>,
+    pub project_id: Option<i64>,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    pub seconds: i64,
+}
+
+impl TimeEntry {
+    pub fn running(&self) -> bool {
+        self.ended_at.is_none()
+    }
+
+    /// Seconds this entry represents right now (ticks while running).
+    pub fn elapsed(&self) -> i64 {
+        if !self.running() {
+            return self.seconds.max(0);
+        }
+        let started = chrono::NaiveDateTime::parse_from_str(&self.started_at, "%Y-%m-%dT%H:%M:%S");
+        match started {
+            Ok(start) => {
+                let now = chrono::Local::now().naive_local();
+                (now - start).num_seconds().max(0)
+            }
+            Err(_) => 0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

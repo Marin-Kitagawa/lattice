@@ -40,6 +40,12 @@ fn body(name: &str) -> &'static str {
         "alert" => "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7.5v5.5\"/><circle cx=\"12\" cy=\"16.6\" r=\".9\" fill=\"currentColor\" stroke=\"none\"/>",
         "arrow-right" => "<path d=\"M4 12h15M13 6l6 6-6 6\"/>",
         "arrow-left" => "<path d=\"M20 12H5M11 6l-6 6 6 6\"/>",
+        "board" => "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M9 4v16M15 4v16\"/>",
+        "play" => "<path d=\"M8 5.5v13l11-6.5z\"/>",
+        "pause" => "<path d=\"M9 5v14M15 5v14\"/>",
+        "tag" => "<path d=\"M20 12.5L12.5 20 4 11.5V5h6.5L20 12.5z\"/><circle cx=\"8.2\" cy=\"8.2\" r=\"1.2\" fill=\"currentColor\" stroke=\"none\"/>",
+        "note" => "<path d=\"M5 3h9l5 5v13H5z\"/><path d=\"M14 3v5h5M8 12h8M8 16h5\"/>",
+        "grip" => "<circle cx=\"9\" cy=\"7\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"15\" cy=\"7\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"9\" cy=\"12\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"15\" cy=\"12\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"9\" cy=\"17\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"15\" cy=\"17\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/>",
         _ => "",
     }
 }

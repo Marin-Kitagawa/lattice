@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 use crate::model::{
-    Account, Habit, HabitLog, MoodEntry, Profile, Project, Status, TaskItem, TaskPriority, TrashItem,
-    TrashKind, Workspace,
+    Account, Habit, HabitLog, MoodEntry, Profile, Project, Status, TaskItem, TaskPriority, TimeEntry,
+    TrashItem, TrashKind, Workspace,
 };
 
 const SCHEMA: &str = r#"
@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     parent_id   INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
     project_id  INTEGER REFERENCES projects(id) ON DELETE SET NULL,
     title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'todo',
     priority    TEXT NOT NULL DEFAULT 'unset',
     area        TEXT NOT NULL DEFAULT '',
@@ -149,6 +150,28 @@ CREATE TABLE IF NOT EXISTS settings (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL
 );
+
+-- One column per status on the Kanban board; seeded per account on first load.
+CREATE TABLE IF NOT EXISTS board_columns (
+    account_id  INTEGER NOT NULL,
+    status      TEXT NOT NULL,
+    position    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, status)
+);
+
+-- Tracked time, one row per span. ended_at NULL means the timer is running.
+CREATE TABLE IF NOT EXISTS task_time (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    task_id     INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+    project_id  INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+    started_at  TEXT NOT NULL,
+    ended_at    TEXT,
+    seconds     INTEGER NOT NULL DEFAULT 0,
+    note        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_task_time_account ON task_time(account_id);
+CREATE INDEX IF NOT EXISTS idx_task_time_task ON task_time(task_id);
 "#;
 
 pub struct Database {
@@ -190,6 +213,12 @@ fn now_stamp() -> String {
     Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
+fn elapsed_seconds(start: &str) -> i64 {
+    chrono::NaiveDateTime::parse_from_str(start, "%Y-%m-%dT%H:%M:%S")
+        .map(|start| (Local::now().naive_local() - start).num_seconds().max(0))
+        .unwrap_or(0)
+}
+
 fn day_stamp(days_ago: i64) -> String {
     (Local::now() - Duration::days(days_ago))
         .format("%Y-%m-%d")
@@ -226,7 +255,7 @@ impl Database {
     /// losing data. The link tables become the truth; the old *_id columns are
     /// kept as a mirror so nothing that reads them breaks.
     fn migrate(&mut self) -> Result<()> {
-        let columns: [(&str, &str); 12] = [
+        let columns: [(&str, &str); 13] = [
             ("tasks", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("profiles", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("workspaces", "account_id INTEGER NOT NULL DEFAULT 1"),
@@ -239,6 +268,7 @@ impl Database {
             ("tasks", "project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL"),
             ("tasks", "priority TEXT NOT NULL DEFAULT 'unset'"),
             ("tasks", "area TEXT NOT NULL DEFAULT ''"),
+            ("tasks", "description TEXT NOT NULL DEFAULT ''"),
         ];
         for (table, decl) in columns {
             let mut present = false;
@@ -1206,7 +1236,7 @@ impl Database {
         }
 
         let mut stmt = self.conn.prepare(
-            "SELECT t.id,t.parent_id,t.title,t.status,t.priority,t.time_label,t.note,
+            "SELECT t.id,t.parent_id,t.title,t.description,t.status,t.priority,t.time_label,t.note,
                     t.position,t.created_at,t.updated_at,t.done_at
              FROM tasks t
              WHERE t.account_id = ?1
@@ -1221,15 +1251,16 @@ impl Database {
                 project_ids: project_ids.get(&id).cloned().unwrap_or_default(),
                 project: projects.first().cloned().unwrap_or_default(),
                 title: r.get(2)?,
-                status: Status::from_key(&r.get::<_, String>(3)?),
-                priority: TaskPriority::from_key(&r.get::<_, String>(4)?),
+                description: r.get(3)?,
+                status: Status::from_key(&r.get::<_, String>(4)?),
+                priority: TaskPriority::from_key(&r.get::<_, String>(5)?),
                 tags: tags.get(&id).cloned().unwrap_or_default(),
-                time_label: r.get(5)?,
-                note: r.get(6)?,
-                position: r.get(7)?,
-                created_at: r.get(8)?,
-                updated_at: r.get(9)?,
-                done_at: r.get(10)?,
+                time_label: r.get(6)?,
+                note: r.get(7)?,
+                position: r.get(8)?,
+                created_at: r.get(9)?,
+                updated_at: r.get(10)?,
+                done_at: r.get(11)?,
             })
         })?;
         Ok(rows.flatten().collect())
@@ -1244,6 +1275,20 @@ impl Database {
         priority: TaskPriority,
         tags: &[String],
     ) -> Result<i64> {
+        self.insert_task_in_status(account, parent, projects, title, Status::Todo, priority, tags)
+    }
+
+    /// Same, but lands the task directly in a Kanban column's status.
+    pub fn insert_task_in_status(
+        &self,
+        account: i64,
+        parent: Option<i64>,
+        projects: &[i64],
+        title: &str,
+        status: Status,
+        priority: TaskPriority,
+        tags: &[String],
+    ) -> Result<i64> {
         let now = now_stamp();
         let pos: i64 = self.conn.query_row(
             "SELECT COALESCE(MAX(position),0)+1 FROM tasks WHERE parent_id IS ?1 AND account_id=?2",
@@ -1252,9 +1297,9 @@ impl Database {
         )?;
         let first = projects.first().copied();
         self.conn.execute(
-            "INSERT INTO tasks (account_id,parent_id,project_id,title,status,priority,area,tag,time_label,note,position,created_at,updated_at,done_at)
-             VALUES (?1,?2,?3,?4,'todo',?5,'','','','',?6,?7,?7,NULL)",
-            params![account, parent, first, title, priority.key(), pos, now],
+            "INSERT INTO tasks (account_id,parent_id,project_id,title,description,status,priority,area,tag,time_label,note,position,created_at,updated_at,done_at)
+             VALUES (?1,?2,?3,?4,'',?5,?6,'','','','',?7,?8,?8,NULL)",
+            params![account, parent, first, title, status.key(), priority.key(), pos, now],
         )?;
         let id = self.conn.last_insert_rowid();
         for project in projects {
@@ -1639,6 +1684,184 @@ impl Database {
         Ok(())
     }
 
+    /// Save everything the task editor owns: title, description, markdown notes,
+    /// status, priority and the project membership set.
+    pub fn update_task_details(
+        &self,
+        id: i64,
+        title: &str,
+        description: &str,
+        notes: &str,
+        status: Status,
+        priority: TaskPriority,
+    ) -> Result<()> {
+        let now = now_stamp();
+        let done_at: Option<String> = if status.is_done() { Some(now.clone()) } else { None };
+        self.conn.execute(
+            "UPDATE tasks
+             SET title=?1, description=?2, note=?3, status=?4, priority=?5,
+                 updated_at=?6, done_at=?7
+             WHERE id=?8",
+            params![
+                title.trim(),
+                description,
+                notes,
+                status.key(),
+                priority.key(),
+                now,
+                done_at,
+                id
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Replace a task's whole tag set, creating any tag names that are new.
+    pub fn set_task_tags(&self, task: i64, tags: &[String]) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM task_tags WHERE task_id=?1", params![task])?;
+        for tag in tags {
+            let clean = tag.trim().trim_start_matches('#').to_lowercase();
+            if clean.is_empty() {
+                continue;
+            }
+            self.conn.execute(
+                "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
+                params![clean],
+            )?;
+            let tag_id: i64 = self.conn.query_row(
+                "SELECT id FROM tags WHERE name=?1",
+                params![clean],
+                |r| r.get(0),
+            )?;
+            self.conn.execute(
+                "INSERT OR IGNORE INTO task_tags (task_id,tag_id) VALUES (?1,?2)",
+                params![task, tag_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    // ----------------------------------------------------------------- board
+
+    /// Columns are statuses. First load seeds the four flow columns for the account.
+    pub fn load_board_columns(&self, account: i64) -> Result<Vec<Status>> {
+        let mut columns: Vec<Status> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT status FROM board_columns WHERE account_id=?1 ORDER BY position, rowid",
+            )?;
+            let rows = stmt.query_map(params![account], |r| r.get::<_, String>(0))?;
+            rows.flatten().map(|s| Status::from_key(&s)).collect()
+        };
+        if columns.is_empty() {
+            for (i, status) in [Status::Todo, Status::Incomplete, Status::Done, Status::Canceled]
+                .into_iter()
+                .enumerate()
+            {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO board_columns (account_id,status,position) VALUES (?1,?2,?3)",
+                    params![account, status.key(), i as i64],
+                )?;
+                columns.push(status);
+            }
+        }
+        Ok(columns)
+    }
+
+    pub fn add_board_column(&self, account: i64, status: Status) -> Result<()> {
+        let pos: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(position),-1)+1 FROM board_columns WHERE account_id=?1",
+            params![account],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO board_columns (account_id,status,position) VALUES (?1,?2,?3)",
+            params![account, status.key(), pos],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_board_column(&self, account: i64, status: Status) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM board_columns WHERE account_id=?1 AND status=?2",
+            params![account, status.key()],
+        )?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ time
+
+    pub fn load_time(&self, account: i64) -> Result<Vec<TimeEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,task_id,project_id,started_at,ended_at,seconds
+             FROM task_time WHERE account_id=?1 ORDER BY started_at, id",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(TimeEntry {
+                id: r.get(0)?,
+                task_id: r.get(1)?,
+                project_id: r.get(2)?,
+                started_at: r.get(3)?,
+                ended_at: r.get(4)?,
+                seconds: r.get(5)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    /// Close whatever timer is running for this account, crediting the elapsed span.
+    pub fn stop_running_time(&self, account: i64) -> Result<()> {
+        let running: Option<(i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT id, started_at FROM task_time
+                 WHERE account_id=?1 AND ended_at IS NULL
+                 ORDER BY started_at DESC LIMIT 1",
+                params![account],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, started)) = running {
+            let secs = elapsed_seconds(&started);
+            self.conn.execute(
+                "UPDATE task_time SET ended_at=?1, seconds=?2 WHERE id=?3",
+                params![now_stamp(), secs, id],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn start_time_entry(
+        &self,
+        account: i64,
+        task: Option<i64>,
+        project: Option<i64>,
+    ) -> Result<()> {
+        self.stop_running_time(account)?;
+        self.conn.execute(
+            "INSERT INTO task_time (account_id,task_id,project_id,started_at,ended_at,seconds,note)
+             VALUES (?1,?2,?3,?4,NULL,0,'')",
+            params![account, task, project, now_stamp()],
+        )?;
+        Ok(())
+    }
+
+    pub fn insert_manual_time(
+        &self,
+        account: i64,
+        task: Option<i64>,
+        project: Option<i64>,
+        seconds: i64,
+    ) -> Result<()> {
+        let now = now_stamp();
+        self.conn.execute(
+            "INSERT INTO task_time (account_id,task_id,project_id,started_at,ended_at,seconds,note)
+             VALUES (?1,?2,?3,?4,?4,?5,'')",
+            params![account, task, project, now, seconds.max(0)],
+        )?;
+        Ok(())
+    }
+
     // ----------------------------------------------------------------- trash
 
     fn default_ids(&self, account: i64) -> Result<(Option<i64>, Option<i64>, Option<i64>)> {
@@ -1737,7 +1960,7 @@ impl Database {
 
     fn task_node(&self, id: i64) -> Result<TaskNode> {
         let mut node = self.conn.query_row(
-            "SELECT id,parent_id,title,status,priority,area,tag,time_label,note,position,
+            "SELECT id,parent_id,title,description,status,priority,area,tag,time_label,note,position,
                     created_at,updated_at,done_at
              FROM tasks WHERE id=?1",
             params![id],
@@ -1746,16 +1969,17 @@ impl Database {
                     id: r.get(0)?,
                     parent_id: r.get(1)?,
                     title: r.get(2)?,
-                    status: r.get(3)?,
-                    priority: r.get(4)?,
-                    area: r.get(5)?,
-                    tag: r.get(6)?,
-                    time_label: r.get(7)?,
-                    note: r.get(8)?,
-                    position: r.get(9)?,
-                    created_at: r.get(10)?,
-                    updated_at: r.get(11)?,
-                    done_at: r.get(12)?,
+                    description: r.get(3)?,
+                    status: r.get(4)?,
+                    priority: r.get(5)?,
+                    area: r.get(6)?,
+                    tag: r.get(7)?,
+                    time_label: r.get(8)?,
+                    note: r.get(9)?,
+                    position: r.get(10)?,
+                    created_at: r.get(11)?,
+                    updated_at: r.get(12)?,
+                    done_at: r.get(13)?,
                     project_ids: Vec::new(),
                     tags: Vec::new(),
                 })
@@ -2137,15 +2361,16 @@ impl Database {
                     };
                     remap.insert(node.id, id);
                     self.conn.execute(
-                        "INSERT INTO tasks (id,account_id,parent_id,project_id,title,status,priority,
+                        "INSERT INTO tasks (id,account_id,parent_id,project_id,title,description,status,priority,
                                             area,tag,time_label,note,position,created_at,updated_at,done_at)
-                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
                         params![
                             id,
                             account,
                             parent,
                             node.project_ids.first().copied().or(default_project),
                             node.title,
+                            node.description,
                             node.status,
                             node.priority,
                             node.area,
@@ -2570,6 +2795,8 @@ struct TaskNode {
     id: i64,
     parent_id: Option<i64>,
     title: String,
+    #[serde(default)]
+    description: String,
     status: String,
     priority: String,
     area: String,

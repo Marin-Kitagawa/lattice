@@ -173,6 +173,7 @@ impl Lattice {
                 OrgKind::Profile,
                 profile.id,
                 profile.is_default,
+                window,
                 cx,
             ));
         }
@@ -258,6 +259,7 @@ impl Lattice {
                 OrgKind::Workspace,
                 ws.id,
                 ws.is_default,
+                window,
                 cx,
             ));
         }
@@ -326,6 +328,7 @@ impl Lattice {
                 OrgKind::Project,
                 project.id,
                 project.is_default,
+                window,
                 cx,
             ));
         }
@@ -400,6 +403,7 @@ impl Lattice {
         kind: OrgKind,
         id: i64,
         is_default: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pal = self.pal();
@@ -497,11 +501,49 @@ impl Lattice {
                     .flex()
                     .items_center()
                     .gap(px(2.))
+                    .when(kind == OrgKind::Project, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .px(px(5.))
+                                .py(px(2.))
+                                .rounded(px(if brass { 0. } else { 999. }))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(a(pal.teal, 0.10)))
+                                .child(icons::icon("clock", 9.0, c(pal.text_3)))
+                                .child(self.mono(
+                                    fmt_duration(self.time_for_project(id)),
+                                    if brass { 6.5 } else { 7.5 },
+                                    c(pal.text_3),
+                                ))
+                                .on_mouse_down(MouseButton::Left, cx.listener(
+                                    move |this, _, window, cx| {
+                                        this.open_time(None, Some(id), window, cx)
+                                    },
+                                )),
+                        )
+                        .child(self.timer_button(None, Some(id), cx))
+                    })
                     .child(rename)
                     .child(remove),
             );
 
-        row.into_any_element()
+        let mut stack = div().flex().flex_col();
+        stack = stack.child(row);
+        if kind == OrgKind::Project {
+            if let Some(target) = self.time_edit {
+                if target.project == Some(id) && target.task.is_none() {
+                    stack = stack.child(
+                        div()
+                            .pt(px(4.))
+                            .child(self.time_drawer(target, window, cx)),
+                    );
+                }
+            }
+        }
+        stack.into_any_element()
     }
 
     fn chip_label(&mut self, text: &'static str) -> AnyElement {

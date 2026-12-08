@@ -3830,6 +3830,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "gpui-kit",
+ "gpui-pre-platform",
  "rusqlite",
  "serde",
  "serde_json",

@@ -2,7 +2,8 @@ param(
     [int]$X = 0,
     [int]$Y = 0,
     [int]$Clicks = 3,
-    [int]$Dir = -1
+    [int]$Dir = -1,
+    [switch]$Horizontal
 )
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
@@ -28,7 +29,11 @@ $r = New-Object R+RECT
 [W]::SetCursorPos($r.Left + $X, $r.Top + $Y) | Out-Null
 Start-Sleep -Milliseconds 120
 for ($i = 0; $i -lt $Clicks; $i++) {
-    [W]::mouse_event(0x0800, 0, 0, (120 * $Dir), 0)
+    if ($Horizontal) {
+        [W]::mouse_event(0x01000, 0, 0, (120 * $Dir), 0)
+    } else {
+        [W]::mouse_event(0x0800, 0, 0, (120 * $Dir), 0)
+    }
     Start-Sleep -Milliseconds 80
 }
 Write-Output "wheel $Dir x$Clicks at $($r.Left + $X),$($r.Top + $Y)"

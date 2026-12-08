@@ -12,6 +12,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
 
+# gpui-kit only exposes the X11 feature; pulling the platform crate directly
+# with `wayland` lets the same Linux binary run on both X11 and Wayland.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui-pre-platform = { version = "=0.3.15", features = ["wayland"] }
+
 [profile.release]
 opt-level = 3
 lto = "thin"

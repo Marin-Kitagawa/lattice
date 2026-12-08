@@ -251,6 +251,85 @@ impl Lattice {
         let tree = self.task_tree(window, cx);
         let composer = self.composer(window, cx);
 
+        // project time strip, only while a project is settled on
+        let mut tracker = div().flex().flex_col().gap(px(6.));
+        if let Some(pid) = self.project_filter {
+            if let Some(project) = self.projects.iter().find(|p| p.id == pid).cloned() {
+                let tone = crate::theme::tone_color(&pal, &project.tone);
+                let total = self.time_for_project(pid);
+                let running = self
+                    .running_entry()
+                    .map(|e| e.project_id == Some(pid) && e.task_id.is_none())
+                    .unwrap_or(false);
+                let log = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(a(pal.line, 0.9))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.teal, 0.08)))
+                    .child(icons::icon("clock", 10.0, c(pal.text_3)))
+                    .child(self.mono(
+                        "LOG TIME",
+                        if brass { 7. } else { 8. },
+                        c(pal.text_2),
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                        this.open_time(None, Some(pid), window, cx)
+                    }));
+                tracker = tracker.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .px(px(if brass { 12. } else { 14. }))
+                        .py(px(if brass { 8. } else { 9. }))
+                        .rounded(px(if brass { 1. } else { 14. }))
+                        .border_1()
+                        .border_color(c(pal.line))
+                        .bg(if brass {
+                            a(0xFFFFFF, 0.015)
+                        } else {
+                            c(pal.surface)
+                        })
+                        .child(
+                            div()
+                                .w(px(6.))
+                                .h(px(6.))
+                                .rounded(px(3.))
+                                .bg(tone),
+                        )
+                        .child(self.mono(
+                            format!("PROJECT · {}", project.name.to_uppercase()),
+                            if brass { 7. } else { 8. },
+                            c(pal.text_3),
+                        ))
+                        .child(self.t(
+                            fmt_duration(total),
+                            if brass { 11.5 } else { 12. },
+                            c(pal.text),
+                        ))
+                        .child(self.timer_button(None, Some(pid), cx))
+                        .child(log)
+                        .child(div().flex_1())
+                        .child(self.mono(
+                            if running { "TRACKING" } else { "TRACK ON THIS PROJECT" },
+                            if brass { 6.5 } else { 7.5 },
+                            if running { c(pal.accent) } else { c(pal.text_3) },
+                        )),
+                );
+                if let Some(target) = self.time_edit {
+                    if target.project == Some(pid) && target.task.is_none() {
+                        tracker = tracker.child(self.time_drawer(target, window, cx));
+                    }
+                }
+            }
+        }
+
         let list_card = self
             .panel()
             .p(px(if brass { 18. } else { 20. }))
@@ -293,12 +372,15 @@ impl Lattice {
 
         let palette = self.status_panel(None, cx);
 
-        div()
+        let mut out = div()
             .flex()
             .flex_col()
             .gap(px(if brass { 16. } else { 16. }))
-            .child(head)
-            .child(list_card)
+            .child(head);
+        if self.project_filter.is_some() {
+            out = out.child(tracker);
+        }
+        out.child(list_card)
             .child(palette)
             .into_any_element()
     }

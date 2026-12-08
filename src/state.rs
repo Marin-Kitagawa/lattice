@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 pub(crate) enum Page {
     Today,
     Tasks,
+    Board,
     Habits,
     Mood,
     Insights,
@@ -20,9 +21,10 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 7] = [
+    pub(crate) const ALL: [Page; 8] = [
         Page::Today,
         Page::Tasks,
+        Page::Board,
         Page::Habits,
         Page::Mood,
         Page::Insights,
@@ -34,6 +36,7 @@ impl Page {
         match self {
             Page::Today => "Today",
             Page::Tasks => "Tasks",
+            Page::Board => "Board",
             Page::Habits => "Habits",
             Page::Mood => "Mood",
             Page::Insights => "Insights",
@@ -46,6 +49,7 @@ impl Page {
         match self {
             Page::Today => "sun",
             Page::Tasks => "list",
+            Page::Board => "board",
             Page::Habits => "chart",
             Page::Mood => "smile",
             Page::Insights => "trend",
@@ -100,6 +104,41 @@ impl TaskFilter {
             TaskFilter::Settled => "Settled",
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum EditField {
+    Title,
+    Description,
+    Notes,
+    NewTags,
+    Subtask,
+    Minutes,
+}
+
+/// Which task or project the little time drawer is open for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct TimeTarget {
+    pub task: Option<i64>,
+    pub project: Option<i64>,
+}
+
+/// The task edit modal's draft. Nothing is written until Save.
+pub(crate) struct TaskEditor {
+    pub id: i64,
+    pub title: String,
+    pub description: String,
+    pub notes: String,
+    pub status: Status,
+    pub priority: TaskPriority,
+    pub project_ids: Vec<i64>,
+    pub tags: Vec<String>,
+    pub new_tags: String,
+    pub tags_open: bool,
+    pub preview: bool,
+    pub subtask: String,
+    pub minutes: String,
+    pub error: Option<String>,
 }
 
 pub(crate) struct Lattice {
@@ -164,6 +203,31 @@ pub(crate) struct Lattice {
     pub(crate) toast_gen: u64,
     pub(crate) org_scroll: ScrollHandle,
     pub(crate) _toast_task: Option<Task<()>>,
+
+    // board
+    pub(crate) board_columns: Vec<Status>,
+    pub(crate) board_add_open: bool,
+    pub(crate) kanban_add: Option<Status>,
+    pub(crate) kanban_composer: String,
+    pub(crate) kanban_focus: FocusHandle,
+    pub(crate) drag_task: Option<i64>,
+
+    // time tracking
+    pub(crate) time: Vec<TimeEntry>,
+    pub(crate) time_edit: Option<TimeTarget>,
+    pub(crate) time_minutes: String,
+    pub(crate) time_focus: FocusHandle,
+    pub(crate) _tick_task: Option<Task<()>>,
+
+    // task editor modal
+    pub(crate) editor: Option<TaskEditor>,
+    pub(crate) editor_field: EditField,
+    pub(crate) editor_title_focus: FocusHandle,
+    pub(crate) editor_desc_focus: FocusHandle,
+    pub(crate) editor_notes_focus: FocusHandle,
+    pub(crate) editor_tags_focus: FocusHandle,
+    pub(crate) editor_subtask_focus: FocusHandle,
+    pub(crate) editor_minutes_focus: FocusHandle,
 }
 
 impl Lattice {
@@ -230,6 +294,25 @@ impl Lattice {
             toast_gen: 0,
             org_scroll: ScrollHandle::new(),
             _toast_task: None,
+            board_columns: Vec::new(),
+            board_add_open: false,
+            kanban_add: None,
+            kanban_composer: String::new(),
+            kanban_focus: cx.focus_handle(),
+            drag_task: None,
+            time: Vec::new(),
+            time_edit: None,
+            time_minutes: String::new(),
+            time_focus: cx.focus_handle(),
+            _tick_task: None,
+            editor: None,
+            editor_field: EditField::Title,
+            editor_title_focus: cx.focus_handle(),
+            editor_desc_focus: cx.focus_handle(),
+            editor_notes_focus: cx.focus_handle(),
+            editor_tags_focus: cx.focus_handle(),
+            editor_subtask_focus: cx.focus_handle(),
+            editor_minutes_focus: cx.focus_handle(),
         };
         this.reload();
         this
@@ -245,6 +328,8 @@ impl Lattice {
             self.profiles.clear();
             self.workspaces.clear();
             self.projects.clear();
+            self.board_columns.clear();
+            self.time.clear();
             self.active_profile = None;
             self.active_workspace = None;
             return;
@@ -255,6 +340,8 @@ impl Lattice {
         self.logs = self.db.load_logs().unwrap_or_default();
         self.moods = self.db.load_moods(account).unwrap_or_default();
         self.trash = self.db.load_trash(account).unwrap_or_default();
+        self.board_columns = self.db.load_board_columns(account).unwrap_or_default();
+        self.time = self.db.load_time(account).unwrap_or_default();
         if let Ok((profiles, workspaces, projects)) = self.db.load_org(account) {
             self.profiles = profiles;
             self.workspaces = workspaces;
@@ -321,6 +408,12 @@ impl Lattice {
     pub(crate) fn go(&mut self, view: Page, cx: &mut Context<Self>) {
         self.view = view;
         self.picker = None;
+        self.kanban_add = None;
+        self.drag_task = None;
+        self.time_edit = None;
+        if view == Page::Board {
+            self.filter = TaskFilter::All;
+        }
         cx.notify();
     }
 
@@ -770,6 +863,586 @@ impl Lattice {
             Err(err) => self.flash(format!("Could not add: {err}"), cx),
         }
         cx.notify();
+    }
+
+    // ---------------------------------------------------------------- board
+
+    pub(crate) fn add_board_column(&mut self, status: Status, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        if let Err(err) = self.db.add_board_column(account, status) {
+            self.flash(format!("Could not add column: {err}"), cx);
+            return;
+        }
+        self.reload();
+        self.board_add_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn remove_board_column(&mut self, status: Status, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        if let Err(err) = self.db.remove_board_column(account, status) {
+            self.flash(format!("Could not remove column: {err}"), cx);
+            return;
+        }
+        self.reload();
+        cx.notify();
+    }
+
+    pub(crate) fn available_columns(&self) -> Vec<Status> {
+        Status::ALL
+            .into_iter()
+            .filter(|s| !self.board_columns.contains(s))
+            .collect()
+    }
+
+    /// Tasks in the current scope, grouped for the board. The status chip is
+    /// not a facet here; columns are the statuses.
+    pub(crate) fn board_tasks(&self, status: Status) -> Vec<TaskItem> {
+        self.tasks
+            .iter()
+            .filter(|t| {
+                t.parent_id.is_none() && t.status == status && self.facets_pass(t)
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn board_off_count(&self) -> usize {
+        self.tasks
+            .iter()
+            .filter(|t| {
+                t.parent_id.is_none()
+                    && self.facets_pass(t)
+                    && !self.board_columns.contains(&t.status)
+            })
+            .count()
+    }
+
+    pub(crate) fn board_total(&self) -> usize {
+        self.tasks
+            .iter()
+            .filter(|t| t.parent_id.is_none() && self.facets_pass(t))
+            .count()
+    }
+
+    pub(crate) fn drop_on_column(&mut self, task: i64, status: Status, cx: &mut Context<Self>) {
+        self.drag_task = None;
+        let current = self.tasks.iter().find(|t| t.id == task).map(|t| t.status);
+        if current == Some(status) {
+            cx.notify();
+            return;
+        }
+        self.set_status(task, status, cx);
+    }
+
+    pub(crate) fn begin_kanban_add(
+        &mut self,
+        status: Status,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.kanban_add = Some(status);
+        self.kanban_composer.clear();
+        self.kanban_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_kanban_add(&mut self, cx: &mut Context<Self>) {
+        self.kanban_add = None;
+        self.kanban_composer.clear();
+        cx.notify();
+    }
+
+    pub(crate) fn submit_kanban(&mut self, cx: &mut Context<Self>) {
+        let Some(status) = self.kanban_add else { return };
+        let raw = self.kanban_composer.trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let (title, tags, priority) = parse_task_grammar(&raw);
+        if title.is_empty() {
+            return;
+        }
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let projects: Vec<i64> = self
+            .project_filter
+            .map(|id| vec![id])
+            .or_else(|| {
+                self.workspace_projects()
+                    .first()
+                    .map(|p| p.id)
+                    .or_else(|| self.profile_projects().first().map(|p| p.id))
+                    .map(|id| vec![id])
+            })
+            .unwrap_or_default();
+        match self.db.insert_task_in_status(
+            account,
+            None,
+            &projects,
+            &title,
+            status,
+            priority.unwrap_or_else(|| TaskPriority::for_status(status)),
+            &tags,
+        ) {
+            Ok(id) => {
+                self.kanban_composer.clear();
+                self.kanban_add = None;
+                self.reload();
+                self.flash(format!("Added to {} · #{id}", status.label()), cx);
+            }
+            Err(err) => self.flash(format!("Could not add: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    // ---------------------------------------------------------------- editor
+
+    pub(crate) fn editor_focus(&self, field: EditField) -> &FocusHandle {
+        match field {
+            EditField::Title => &self.editor_title_focus,
+            EditField::Description => &self.editor_desc_focus,
+            EditField::Notes => &self.editor_notes_focus,
+            EditField::NewTags => &self.editor_tags_focus,
+            EditField::Subtask => &self.editor_subtask_focus,
+            EditField::Minutes => &self.editor_minutes_focus,
+        }
+    }
+
+    pub(crate) fn editor_goto(
+        &mut self,
+        field: EditField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor_field = field;
+        let handle = self.editor_focus(field).clone();
+        handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_editor(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(task) = self.tasks.iter().find(|t| t.id == id).cloned() else {
+            return;
+        };
+        self.editor = Some(TaskEditor {
+            id: task.id,
+            title: task.title,
+            description: task.description,
+            notes: task.note,
+            status: task.status,
+            priority: task.priority,
+            project_ids: task.project_ids,
+            tags: task.tags,
+            new_tags: String::new(),
+            tags_open: false,
+            preview: false,
+            subtask: String::new(),
+            minutes: String::new(),
+            error: None,
+        });
+        self.editor_field = EditField::Title;
+        self.time_edit = None;
+        self.editor_title_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_editor(&mut self, cx: &mut Context<Self>) {
+        self.editor = None;
+        cx.notify();
+    }
+
+    pub(crate) fn save_editor(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.as_ref() else { return };
+        let id = editor.id;
+        let title = editor.title.trim().to_string();
+        if title.is_empty() {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.error = Some("A task needs a title.".into());
+            }
+            cx.notify();
+            return;
+        }
+        let description = editor.description.clone();
+        let notes = editor.notes.clone();
+        let status = editor.status;
+        let priority = editor.priority;
+        let tags = editor.tags.clone();
+        let projects = editor.project_ids.clone();
+
+        if let Err(err) = self
+            .db
+            .update_task_details(id, &title, &description, &notes, status, priority)
+        {
+            self.flash(format!("Could not save: {err}"), cx);
+            return;
+        }
+        if let Err(err) = self.db.set_task_tags(id, &tags) {
+            self.flash(format!("Could not save tags: {err}"), cx);
+            return;
+        }
+        if let Err(err) = self.db.set_task_projects(id, &projects) {
+            self.flash(format!("Could not save projects: {err}"), cx);
+            return;
+        }
+        self.editor = None;
+        self.reload();
+        self.flash(format!("Saved · {title}"), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_editor_tag(&mut self, tag: &str, cx: &mut Context<Self>) {
+        if let Some(editor) = self.editor.as_mut() {
+            if let Some(pos) = editor.tags.iter().position(|t| t == tag) {
+                editor.tags.remove(pos);
+            } else {
+                editor.tags.push(tag.to_string());
+            }
+            editor.tags.sort();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn create_editor_tags(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.as_mut() else { return };
+        let raw = std::mem::take(&mut editor.new_tags);
+        for piece in raw.split([',', ' ', ';']) {
+            let clean = piece.trim().trim_start_matches('#').to_lowercase();
+            if !clean.is_empty() && !editor.tags.contains(&clean) {
+                editor.tags.push(clean);
+            }
+        }
+        editor.tags.sort();
+        editor.error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn add_editor_subtask(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.as_ref() else { return };
+        let title = editor.subtask.trim().to_string();
+        if title.is_empty() {
+            return;
+        }
+        let parent = editor.id;
+        let projects = editor.project_ids.clone();
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        match self
+            .db
+            .insert_task(account, Some(parent), &projects, &title, TaskPriority::Unset, &[])
+        {
+            Ok(_) => {
+                if let Some(editor) = self.editor.as_mut() {
+                    editor.subtask.clear();
+                }
+                self.reload();
+                self.flash(format!("Nested under · {}", self.title_of(parent)), cx);
+            }
+            Err(err) => self.flash(format!("Could not nest: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    /// Key handling for every editor field; Enter advances (Notes keeps a newline).
+    pub(crate) fn editor_key(
+        &mut self,
+        field: EditField,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor_field = field;
+        if ev.keystroke.key == "escape" {
+            self.close_editor(cx);
+            return;
+        }
+        match ev.keystroke.key.as_str() {
+            "enter" => match field {
+                EditField::Title => {
+                    self.editor_goto(EditField::Description, window, cx);
+                }
+                EditField::Description => {
+                    self.editor_goto(EditField::Notes, window, cx);
+                }
+                EditField::Notes => {
+                    if let Some(editor) = self.editor.as_mut() {
+                        editor.notes.push('\n');
+                    }
+                    cx.notify();
+                }
+                EditField::NewTags => self.create_editor_tags(cx),
+                EditField::Subtask => self.add_editor_subtask(cx),
+                EditField::Minutes => self.add_editor_minutes(cx),
+            },
+            "tab" => {
+                let next = match field {
+                    EditField::Title => EditField::Description,
+                    EditField::Description => EditField::Notes,
+                    EditField::Notes => EditField::NewTags,
+                    EditField::NewTags => EditField::Subtask,
+                    EditField::Subtask => EditField::Minutes,
+                    EditField::Minutes => EditField::Title,
+                };
+                self.editor_goto(next, window, cx);
+            }
+            "backspace" => {
+                if let Some(editor) = self.editor.as_mut() {
+                    match field {
+                        EditField::Title => {
+                            editor.title.pop();
+                        }
+                        EditField::Description => {
+                            editor.description.pop();
+                        }
+                        EditField::Notes => {
+                            editor.notes.pop();
+                        }
+                        EditField::NewTags => {
+                            editor.new_tags.pop();
+                        }
+                        EditField::Subtask => {
+                            editor.subtask.pop();
+                        }
+                        EditField::Minutes => {
+                            editor.minutes.pop();
+                        }
+                    }
+                }
+                cx.notify();
+            }
+            _ => {
+                let Some(ch) = &ev.keystroke.key_char else {
+                    return;
+                };
+                if ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform {
+                    return;
+                }
+                if ch.chars().any(|c| c.is_control()) {
+                    return;
+                }
+                let Some(ch) = ch.chars().next() else { return };
+                if let Some(editor) = self.editor.as_mut() {
+                    match field {
+                        EditField::Title => editor.title.push(ch),
+                        EditField::Description => editor.description.push(ch),
+                        EditField::Notes => editor.notes.push(ch),
+                        EditField::NewTags => editor.new_tags.push(ch),
+                        EditField::Subtask => editor.subtask.push(ch),
+                        EditField::Minutes => editor.minutes.push(ch),
+                    }
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ time
+
+    pub(crate) fn running_entry(&self) -> Option<&TimeEntry> {
+        self.time.iter().find(|e| e.running())
+    }
+
+    pub(crate) fn time_for_task(&self, id: i64) -> i64 {
+        self.time
+            .iter()
+            .filter(|e| e.task_id == Some(id))
+            .map(|e| e.elapsed())
+            .sum()
+    }
+
+    /// Direct project entries plus every task that lives in the project.
+    pub(crate) fn time_for_project(&self, id: i64) -> i64 {
+        self.time
+            .iter()
+            .filter(|e| {
+                e.project_id == Some(id)
+                    || e.task_id
+                        .and_then(|task| self.tasks.iter().find(|t| t.id == task))
+                        .map(|task| task.project_ids.contains(&id))
+                        .unwrap_or(false)
+            })
+            .map(|e| e.elapsed())
+            .sum()
+    }
+
+    pub(crate) fn open_time(
+        &mut self,
+        task: Option<i64>,
+        project: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.time_edit = Some(TimeTarget { task, project });
+        self.time_minutes = "15".to_string();
+        self.time_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_time(&mut self, cx: &mut Context<Self>) {
+        self.time_edit = None;
+        self.time_minutes.clear();
+        cx.notify();
+    }
+
+    pub(crate) fn time_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match ev.keystroke.key.as_str() {
+            "escape" => self.close_time(cx),
+            "enter" => self.add_time_from_drawer(cx),
+            "backspace" => {
+                self.time_minutes.pop();
+                cx.notify();
+            }
+            _ => {
+                if let Some(ch) = &ev.keystroke.key_char {
+                    if !ev.keystroke.modifiers.control && !ev.keystroke.modifiers.platform {
+                        if let Some(ch) = ch.chars().next() {
+                            if ch.is_ascii_digit() || ch == '.' || ch == ':' || ch == 'h' || ch == 'm'
+                            {
+                                self.time_minutes.push(ch);
+                                cx.notify();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let _ = window;
+    }
+
+    pub(crate) fn add_time_from_drawer(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.time_edit else { return };
+        let seconds = parse_duration(&self.time_minutes).unwrap_or(0);
+        if seconds <= 0 {
+            self.flash("Enter minutes like 25 or 1.5h", cx);
+            return;
+        }
+        self.log_time(target.task, target.project, seconds, cx);
+        self.time_minutes = "15".to_string();
+        cx.notify();
+    }
+
+    pub(crate) fn add_editor_minutes(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.as_mut() else { return };
+        let raw = std::mem::take(&mut editor.minutes);
+        let id = editor.id;
+        match parse_duration(&raw) {
+            Some(seconds) if seconds > 0 => {
+                self.log_time(Some(id), None, seconds, cx);
+                self.flash(format!("Logged {}", fmt_duration(seconds)), cx);
+            }
+            _ => {
+                if let Some(editor) = self.editor.as_mut() {
+                    editor.error = Some("Time wants minutes like 25 or 1.5h.".into());
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn log_time(
+        &mut self,
+        task: Option<i64>,
+        project: Option<i64>,
+        seconds: i64,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        if let Err(err) = self.db.insert_manual_time(account, task, project, seconds) {
+            self.flash(format!("Could not log time: {err}"), cx);
+            return;
+        }
+        self.reload_time();
+        self.flash(format!("Logged {}", fmt_duration(seconds)), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_timer(
+        &mut self,
+        task: Option<i64>,
+        project: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        let running = self
+            .running_entry()
+            .map(|e| (e.task_id, e.project_id));
+        if running == Some((task, project)) {
+            self.stop_timer(cx);
+            return;
+        }
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        if let Err(err) = self.db.start_time_entry(account, task, project) {
+            self.flash(format!("Could not start: {err}"), cx);
+            return;
+        }
+        self.reload_time();
+        self.ensure_ticker(cx);
+        self.flash(
+            format!(
+                "Tracking · {}",
+                task.map(|id| self.title_of(id))
+                    .or_else(|| project.and_then(|id| {
+                        self.projects.iter().find(|p| p.id == id).map(|p| p.name.clone())
+                    }))
+                    .unwrap_or_else(|| "focus".into())
+            ),
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub(crate) fn stop_timer(&mut self, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        if let Err(err) = self.db.stop_running_time(account) {
+            self.flash(format!("Could not stop: {err}"), cx);
+            return;
+        }
+        self._tick_task = None;
+        self.reload_time();
+        self.flash("Timer stopped", cx);
+        cx.notify();
+    }
+
+    fn reload_time(&mut self) {
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            self.time = self.db.load_time(account).unwrap_or_default();
+        }
+    }
+
+    fn ensure_ticker(&mut self, cx: &mut Context<Self>) {
+        if self._tick_task.is_some() {
+            return;
+        }
+        self._tick_task = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(1))
+                .await;
+            let keep = this
+                .update(cx, |state, cx| {
+                    cx.notify();
+                    state.running_entry().is_some()
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
     }
 
     pub(crate) fn switch_profile(&mut self, id: i64, cx: &mut Context<Self>) {
@@ -1645,5 +2318,74 @@ pub(crate) fn status_tone(pal: &crate::theme::Palette, status: Status) -> (Hsla,
         Status::Location | Status::Bookmark => (blue, crate::theme::a(pal.blue, 0.12)),
         Status::Up => (teal, crate::theme::a(pal.teal, 0.14)),
         Status::Todo => (crate::theme::c(pal.text_3), crate::theme::a(pal.text_3, 0.08)),
+    }
+}
+
+// ------------------------------------------------------------- small utils
+
+/// Composer grammar shared by every task input: words make the title,
+/// `#tag` adds tags, `!p0`..`!p5` sets priority.
+pub(crate) fn parse_task_grammar(raw: &str) -> (String, Vec<String>, Option<TaskPriority>) {
+    let mut words: Vec<&str> = Vec::new();
+    let mut tags: Vec<String> = Vec::new();
+    let mut priority: Option<TaskPriority> = None;
+    for word in raw.split_whitespace() {
+        if let Some(tag) = word.strip_prefix('#') {
+            if !tag.is_empty() {
+                tags.push(tag.to_lowercase());
+            }
+        } else if let Some(code) = word.strip_prefix('!') {
+            match code.to_lowercase().as_str() {
+                "p0" => priority = Some(TaskPriority::Critical),
+                "p1" => priority = Some(TaskPriority::High),
+                "p2" => priority = Some(TaskPriority::Medium),
+                "p3" => priority = Some(TaskPriority::Low),
+                "p4" => priority = Some(TaskPriority::Someday),
+                "p5" => priority = Some(TaskPriority::Unset),
+                _ => words.push(word),
+            }
+        } else {
+            words.push(word);
+        }
+    }
+    (words.join(" "), tags, priority)
+}
+
+/// "25" minutes, "1.5h" hours, "90m", or "1:30".
+pub(crate) fn parse_duration(raw: &str) -> Option<i64> {
+    let text = raw.trim().to_lowercase();
+    if text.is_empty() {
+        return None;
+    }
+    if let Some((h, m)) = text.split_once(':') {
+        let hours: f64 = h.parse().ok()?;
+        let minutes: f64 = m.parse().ok()?;
+        return Some(((hours * 3600.0) + (minutes * 60.0)).round() as i64);
+    }
+    if let Some(h) = text.strip_suffix('h') {
+        return Some((h.trim().parse::<f64>().ok()? * 3600.0).round() as i64);
+    }
+    if let Some(m) = text.strip_suffix('m') {
+        return Some((m.trim().parse::<f64>().ok()? * 60.0).round() as i64);
+    }
+    Some((text.parse::<f64>().ok()? * 60.0).round() as i64)
+}
+
+/// 0 -> "0m", 45 -> "45s", 600 -> "10m", 3900 -> "1h 05m".
+pub(crate) fn fmt_duration(seconds: i64) -> String {
+    let s = seconds.max(0);
+    if s == 0 {
+        return "0m".to_string();
+    }
+    if s < 60 {
+        return format!("{s}s");
+    }
+    let minutes = s / 60;
+    let hours = minutes / 60;
+    let rest = minutes % 60;
+    if hours > 0 {
+        format!("{hours}h {rest:02}m")
+    } else {
+        format!("{rest}m")
     }
 }

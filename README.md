@@ -49,6 +49,43 @@ ids are remapped when the old id has been taken.
   chip appears while any tag is active.
 - Today shows a capped, calm slice of the open tree; Tasks holds the full lattice.
 
+## Board
+
+- **Board** turns the statuses into columns. The default four are *to-do, incomplete, done,
+  canceled*; `+ COLUMN` adds any of the other 18 statuses as its own column (and `×` removes one).
+- Drag a card and drop it over another column to change the task's status; drop it back where it
+  was to cancel.
+- Every column has its own composer — writing a task there files it under that status
+  immediately, and it shows up in **Tasks** like any other.
+- Tasks whose status is not on the board are counted in the `N off-board` chip; add that column
+  to bring them in. Columns wrap onto new rows instead of hiding off-screen.
+
+## Task editor
+
+Click a task's title (or its pencil) to open the edit modal:
+
+- title, one-line description, status (all 22 marks in a grid), priority, and any number of
+  projects;
+- a tag dropdown listing every tag with multi-select, plus a “new tags” field that splits on
+  commas/spaces and creates several at once (`print, errands, ideas`);
+- markdown notes (`# heading`, `- bullets`, `> quote`, `**bold**`, `*italic*`, `` `code` ``) with
+  an in-place preview toggle;
+- the direct subtask list plus an “add a nested task” field;
+- tracked time for the task, a minute entry (`25`, `90m`, `1.5h`, `1:30`) and start/stop.
+
+Nothing is written until **Save changes**; Esc or Cancel discards the draft.
+
+## Time tracking
+
+- Every task row and board card carries a clock + total. Click it to open a small time drawer:
+  enter minutes and **LOG**, or **START** a live timer. The timer ticks in the title bar of the
+  drawer and in the row chip, and only one timer runs at a time per account.
+- With a project selected on **Tasks**, a project strip appears under the header with the rolled-up
+  time of its tasks, a project timer, and **LOG TIME** for direct project entries.
+- Project rows in **Structure** show the same total and expose the same drawer.
+- Time is stored as spans in `task_time`; deleting a task or project takes its spans with it.
+- Deleting a profile/workspace/project re-homes tasks (and their time roll-up follows the task).
+
 ## Habits and mood
 
 - Habits have a name, a free-form amount and unit (“50 pages”, “4 bottles”, “1 entry”), a goal,
@@ -91,6 +128,10 @@ cargo build --release --offline
 
 Fonts are embedded with `include_bytes!`, so the release binary is self-contained.
 
+On Linux the same binary targets both display servers: the app builds with both the X11 and
+Wayland backends enabled and picks Wayland when `WAYLAND_DISPLAY` is present, otherwise X11.
+Vulkan drivers and xkbcommon are required either way (Mesa provides them on most desktops).
+
 The database lives beside the executable (`target\release\lattice.db` while developing). If
 that folder is not writable it falls back to `%APPDATA%\Lattice\lattice.db`. Set `LATTICE_DATA`
 to choose a folder explicitly.
@@ -114,7 +155,8 @@ needs *Right click → Open*, or clear the quarantine flag:
 xattr -dr com.apple.quarantine /path/to/lattice
 ```
 
-Linux needs a working X11 session and Vulkan drivers (Mesa on most desktops).
+Linux runs on either X11 or Wayland (both backends are compiled in); Vulkan drivers are
+required (Mesa on most desktops).
 
 ## Layout of the source
 

@@ -265,6 +265,9 @@ impl Lattice {
         );
 
         let mut root = root;
+        if self.editor.is_some() {
+            root = root.child(self.task_editor(window, cx));
+        }
         if let Some(toast) = &self.toast {
             root = root.child(self.toast_view(toast.clone()));
         }
@@ -540,6 +543,7 @@ impl Lattice {
         let count = match view {
             Page::Today => self.open_count(),
             Page::Tasks => self.scope_count(),
+            Page::Board => self.scope_count(),
             Page::Habits => self.habits.len(),
             Page::Mood => self.moods.len(),
             Page::Insights => 0,
@@ -960,54 +964,36 @@ impl Lattice {
         } else {
             let card = self
                 .card()
-                .p(px(10.))
-                .child(self.mono("This month", 8.5, c(pal.text_3)).mb(px(4.)))
+                .px(px(12.))
+                .py(px(9.))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(10.))
+                        .justify_between()
+                        .child(self.mono("KEPT RHYTHM", 7.5, c(pal.text_3)))
+                        .child(self.mono(
+                            format!(
+                                "{rhythm}/30 · {}%",
+                                (pct * 100.0).round() as i64
+                            ),
+                            if pct >= 0.8 { 7.5 } else { 7.5 },
+                            c(pal.olive),
+                        )),
+                )
+                .child(
+                    div()
+                        .mt(px(6.))
+                        .h(px(3.))
+                        .w_full()
+                        .rounded(px(999.))
+                        .bg(c(pal.olive_soft))
                         .child(
                             div()
-                                .relative()
-                                .w(px(38.))
-                                .h(px(38.))
-                                .child(charts::ring(
-                                    38.0,
-                                    4.5,
-                                    pct,
-                                    c(pal.olive_soft),
-                                    c(pal.olive),
-                                ))
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .top(px(0.))
-                                        .left(px(0.))
-                                        .size_full()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .child(self.mono(
-                                            format!("{}%", (pct * 100.0).round() as i64),
-                                            8.5,
-                                            c(pal.text),
-                                        )),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    self.t("Kept rhythm", 12.0, c(pal.text))
-                                        .font_weight(FontWeight::SEMIBOLD),
-                                )
-                                .child(self.t(
-                                    format!("{rhythm} of 30 days"),
-                                    10.0,
-                                    c(pal.text_3),
-                                )),
+                                .h_full()
+                                .w(relative(pct.clamp(0.0, 1.0)))
+                                .rounded(px(999.))
+                                .bg(c(pal.olive)),
                         ),
                 );
             div().flex().flex_col().gap(px(9.)).px(px(20.)).pt(px(10.)).pb(px(12.)).child(card)
@@ -1165,6 +1151,7 @@ impl Lattice {
         let body = match self.view {
             Page::Today => self.view_today(window, cx),
             Page::Tasks => self.view_tasks(window, cx),
+            Page::Board => self.view_board(window, cx),
             Page::Habits => self.view_habits(window, cx),
             Page::Mood => self.view_mood(window, cx),
             Page::Insights => self.view_insights(window, cx),
