@@ -1,0 +1,76 @@
+name: Release · Linux
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Build & publish (x86_64-unknown-linux-gnu)
+    # 22.04 keeps the glibc floor low enough for most current distros.
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system libraries (GPUI / X11 / Vulkan / fonts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang lld \
+            libasound2-dev \
+            libfontconfig1-dev libfreetype6-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libvulkan-dev \
+            libx11-xcb-dev libxcb1-dev libxcb-randr0-dev \
+            libxcb-xfixes0-dev libxcb-shape0-dev libxcb-xkb-dev \
+            libssl-dev libzstd-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-x86_64
+
+      - name: Build
+        run: cargo build --release --locked --target x86_64-unknown-linux-gnu
+
+      - name: Package
+        run: |
+          asset="lattice-${{ github.ref_name }}-linux-x86_64.tar.gz"
+          mkdir -p dist
+          cp target/x86_64-unknown-linux-gnu/release/lattice dist/
+          cp README.md dist/
+          tar -C dist -czf "$asset" .
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lattice-linux-x86_64
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+      - name: Publish to Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Lattice ${{ github.ref_name }}
+          generate_release_notes: true
+          append_body: true
+          files: ${{ env.ASSET }}
+          fail_on_unmatched_files: true

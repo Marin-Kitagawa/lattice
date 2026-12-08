@@ -1,0 +1,2734 @@
+//! SQLite persistence. One file, portable next to the executable when possible.
+
+use anyhow::Result;
+use chrono::{Duration, Local, NaiveDate};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+use crate::model::{
+    Account, Habit, HabitLog, MoodEntry, Profile, Project, Status, TaskItem, TaskPriority, TrashItem,
+    TrashKind, Workspace,
+};
+
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS accounts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    email       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    pass_hash   TEXT NOT NULL,
+    salt        TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profiles (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL DEFAULT 1,
+    name        TEXT NOT NULL,
+    tone        TEXT NOT NULL DEFAULT 'accent',
+    position    INTEGER NOT NULL DEFAULT 0,
+    is_default  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL DEFAULT 1,
+    profile_id  INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
+    name        TEXT NOT NULL,
+    position    INTEGER NOT NULL DEFAULT 0,
+    is_default  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id   INTEGER NOT NULL DEFAULT 1,
+    workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
+    name         TEXT NOT NULL,
+    tone         TEXT NOT NULL DEFAULT 'accent',
+    position     INTEGER NOT NULL DEFAULT 0,
+    is_default   INTEGER NOT NULL DEFAULT 0
+);
+
+-- A workspace can live in several profiles, a project in several workspaces,
+-- a task in several projects. These tables are the truth; the *_id columns
+-- above are only a legacy mirror of the first membership.
+CREATE TABLE IF NOT EXISTS profile_workspaces (
+    profile_id   INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    position     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (profile_id, workspace_id)
+);
+
+CREATE TABLE IF NOT EXISTS workspace_projects (
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    project_id   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    position     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (workspace_id, project_id)
+);
+
+CREATE TABLE IF NOT EXISTS tags (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS task_tags (
+    task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    tag_id      INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL DEFAULT 1,
+    parent_id   INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+    project_id  INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+    title       TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'todo',
+    priority    TEXT NOT NULL DEFAULT 'unset',
+    area        TEXT NOT NULL DEFAULT '',
+    tag         TEXT NOT NULL DEFAULT '',
+    time_label  TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT '',
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    done_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id);
+
+CREATE TABLE IF NOT EXISTS task_projects (
+    task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, project_id)
+);
+
+-- Everything removed rests here first; snapshots carry its exact place.
+CREATE TABLE IF NOT EXISTS trash (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL DEFAULT 1,
+    kind        TEXT NOT NULL,
+    entity_id   INTEGER NOT NULL,
+    label       TEXT NOT NULL,
+    detail      TEXT NOT NULL DEFAULT '',
+    snapshot    TEXT NOT NULL,
+    deleted_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS habits (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL DEFAULT 1,
+    name        TEXT NOT NULL,
+    unit        TEXT NOT NULL DEFAULT 'times',
+    goal        REAL NOT NULL DEFAULT 1,
+    step        REAL NOT NULL DEFAULT 1,
+    tone        TEXT NOT NULL DEFAULT 'accent',
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS habit_logs (
+    habit_id    INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    day         TEXT NOT NULL,
+    amount      REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (habit_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS moods (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL DEFAULT 1,
+    ts          TEXT NOT NULL,
+    day         TEXT NOT NULL,
+    key         TEXT NOT NULL,
+    emoji       TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT '',
+    svg         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_moods_day ON moods(day);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL
+);
+"#;
+
+pub struct Database {
+    pub conn: Connection,
+    pub path: PathBuf,
+}
+
+fn data_dir() -> PathBuf {
+    if let Ok(custom) = std::env::var("LATTICE_DATA") {
+        let p = PathBuf::from(custom);
+        let _ = std::fs::create_dir_all(&p);
+        return p;
+    }
+
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()));
+
+    if let Some(dir) = &exe_dir {
+        if dir.join("lattice.db").exists() {
+            return dir.clone();
+        }
+        let probe = dir.join(".lattice-write-probe");
+        if std::fs::write(&probe, b"ok").is_ok() {
+            let _ = std::fs::remove_file(&probe);
+            return dir.clone();
+        }
+    }
+
+    let base = std::env::var("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let dir = base.join("Lattice");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+fn now_stamp() -> String {
+    Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
+}
+
+fn day_stamp(days_ago: i64) -> String {
+    (Local::now() - Duration::days(days_ago))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+fn ts_at(days_ago: i64, hour: u32, minute: u32) -> String {
+    let date = (Local::now() - Duration::days(days_ago)).date_naive();
+    let t = chrono::NaiveTime::from_hms_opt(hour, minute, 0).unwrap();
+    chrono::NaiveDateTime::new(date, t)
+        .format("%Y-%m-%dT%H:%M:%S")
+        .to_string()
+}
+
+impl Database {
+    pub fn open() -> Result<Self> {
+        let dir = data_dir();
+        let path = dir.join("lattice.db");
+        let conn = Connection::open(&path)?;
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+        let mut db = Self { conn, path };
+        db.conn.execute_batch(SCHEMA)?;
+        db.migrate()?;
+        db.seed_accounts()?;
+        db.seed_if_empty()?;
+        db.seed_org()?;
+        db.backfill_links()?;
+        db.mark_defaults()?;
+        db.keep_demo_fresh()?;
+        Ok(db)
+    }
+
+    /// Add columns and link tables introduced after the first preview without
+    /// losing data. The link tables become the truth; the old *_id columns are
+    /// kept as a mirror so nothing that reads them breaks.
+    fn migrate(&mut self) -> Result<()> {
+        let columns: [(&str, &str); 12] = [
+            ("tasks", "account_id INTEGER NOT NULL DEFAULT 1"),
+            ("profiles", "account_id INTEGER NOT NULL DEFAULT 1"),
+            ("workspaces", "account_id INTEGER NOT NULL DEFAULT 1"),
+            ("projects", "account_id INTEGER NOT NULL DEFAULT 1"),
+            ("habits", "account_id INTEGER NOT NULL DEFAULT 1"),
+            ("moods", "account_id INTEGER NOT NULL DEFAULT 1"),
+            ("profiles", "is_default INTEGER NOT NULL DEFAULT 0"),
+            ("workspaces", "is_default INTEGER NOT NULL DEFAULT 0"),
+            ("projects", "is_default INTEGER NOT NULL DEFAULT 0"),
+            ("tasks", "project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL"),
+            ("tasks", "priority TEXT NOT NULL DEFAULT 'unset'"),
+            ("tasks", "area TEXT NOT NULL DEFAULT ''"),
+        ];
+        for (table, decl) in columns {
+            let mut present = false;
+            {
+                let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
+                let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
+                for name in rows.flatten() {
+                    if decl.starts_with(&name) {
+                        present = true;
+                    }
+                }
+            }
+            if !present {
+                let _ = self
+                    .conn
+                    .execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {decl};"));
+            }
+        }
+
+        self.conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
+             CREATE INDEX IF NOT EXISTS idx_tasks_account ON tasks(account_id);
+             CREATE INDEX IF NOT EXISTS idx_profiles_account ON profiles(account_id);
+             CREATE INDEX IF NOT EXISTS idx_workspaces_account ON workspaces(account_id);
+             CREATE INDEX IF NOT EXISTS idx_projects_account ON projects(account_id);
+             CREATE INDEX IF NOT EXISTS idx_habits_account ON habits(account_id);
+             CREATE INDEX IF NOT EXISTS idx_moods_account ON moods(account_id);
+             CREATE INDEX IF NOT EXISTS idx_trash_account ON trash(account_id);",
+        )?;
+        Ok(())
+    }
+
+    /// One demo account signs the preview in. New accounts are made on the
+    /// sign-up screen, each with its own profiles, workspaces and projects.
+    fn seed_accounts(&mut self) -> Result<()> {
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
+        if count == 0 {
+            let salt = random_salt();
+            self.conn.execute(
+                "INSERT INTO accounts (name,email,pass_hash,salt,created_at)
+                 VALUES (?1,?2,?3,?4,?5)",
+                params![
+                    "Amara",
+                    "amara@lattice.local",
+                    hash_password("lattice", &salt),
+                    salt,
+                    now_stamp()
+                ],
+            )?;
+        }
+        self.conn.execute(
+            "UPDATE profiles SET account_id=1 WHERE account_id IS NULL OR account_id=0",
+            [],
+        )?;
+        self.conn.execute(
+            "UPDATE workspaces SET account_id=1 WHERE account_id IS NULL OR account_id=0",
+            [],
+        )?;
+        self.conn.execute(
+            "UPDATE projects SET account_id=1 WHERE account_id IS NULL OR account_id=0",
+            [],
+        )?;
+        self.conn.execute(
+            "UPDATE tasks SET account_id=1 WHERE account_id IS NULL OR account_id=0",
+            [],
+        )?;
+        self.conn.execute(
+            "UPDATE habits SET account_id=1 WHERE account_id IS NULL OR account_id=0",
+            [],
+        )?;
+        self.conn.execute(
+            "UPDATE moods SET account_id=1 WHERE account_id IS NULL OR account_id=0",
+            [],
+        )?;
+        Ok(())
+    }
+
+    /// Fold the legacy single-parent columns into the link tables, once.
+    fn backfill_links(&mut self) -> Result<()> {
+        if self.get_setting("links_v1").as_deref() == Some("1") {
+            return Ok(());
+        }
+        self.conn.execute_batch(
+            "INSERT OR IGNORE INTO profile_workspaces (profile_id, workspace_id)
+                 SELECT profile_id, id FROM workspaces WHERE profile_id IS NOT NULL;
+             INSERT OR IGNORE INTO workspace_projects (workspace_id, project_id)
+                 SELECT workspace_id, id FROM projects WHERE workspace_id IS NOT NULL;
+             INSERT OR IGNORE INTO task_projects (task_id, project_id)
+                 SELECT id, project_id FROM tasks WHERE project_id IS NOT NULL;",
+        )?;
+        self.set_setting("links_v1", "1");
+        Ok(())
+    }
+
+    /// Every account keeps one default profile, workspace and project. Deleting
+    /// anything above them re-homes the contents here instead of losing them.
+    fn mark_defaults(&mut self) -> Result<()> {
+        let accounts: Vec<i64> = {
+            let mut stmt = self.conn.prepare("SELECT id FROM accounts")?;
+            let rows = stmt.query_map([], |r| r.get::<_, i64>(0))?;
+            rows.flatten().collect()
+        };
+        for account in accounts {
+            let profile: Option<i64> = self
+                .conn
+                .query_row(
+                    "SELECT id FROM profiles WHERE account_id=?1 AND is_default=1 LIMIT 1",
+                    params![account],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let profile = match profile {
+                Some(id) => id,
+                None => {
+                    let first: Option<i64> = self
+                        .conn
+                        .query_row(
+                            "SELECT id FROM profiles WHERE account_id=?1 ORDER BY position,id LIMIT 1",
+                            params![account],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    match first {
+                        Some(id) => {
+                            self.conn.execute(
+                                "UPDATE profiles SET is_default=1 WHERE id=?1",
+                                params![id],
+                            )?;
+                            id
+                        }
+                        None => continue,
+                    }
+                }
+            };
+            let workspace: Option<i64> = self
+                .conn
+                .query_row(
+                    "SELECT id FROM workspaces WHERE account_id=?1 AND is_default=1 LIMIT 1",
+                    params![account],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let workspace = match workspace {
+                Some(id) => id,
+                None => {
+                    let first: Option<i64> = self
+                        .conn
+                        .query_row(
+                            "SELECT w.id FROM workspaces w
+                             JOIN profile_workspaces pw ON pw.workspace_id=w.id
+                             WHERE w.account_id=?1 AND pw.profile_id=?2
+                             ORDER BY w.position,w.id LIMIT 1",
+                            params![account, profile],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    match first {
+                        Some(id) => {
+                            self.conn.execute(
+                                "UPDATE workspaces SET is_default=1 WHERE id=?1",
+                                params![id],
+                            )?;
+                            id
+                        }
+                        None => continue,
+                    }
+                }
+            };
+            let project: Option<i64> = self
+                .conn
+                .query_row(
+                    "SELECT id FROM projects WHERE account_id=?1 AND is_default=1 LIMIT 1",
+                    params![account],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if project.is_none() {
+                let first: Option<i64> = self
+                    .conn
+                    .query_row(
+                        "SELECT p.id FROM projects p
+                         JOIN workspace_projects wp ON wp.project_id=p.id
+                         WHERE p.account_id=?1 AND wp.workspace_id=?2
+                         ORDER BY p.position,p.id LIMIT 1",
+                        params![account, workspace],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if let Some(id) = first {
+                    self.conn.execute(
+                        "UPDATE projects SET is_default=1 WHERE id=?1",
+                        params![id],
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The account's shape: profiles > workspaces > projects, plus tags.
+    /// Seeded once; existing tasks are folded into it by their old area names.
+    fn seed_org(&mut self) -> Result<()> {
+        let profiles: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM profiles WHERE account_id=1", [], |r| r.get(0))?;
+        if profiles > 0 {
+            return Ok(());
+        }
+
+        let now = now_stamp();
+        let insert_profile = |name: &str, tone: &str, pos: i64| -> Result<i64> {
+            self.conn.execute(
+                "INSERT INTO profiles (account_id,name,tone,position) VALUES (1,?1,?2,?3)",
+                params![name, tone, pos],
+            )?;
+            Ok(self.conn.last_insert_rowid())
+        };
+        let personal = insert_profile("Personal", "clay", 0)?;
+        let atelier = insert_profile("Atelier", "blue", 1)?;
+
+        let insert_ws = |profile: i64, name: &str, pos: i64| -> Result<i64> {
+            self.conn.execute(
+                "INSERT INTO workspaces (account_id,profile_id,name,position) VALUES (1,?1,?2,?3)",
+                params![profile, name, pos],
+            )?;
+            let id = self.conn.last_insert_rowid();
+            self.conn.execute(
+                "INSERT OR IGNORE INTO profile_workspaces (profile_id,workspace_id) VALUES (?1,?2)",
+                params![profile, id],
+            )?;
+            Ok(id)
+        };
+        let everyday = insert_ws(personal, "Everyday", 0)?;
+        let journeys = insert_ws(personal, "Journeys", 1)?;
+        let studio = insert_ws(atelier, "Product studio", 0)?;
+        let practice = insert_ws(atelier, "Practice", 1)?;
+
+        let insert_project = |ws: i64, name: &str, tone: &str, pos: i64| -> Result<i64> {
+            self.conn.execute(
+                "INSERT INTO projects (account_id,workspace_id,name,tone,position) VALUES (1,?1,?2,?3,?4)",
+                params![ws, name, tone, pos],
+            )?;
+            let id = self.conn.last_insert_rowid();
+            self.conn.execute(
+                "INSERT OR IGNORE INTO workspace_projects (workspace_id,project_id) VALUES (?1,?2)",
+                params![ws, id],
+            )?;
+            Ok(id)
+        };
+        let home = insert_project(everyday, "Home", "clay", 0)?;
+        let health = insert_project(everyday, "Health", "olive", 1)?;
+        let reading = insert_project(everyday, "Reading", "plum", 2)?;
+        let lisbon = insert_project(journeys, "Lisbon", "blue", 0)?;
+        let lattice = insert_project(studio, "Lattice", "clay", 0)?;
+        let design = insert_project(studio, "Design system", "plum", 1)?;
+        let business = insert_project(practice, "Business", "teal", 0)?;
+        let learning = insert_project(practice, "Learning", "blue", 1)?;
+
+        let map: [(&str, i64); 11] = [
+            ("Work", lattice),
+            ("Personal", home),
+            ("Travel", lisbon),
+            ("Reading", reading),
+            ("Health", health),
+            ("Home", home),
+            ("Reflection", home),
+            ("Learning", learning),
+            ("Product", lattice),
+            ("Design", design),
+            ("Business", business),
+        ];
+
+        for tag in [
+            "work", "personal", "travel", "reading", "health", "home", "reflection",
+            "learning", "product", "design", "business", "question", "idea", "savings",
+            "quote", "urgent", "deep-work", "shipped",
+        ] {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
+                params![tag],
+            )?;
+        }
+
+        let rows: Vec<(i64, String, String, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id,title,status,area FROM tasks")?;
+            let mapped = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            mapped.flatten().collect()
+        };
+
+        for (id, title, status_key, area) in rows {
+            let status = Status::from_key(&status_key);
+            let project = map
+                .iter()
+                .find(|(name, _)| *name == area)
+                .map(|(_, id)| *id);
+            let priority = TaskPriority::for_status(status);
+            self.conn.execute(
+                "UPDATE tasks SET project_id=?1, priority=?2, updated_at=?3 WHERE id=?4",
+                params![project, priority.key(), now, id],
+            )?;
+            if let Some(project) = project {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO task_projects (task_id,project_id) VALUES (?1,?2)",
+                    params![id, project],
+                )?;
+            }
+
+            let mut tags: Vec<String> = Vec::new();
+            if !area.is_empty() {
+                tags.push(area.to_lowercase());
+            }
+            match status {
+                Status::Question => tags.push("question".into()),
+                Status::Idea => tags.push("idea".into()),
+                Status::Savings => tags.push("savings".into()),
+                Status::Quote => tags.push("quote".into()),
+                Status::Fire | Status::Important => tags.push("urgent".into()),
+                Status::Incomplete | Status::Star => tags.push("deep-work".into()),
+                Status::Done => tags.push("shipped".into()),
+                _ => {}
+            }
+            if title.to_lowercase().contains("design") {
+                tags.push("design".into());
+            }
+            if title.to_lowercase().contains("lattice") {
+                tags.push("product".into());
+            }
+            tags.sort();
+            tags.dedup();
+            for tag in tags {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
+                    params![tag],
+                )?;
+                let tag_id: i64 = self.conn.query_row(
+                    "SELECT id FROM tags WHERE name=?1",
+                    params![tag],
+                    |r| r.get(0),
+                )?;
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO task_tags (task_id,tag_id) VALUES (?1,?2)",
+                    params![id, tag_id],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn seed_if_empty(&mut self) -> Result<()> {
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0))?;
+        if count > 0 {
+            return Ok(());
+        }
+        self.seed()?;
+        Ok(())
+    }
+
+    fn seed(&mut self) -> Result<()> {
+        let now = now_stamp();
+        let mut order = 0i64;
+
+        // -- Tasks: every one of the 22 statuses appears at least once.
+        let add = |parent: Option<i64>,
+                       title: &str,
+                       status: Status,
+                       area: &str,
+                       tag: &str,
+                       time_label: &str,
+                       note: &str,
+                       done_ago: Option<i64>,
+                       order: &mut i64|
+         -> Result<i64> {
+            *order += 1;
+            let done_at = done_ago.map(|d| {
+                let date = (Local::now() - Duration::days(d)).date_naive();
+                let t = chrono::NaiveTime::from_hms_opt(9, 10, 0).unwrap();
+                chrono::NaiveDateTime::new(date, t)
+                    .format("%Y-%m-%dT%H:%M:%S")
+                    .to_string()
+            });
+            self.conn.execute(
+                "INSERT INTO tasks (parent_id,title,status,area,tag,time_label,note,position,created_at,updated_at,done_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10)",
+                params![
+                    parent,
+                    title,
+                    status.key(),
+                    area,
+                    tag,
+                    time_label,
+                    note,
+                    *order,
+                    now,
+                    done_at
+                ],
+            )?;
+            Ok(self.conn.last_insert_rowid())
+        };
+
+        let t1 = add(
+            None,
+            "Ship Lattice v0.1 preview to the team",
+            Status::Done,
+            "Work",
+            "Work",
+            "09:10",
+            "",
+            Some(0),
+            &mut order,
+        )?;
+        let _ = t1;
+        let t2 = add(
+            None,
+            "Design review \u{2014} task rows & the 22-status system",
+            Status::Incomplete,
+            "Work",
+            "Work",
+            "14:00",
+            "1h 20m",
+            None,
+            &mut order,
+        )?;
+        let t2a = add(
+            Some(t2),
+            "Record the 90-second walkthrough",
+            Status::Incomplete,
+            "Work",
+            "",
+            "14:15",
+            "3 takes",
+            None,
+            &mut order,
+        )?;
+        add(
+            Some(t2a),
+            "Trim the intro, keep the nesting demo",
+            Status::Todo,
+            "Work",
+            "",
+            "",
+            "subtask \u{00B7} depth 2",
+            None,
+            &mut order,
+        )?;
+        add(
+            Some(t2a),
+            "Write the three talking points",
+            Status::Done,
+            "Work",
+            "",
+            "",
+            "",
+            Some(0),
+            &mut order,
+        )?;
+        add(
+            None,
+            "Renew passport before the Lisbon trip",
+            Status::Important,
+            "Personal",
+            "Personal",
+            "due Friday",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Book flights to Lisbon",
+            Status::Scheduling,
+            "Travel",
+            "Travel",
+            "opens Wednesday",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Send Q1 roadmap to Priya",
+            Status::Forwarded,
+            "Work",
+            "Work",
+            "forwarded yesterday",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Rebuild the landing hero for the third time",
+            Status::Canceled,
+            "Work",
+            "Work",
+            "2 Dec",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Read 20 pages of The Creative Act",
+            Status::Star,
+            "Reading",
+            "Reading",
+            "20 of 50 pages",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Morning walk before coffee",
+            Status::Done,
+            "Health",
+            "Health",
+            "07:20",
+            "",
+            Some(0),
+            &mut order,
+        )?;
+        add(
+            None,
+            "Water the fig tree",
+            Status::Todo,
+            "Home",
+            "Home",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Ask Priya about the Q1 hiring plan",
+            Status::Question,
+            "Work",
+            "Question",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "The day is a page \u{2014} write only what you would read again",
+            Status::Quote,
+            "Reflection",
+            "Quote",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Studio \u{2014} 14 Rue de Bretagne",
+            Status::Location,
+            "Travel",
+            "Location",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Design systems reading list",
+            Status::Bookmark,
+            "Learning",
+            "Bookmark",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Lattice sync is end-to-end encrypted",
+            Status::Information,
+            "Product",
+            "Info",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Save 450 for the Lisbon trip",
+            Status::Savings,
+            "Travel",
+            "Savings",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "A tree view that folds like a notebook",
+            Status::Idea,
+            "Product",
+            "Idea",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Custom units make habits honest",
+            Status::Pros,
+            "Product",
+            "Pros",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Too many statuses can paralyze a list",
+            Status::Cons,
+            "Product",
+            "Cons",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Ship the preview by Friday",
+            Status::Fire,
+            "Work",
+            "Fire",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Nesting is the key insight",
+            Status::Key,
+            "Product",
+            "Key",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "First ten users said \u{201C}calm\u{201D}",
+            Status::Win,
+            "Product",
+            "Win",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Raise prices next quarter",
+            Status::Up,
+            "Business",
+            "Up",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Cut the onboarding tour",
+            Status::Down,
+            "Product",
+            "Down",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+        add(
+            None,
+            "Set up the SQLite schema",
+            Status::Done,
+            "Product",
+            "Work",
+            "",
+            "",
+            Some(1),
+            &mut order,
+        )?;
+        add(
+            None,
+            "Sketch six art directions",
+            Status::Done,
+            "Design",
+            "Design",
+            "",
+            "",
+            Some(2),
+            &mut order,
+        )?;
+        add(
+            None,
+            "Choose Organico + Midnight Brass",
+            Status::Done,
+            "Design",
+            "Design",
+            "",
+            "",
+            Some(3),
+            &mut order,
+        )?;
+        add(
+            None,
+            "Wire the 22 statuses into the tree",
+            Status::Done,
+            "Product",
+            "Work",
+            "",
+            "",
+            Some(4),
+            &mut order,
+        )?;
+        add(
+            None,
+            "Draft the habit tracker",
+            Status::Done,
+            "Product",
+            "Health",
+            "",
+            "",
+            Some(5),
+            &mut order,
+        )?;
+        add(
+            None,
+            "Mood palette v1",
+            Status::Done,
+            "Design",
+            "Design",
+            "",
+            "",
+            Some(6),
+            &mut order,
+        )?;
+        add(
+            None,
+            "Plan the Android port",
+            Status::Todo,
+            "Product",
+            "Work",
+            "",
+            "",
+            None,
+            &mut order,
+        )?;
+
+        // -- Habits with custom units.
+        let habits: [(&str, &str, f64, f64, &str); 5] = [
+            ("Read", "pages", 50.0, 5.0, "accent"),
+            ("Water", "bottles", 4.0, 1.0, "blue"),
+            ("Walk", "min", 30.0, 5.0, "olive"),
+            ("Journal", "entry", 1.0, 1.0, "plum"),
+            ("Stretch", "min", 10.0, 5.0, "teal"),
+        ];
+        for (i, (name, unit, goal, step, tone)) in habits.iter().enumerate() {
+            self.conn.execute(
+                "INSERT INTO habits (name,unit,goal,step,tone,position,created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![name, unit, goal, step, tone, i as i64, now],
+            )?;
+        }
+
+        // -- Habit logs: 30 days of believable history, today partial.
+        for habit in 1..=5i64 {
+            for d in 1..30i64 {
+                let h = pseudo(habit as u64 * 31 + d as u64 * 7);
+                let goal = habits[(habit - 1) as usize].2;
+                let step = habits[(habit - 1) as usize].3;
+                let skip = h % 9 == 0;
+                let amount = if skip {
+                    0.0
+                } else {
+                    let steps = 1 + (h % 6);
+                    (steps as f64 * step).min(goal)
+                };
+                if amount > 0.0 {
+                    self.conn.execute(
+                        "INSERT INTO habit_logs (habit_id,day,amount) VALUES (?1,?2,?3)",
+                        params![habit, day_stamp(d), amount],
+                    )?;
+                }
+            }
+        }
+        let today = day_stamp(0);
+        for (habit, amount) in [(1i64, 20.0), (2, 2.0), (3, 15.0), (4, 1.0), (5, 0.0)] {
+            if amount > 0.0 {
+                self.conn.execute(
+                    "INSERT INTO habit_logs (habit_id,day,amount) VALUES (?1,?2,?3)",
+                    params![habit, today, amount],
+                )?;
+            }
+        }
+
+        // -- Moods: 30 days at 09:12, plus a second entry some days.
+        let patterns = [
+            "calm", "good", "flat", "calm", "great", "low", "calm", "good", "flat", "good",
+            "calm", "great", "calm", "low", "good", "calm", "good", "flat", "calm", "great",
+            "good", "calm", "low", "good", "calm", "great", "calm", "good", "flat", "calm",
+        ];
+        for (i, key) in patterns.iter().enumerate() {
+            let def = crate::model::mood_def(key);
+            let note = if i == 0 {
+                "after a slow coffee"
+            } else {
+                ""
+            };
+            self.conn.execute(
+                "INSERT INTO moods (ts,day,key,emoji,note,svg) VALUES (?1,?2,?3,?4,?5,NULL)",
+                params![
+                    ts_at(i as i64, 9, 12),
+                    day_stamp(i as i64),
+                    def.key,
+                    def.emoji,
+                    note
+                ],
+            )?;
+        }
+        self.conn.execute(
+            "INSERT INTO moods (ts,day,key,emoji,note,svg) VALUES (?1,?2,?3,?4,?5,NULL)",
+            params![
+                ts_at(0, 13, 40),
+                day_stamp(0),
+                "good",
+                crate::model::mood_def("good").emoji,
+                "a long walk between meetings"
+            ],
+        )?;
+
+        self.conn.execute(
+            "INSERT INTO settings (key,value) VALUES ('skin','organico')
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [],
+        )?;
+        let _ = self.conn.execute(
+            "INSERT INTO settings (key,value) VALUES ('demo','1')
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [],
+        );
+        let _ = self.conn.execute(
+            "INSERT INTO settings (key,value) VALUES ('demo_day',?1)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![day_stamp(0)],
+        );
+
+        Ok(())
+    }
+
+    /// Keep the seeded preview alive: roll today's habit logs and mood forward
+    /// when the clock passes midnight, so the ledger never opens empty.
+    fn keep_demo_fresh(&mut self) -> Result<()> {
+        if self.get_setting("demo").as_deref() != Some("1") {
+            return Ok(());
+        }
+        let today = day_stamp(0);
+        if self.get_setting("demo_day").as_deref() == Some(today.as_str()) {
+            return Ok(());
+        }
+        let seeded: Vec<i64> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT id FROM habits WHERE account_id=1 ORDER BY position,id LIMIT 4",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, i64>(0))?;
+            rows.flatten().collect()
+        };
+        let amounts = [20.0f64, 2.0, 15.0, 1.0];
+        for (habit, amount) in seeded.iter().zip(amounts) {
+            self.conn.execute(
+                "INSERT OR REPLACE INTO habit_logs (habit_id,day,amount) VALUES (?1,?2,?3)",
+                params![habit, &today, amount],
+            )?;
+        }
+        let moods_today: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM moods WHERE day=?1 AND account_id=1",
+            params![&today],
+            |r| r.get(0),
+        )?;
+        if moods_today == 0 {
+            self.conn.execute(
+                "INSERT INTO moods (account_id,ts,day,key,emoji,note,svg) VALUES (1,?1,?2,?3,?4,?5,NULL)",
+                params![
+                    ts_at(0, 13, 40),
+                    &today,
+                    "good",
+                    crate::model::mood_def("good").emoji,
+                    "a long walk between meetings"
+                ],
+            )?;
+        }
+        self.set_setting("demo_day", &today);
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- tasks
+
+    pub fn load_tasks(&self, account: i64) -> Result<Vec<TaskItem>> {
+        let mut tags: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT tt.task_id, t.name FROM task_tags tt
+                 JOIN tags t ON t.id = tt.tag_id ORDER BY t.name",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for (id, name) in rows.flatten() {
+                tags.entry(id).or_default().push(name);
+            }
+        }
+
+        // Every project a task belongs to, in the projects' own order.
+        let mut project_ids: std::collections::HashMap<i64, Vec<i64>> =
+            std::collections::HashMap::new();
+        let mut project_names: std::collections::HashMap<i64, Vec<String>> =
+            std::collections::HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT tp.task_id, p.id, p.name
+                 FROM task_projects tp
+                 JOIN projects p ON p.id = tp.project_id
+                 WHERE p.account_id = ?1
+                 ORDER BY p.position, p.name",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            for (task, project, name) in rows.flatten() {
+                project_ids.entry(task).or_default().push(project);
+                project_names.entry(task).or_default().push(name);
+            }
+        }
+
+        let mut stmt = self.conn.prepare(
+            "SELECT t.id,t.parent_id,t.title,t.status,t.priority,t.time_label,t.note,
+                    t.position,t.created_at,t.updated_at,t.done_at
+             FROM tasks t
+             WHERE t.account_id = ?1
+             ORDER BY t.position, t.id",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            let id: i64 = r.get(0)?;
+            let projects: Vec<String> = project_names.get(&id).cloned().unwrap_or_default();
+            Ok(TaskItem {
+                id,
+                parent_id: r.get(1)?,
+                project_ids: project_ids.get(&id).cloned().unwrap_or_default(),
+                project: projects.first().cloned().unwrap_or_default(),
+                title: r.get(2)?,
+                status: Status::from_key(&r.get::<_, String>(3)?),
+                priority: TaskPriority::from_key(&r.get::<_, String>(4)?),
+                tags: tags.get(&id).cloned().unwrap_or_default(),
+                time_label: r.get(5)?,
+                note: r.get(6)?,
+                position: r.get(7)?,
+                created_at: r.get(8)?,
+                updated_at: r.get(9)?,
+                done_at: r.get(10)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn insert_task(
+        &self,
+        account: i64,
+        parent: Option<i64>,
+        projects: &[i64],
+        title: &str,
+        priority: TaskPriority,
+        tags: &[String],
+    ) -> Result<i64> {
+        let now = now_stamp();
+        let pos: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(position),0)+1 FROM tasks WHERE parent_id IS ?1 AND account_id=?2",
+            params![parent, account],
+            |r| r.get(0),
+        )?;
+        let first = projects.first().copied();
+        self.conn.execute(
+            "INSERT INTO tasks (account_id,parent_id,project_id,title,status,priority,area,tag,time_label,note,position,created_at,updated_at,done_at)
+             VALUES (?1,?2,?3,?4,'todo',?5,'','','','',?6,?7,?7,NULL)",
+            params![account, parent, first, title, priority.key(), pos, now],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        for project in projects {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO task_projects (task_id,project_id) VALUES (?1,?2)",
+                params![id, project],
+            )?;
+        }
+        for tag in tags {
+            let clean = tag.trim().trim_start_matches('#').to_lowercase();
+            if clean.is_empty() {
+                continue;
+            }
+            self.conn.execute(
+                "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
+                params![clean],
+            )?;
+            let tag_id: i64 = self.conn.query_row(
+                "SELECT id FROM tags WHERE name=?1",
+                params![clean],
+                |r| r.get(0),
+            )?;
+            self.conn.execute(
+                "INSERT OR IGNORE INTO task_tags (task_id,tag_id) VALUES (?1,?2)",
+                params![id, tag_id],
+            )?;
+        }
+        Ok(id)
+    }
+
+    /// Replace the set of projects a task belongs to.
+    pub fn set_task_projects(&self, task: i64, projects: &[i64]) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM task_projects WHERE task_id=?1", params![task])?;
+        for project in projects {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO task_projects (task_id,project_id) VALUES (?1,?2)",
+                params![task, project],
+            )?;
+        }
+        let first = projects.first().copied();
+        self.conn.execute(
+            "UPDATE tasks SET project_id=?1, updated_at=?2 WHERE id=?3",
+            params![first, now_stamp(), task],
+        )?;
+        Ok(())
+    }
+
+    pub fn toggle_task_project(&self, task: i64, project: i64) -> Result<()> {
+        let has: bool = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM task_projects WHERE task_id=?1 AND project_id=?2",
+                params![task, project],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|n| n > 0)?;
+        if has {
+            self.conn.execute(
+                "DELETE FROM task_projects WHERE task_id=?1 AND project_id=?2",
+                params![task, project],
+            )?;
+        } else {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO task_projects (task_id,project_id) VALUES (?1,?2)",
+                params![task, project],
+            )?;
+        }
+        let first: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT project_id FROM task_projects WHERE task_id=?1 LIMIT 1",
+                params![task],
+                |r| r.get(0),
+            )
+            .optional()?;
+        self.conn.execute(
+            "UPDATE tasks SET project_id=?1, updated_at=?2 WHERE id=?3",
+            params![first, now_stamp(), task],
+        )?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ org
+
+    pub fn load_org(
+        &self,
+        account: i64,
+    ) -> Result<(Vec<Profile>, Vec<Workspace>, Vec<Project>)> {
+        use std::collections::HashMap;
+
+        let mut profile_links: HashMap<i64, Vec<i64>> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT pw.workspace_id, pw.profile_id FROM profile_workspaces pw
+                 JOIN profiles p ON p.id = pw.profile_id WHERE p.account_id=?1",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })?;
+            for (workspace, profile) in rows.flatten() {
+                profile_links.entry(workspace).or_default().push(profile);
+            }
+        }
+        let mut project_links: HashMap<i64, Vec<i64>> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT wp.project_id, wp.workspace_id FROM workspace_projects wp
+                 JOIN projects p ON p.id = wp.project_id WHERE p.account_id=?1",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })?;
+            for (project, workspace) in rows.flatten() {
+                project_links.entry(project).or_default().push(workspace);
+            }
+        }
+
+        let mut profiles = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id,name,tone,is_default FROM profiles
+                 WHERE account_id=?1 ORDER BY position,id",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok(Profile {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    tone: r.get(2)?,
+                    is_default: r.get::<_, i64>(3)? != 0,
+                })
+            })?;
+            for row in rows.flatten() {
+                profiles.push(row);
+            }
+        }
+
+        let mut workspaces = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id,name,is_default FROM workspaces
+                 WHERE account_id=?1 ORDER BY position,id",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                let id: i64 = r.get(0)?;
+                Ok(Workspace {
+                    id,
+                    name: r.get(1)?,
+                    profile_ids: profile_links.get(&id).cloned().unwrap_or_default(),
+                    is_default: r.get::<_, i64>(2)? != 0,
+                })
+            })?;
+            for row in rows.flatten() {
+                workspaces.push(row);
+            }
+        }
+
+        let mut projects = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id,name,tone,is_default FROM projects
+                 WHERE account_id=?1 ORDER BY position,id",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                let id: i64 = r.get(0)?;
+                Ok(Project {
+                    id,
+                    name: r.get(1)?,
+                    tone: r.get(2)?,
+                    workspace_ids: project_links.get(&id).cloned().unwrap_or_default(),
+                    is_default: r.get::<_, i64>(3)? != 0,
+                })
+            })?;
+            for row in rows.flatten() {
+                projects.push(row);
+            }
+        }
+
+        Ok((profiles, workspaces, projects))
+    }
+
+    // ---------------------------------------------------------------- create
+
+    fn next_position(&self, table: &str, account: i64) -> Result<i64> {
+        let sql = format!(
+            "SELECT COALESCE(MAX(position),-1)+1 FROM {table} WHERE account_id=?1"
+        );
+        Ok(self.conn.query_row(&sql, params![account], |r| r.get(0))?)
+    }
+
+    fn tone_for_pos(position: i64) -> &'static str {
+        const TONES: [&str; 6] = ["clay", "olive", "blue", "plum", "teal", "rose"];
+        TONES[(position.rem_euclid(6)) as usize]
+    }
+
+    pub fn create_profile(&self, account: i64, name: &str) -> Result<i64> {
+        let pos = self.next_position("profiles", account)?;
+        self.conn.execute(
+            "INSERT INTO profiles (account_id,name,tone,position) VALUES (?1,?2,?3,?4)",
+            params![account, name, Self::tone_for_pos(pos), pos],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn create_workspace(&self, account: i64, name: &str, profile: i64) -> Result<i64> {
+        let pos = self.next_position("workspaces", account)?;
+        self.conn.execute(
+            "INSERT INTO workspaces (account_id,profile_id,name,position) VALUES (?1,?2,?3,?4)",
+            params![account, profile, name, pos],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        self.conn.execute(
+            "INSERT OR IGNORE INTO profile_workspaces (profile_id,workspace_id) VALUES (?1,?2)",
+            params![profile, id],
+        )?;
+        Ok(id)
+    }
+
+    pub fn create_project(&self, account: i64, name: &str, workspace: i64) -> Result<i64> {
+        let pos = self.next_position("projects", account)?;
+        self.conn.execute(
+            "INSERT INTO projects (account_id,workspace_id,name,tone,position) VALUES (?1,?2,?3,?4,?5)",
+            params![account, workspace, name, Self::tone_for_pos(pos), pos],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        self.conn.execute(
+            "INSERT OR IGNORE INTO workspace_projects (workspace_id,project_id) VALUES (?1,?2)",
+            params![workspace, id],
+        )?;
+        Ok(id)
+    }
+
+    // ---------------------------------------------------------------- rename
+
+    pub fn rename_profile(&self, id: i64, name: &str) -> Result<()> {
+        self.conn
+            .execute("UPDATE profiles SET name=?1 WHERE id=?2", params![name, id])?;
+        Ok(())
+    }
+
+    pub fn rename_workspace(&self, id: i64, name: &str) -> Result<()> {
+        self.conn
+            .execute("UPDATE workspaces SET name=?1 WHERE id=?2", params![name, id])?;
+        Ok(())
+    }
+
+    pub fn rename_project(&self, id: i64, name: &str) -> Result<()> {
+        self.conn
+            .execute("UPDATE projects SET name=?1 WHERE id=?2", params![name, id])?;
+        Ok(())
+    }
+
+    // ----------------------------------------------------------------- links
+
+    pub fn toggle_workspace_profile(&self, workspace: i64, profile: i64) -> Result<()> {
+        let has: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM profile_workspaces WHERE workspace_id=?1 AND profile_id=?2",
+            params![workspace, profile],
+            |r| r.get(0),
+        )?;
+        if has > 0 {
+            self.conn.execute(
+                "DELETE FROM profile_workspaces WHERE workspace_id=?1 AND profile_id=?2",
+                params![workspace, profile],
+            )?;
+        } else {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO profile_workspaces (profile_id,workspace_id) VALUES (?1,?2)",
+                params![profile, workspace],
+            )?;
+        }
+        self.mirror_workspace_profile(workspace)?;
+        Ok(())
+    }
+
+    pub fn toggle_project_workspace(&self, project: i64, workspace: i64) -> Result<()> {
+        let has: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM workspace_projects WHERE workspace_id=?1 AND project_id=?2",
+            params![workspace, project],
+            |r| r.get(0),
+        )?;
+        if has > 0 {
+            self.conn.execute(
+                "DELETE FROM workspace_projects WHERE workspace_id=?1 AND project_id=?2",
+                params![workspace, project],
+            )?;
+        } else {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO workspace_projects (workspace_id,project_id) VALUES (?1,?2)",
+                params![workspace, project],
+            )?;
+        }
+        self.mirror_project_workspace(project)?;
+        Ok(())
+    }
+
+    fn mirror_workspace_profile(&self, workspace: i64) -> Result<()> {
+        let first: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT profile_id FROM profile_workspaces WHERE workspace_id=?1 ORDER BY profile_id LIMIT 1",
+                params![workspace],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let first = match first {
+            Some(id) => Some(id),
+            None => {
+                // A workspace with no profile still needs a home; give it the
+                // account's default one rather than leaving it unreachable.
+                let account: i64 = self.conn.query_row(
+                    "SELECT account_id FROM workspaces WHERE id=?1",
+                    params![workspace],
+                    |r| r.get(0),
+                )?;
+                let fallback = self.default_ids(account)?.0;
+                if let Some(profile) = fallback {
+                    self.conn.execute(
+                        "INSERT OR IGNORE INTO profile_workspaces (profile_id,workspace_id) VALUES (?1,?2)",
+                        params![profile, workspace],
+                    )?;
+                }
+                fallback
+            }
+        };
+        self.conn.execute(
+            "UPDATE workspaces SET profile_id=?1 WHERE id=?2",
+            params![first, workspace],
+        )?;
+        Ok(())
+    }
+
+    fn mirror_project_workspace(&self, project: i64) -> Result<()> {
+        let first: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT workspace_id FROM workspace_projects WHERE project_id=?1 ORDER BY workspace_id LIMIT 1",
+                params![project],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let first = match first {
+            Some(id) => Some(id),
+            None => {
+                let account: i64 = self.conn.query_row(
+                    "SELECT account_id FROM projects WHERE id=?1",
+                    params![project],
+                    |r| r.get(0),
+                )?;
+                let fallback = self.default_ids(account)?.1;
+                if let Some(workspace) = fallback {
+                    self.conn.execute(
+                        "INSERT OR IGNORE INTO workspace_projects (workspace_id,project_id) VALUES (?1,?2)",
+                        params![workspace, project],
+                    )?;
+                }
+                fallback
+            }
+        };
+        self.conn.execute(
+            "UPDATE projects SET workspace_id=?1 WHERE id=?2",
+            params![first, project],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_status(&self, id: i64, status: Status) -> Result<()> {
+        let now = now_stamp();
+        let done_at: Option<String> = if status.is_done() { Some(now.clone()) } else { None };
+        self.conn.execute(
+            "UPDATE tasks SET status=?1, updated_at=?2, done_at=?3 WHERE id=?4",
+            params![status.key(), now, done_at, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_priority(&self, id: i64, priority: TaskPriority) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET priority=?1, updated_at=?2 WHERE id=?3",
+            params![priority.key(), now_stamp(), id],
+        )?;
+        Ok(())
+    }
+
+    // ----------------------------------------------------------------- trash
+
+    fn default_ids(&self, account: i64) -> Result<(Option<i64>, Option<i64>, Option<i64>)> {
+        let profile: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM profiles WHERE account_id=?1 AND is_default=1 ORDER BY position,id LIMIT 1",
+                params![account],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let profile = profile.or_else(|| {
+            self.conn
+                .query_row(
+                    "SELECT id FROM profiles WHERE account_id=?1 ORDER BY position,id LIMIT 1",
+                    params![account],
+                    |r| r.get(0),
+                )
+                .optional()
+                .ok()
+                .flatten()
+        });
+        let workspace: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM workspaces WHERE account_id=?1 AND is_default=1 ORDER BY position,id LIMIT 1",
+                params![account],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let project: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM projects WHERE account_id=?1 AND is_default=1 ORDER BY position,id LIMIT 1",
+                params![account],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok((profile, workspace, project))
+    }
+
+    fn push_trash(
+        &self,
+        account: i64,
+        kind: &str,
+        entity_id: i64,
+        label: &str,
+        detail: &str,
+        snapshot: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO trash (account_id,kind,entity_id,label,detail,snapshot,deleted_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![account, kind, entity_id, label, detail, snapshot, now_stamp()],
+        )?;
+        Ok(())
+    }
+
+    /// Deleting a task takes its whole subtree with it, but into the trash, so
+    /// restoring puts every nested row back exactly where it was.
+    pub fn trash_task(&mut self, account: i64, id: i64) -> Result<String> {
+        let title: String = self
+            .conn
+            .query_row("SELECT title FROM tasks WHERE id=?1", params![id], |r| r.get(0))?;
+
+        let mut nodes: Vec<TaskNode> = Vec::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            let node = self.task_node(current)?;
+            for child in self.child_ids(current)? {
+                stack.push(child);
+            }
+            nodes.push(node);
+        }
+        let nested = nodes.len().saturating_sub(1);
+
+        let snapshot = serde_json::to_string(&nodes)?;
+        let detail = if nested > 0 {
+            format!("{nested} nested")
+        } else {
+            String::new()
+        };
+        self.push_trash(account, "task", id, &title, &detail, &snapshot)?;
+        self.conn
+            .execute("DELETE FROM tasks WHERE id=?1", params![id])?;
+        Ok(title)
+    }
+
+    fn child_ids(&self, id: i64) -> Result<Vec<i64>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM tasks WHERE parent_id=?1 ORDER BY position,id")?;
+        let rows = stmt.query_map(params![id], |r| r.get::<_, i64>(0))?;
+        Ok(rows.flatten().collect())
+    }
+
+    fn task_node(&self, id: i64) -> Result<TaskNode> {
+        let mut node = self.conn.query_row(
+            "SELECT id,parent_id,title,status,priority,area,tag,time_label,note,position,
+                    created_at,updated_at,done_at
+             FROM tasks WHERE id=?1",
+            params![id],
+            |r| {
+                Ok(TaskNode {
+                    id: r.get(0)?,
+                    parent_id: r.get(1)?,
+                    title: r.get(2)?,
+                    status: r.get(3)?,
+                    priority: r.get(4)?,
+                    area: r.get(5)?,
+                    tag: r.get(6)?,
+                    time_label: r.get(7)?,
+                    note: r.get(8)?,
+                    position: r.get(9)?,
+                    created_at: r.get(10)?,
+                    updated_at: r.get(11)?,
+                    done_at: r.get(12)?,
+                    project_ids: Vec::new(),
+                    tags: Vec::new(),
+                })
+            },
+        )?;
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT project_id FROM task_projects WHERE task_id=?1")?;
+            let rows = stmt.query_map(params![id], |r| r.get::<_, i64>(0))?;
+            node.project_ids = rows.flatten().collect();
+        }
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT t.name FROM task_tags tt JOIN tags t ON t.id=tt.tag_id WHERE tt.task_id=?1",
+            )?;
+            let rows = stmt.query_map(params![id], |r| r.get::<_, String>(0))?;
+            node.tags = rows.flatten().collect();
+        }
+        Ok(node)
+    }
+
+    /// Deleting a project re-homes the tasks that would otherwise be orphaned
+    /// to the account's default project, then the project itself rests in trash.
+    pub fn trash_project(&mut self, account: i64, id: i64) -> Result<String> {
+        let (name, tone, position, is_default): (String, String, i64, i64) =
+            self.conn.query_row(
+                "SELECT name,tone,position,is_default FROM projects WHERE id=?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+        if is_default != 0 {
+            anyhow::bail!("The default project cannot be removed");
+        }
+        let (_, _, default_project) = self.default_ids(account)?;
+        let workspace_ids = self.link_ids("workspace_projects", "workspace_id", "project_id", id)?;
+
+        // Tasks whose only home is this project get re-homed to the default
+        // project; remember them so undelete can put them back.
+        let moved_task_ids: Vec<i64> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT tp.task_id FROM task_projects tp
+                 WHERE tp.project_id = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM task_projects o
+                     WHERE o.task_id = tp.task_id AND o.project_id <> ?1
+                 )",
+            )?;
+            let rows = stmt.query_map(params![id], |r| r.get::<_, i64>(0))?;
+            rows.flatten().collect()
+        };
+
+        if let Some(default) = default_project.filter(|d| *d != id) {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO task_projects (task_id, project_id)
+                 SELECT tp.task_id, ?2 FROM task_projects tp
+                 WHERE tp.project_id = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM task_projects o
+                     WHERE o.task_id = tp.task_id AND o.project_id <> ?1
+                 )",
+                params![id, default],
+            )?;
+        }
+
+        let snapshot = serde_json::to_string(&ProjectSnap {
+            name: name.clone(),
+            tone,
+            position,
+            workspace_ids,
+            moved_task_ids,
+        })?;
+        self.conn
+            .execute("DELETE FROM workspace_projects WHERE project_id=?1", params![id])?;
+        self.conn
+            .execute("UPDATE tasks SET project_id=NULL WHERE project_id=?1", params![id])?;
+        self.conn
+            .execute("DELETE FROM projects WHERE id=?1", params![id])?;
+        self.push_trash(account, "project", id, &name, "tasks moved to the default project", &snapshot)?;
+        Ok(name)
+    }
+
+    pub fn trash_workspace(&mut self, account: i64, id: i64) -> Result<String> {
+        let (name, position, is_default): (String, i64, i64) = self.conn.query_row(
+            "SELECT name,position,is_default FROM workspaces WHERE id=?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        if is_default != 0 {
+            anyhow::bail!("The default workspace cannot be removed");
+        }
+        let (_, default_workspace, _) = self.default_ids(account)?;
+        let profile_ids = self.link_ids("profile_workspaces", "profile_id", "workspace_id", id)?;
+        let project_ids = self.link_ids("workspace_projects", "project_id", "workspace_id", id)?;
+        let moved_ids: Vec<i64> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT wp.project_id FROM workspace_projects wp
+                 WHERE wp.workspace_id = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM workspace_projects o
+                     WHERE o.project_id = wp.project_id AND o.workspace_id <> ?1
+                 )",
+            )?;
+            let rows = stmt.query_map(params![id], |r| r.get::<_, i64>(0))?;
+            rows.flatten().collect()
+        };
+
+        if let Some(default) = default_workspace.filter(|d| *d != id) {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO workspace_projects (workspace_id, project_id)
+                 SELECT wp.project_id, ?2 FROM workspace_projects wp
+                 WHERE wp.workspace_id = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM workspace_projects o
+                     WHERE o.project_id = wp.project_id AND o.workspace_id <> ?1
+                 )",
+                params![id, default],
+            )?;
+        }
+
+        let snapshot = serde_json::to_string(&WorkspaceSnap {
+            name: name.clone(),
+            position,
+            profile_ids,
+            project_ids,
+            moved_ids,
+        })?;
+        self.conn.execute(
+            "DELETE FROM profile_workspaces WHERE workspace_id=?1",
+            params![id],
+        )?;
+        self.conn.execute(
+            "DELETE FROM workspace_projects WHERE workspace_id=?1",
+            params![id],
+        )?;
+        self.conn
+            .execute("DELETE FROM workspaces WHERE id=?1", params![id])?;
+        self.push_trash(account, "workspace", id, &name, "projects moved to the default workspace", &snapshot)?;
+        Ok(name)
+    }
+
+    pub fn trash_profile(&mut self, account: i64, id: i64) -> Result<String> {
+        let (name, tone, position, is_default): (String, String, i64, i64) =
+            self.conn.query_row(
+                "SELECT name,tone,position,is_default FROM profiles WHERE id=?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+        if is_default != 0 {
+            anyhow::bail!("The default profile cannot be removed");
+        }
+        let (default_profile, _, _) = self.default_ids(account)?;
+        let workspace_ids = self.link_ids("profile_workspaces", "workspace_id", "profile_id", id)?;
+        let moved_ids: Vec<i64> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT pw.workspace_id FROM profile_workspaces pw
+                 WHERE pw.profile_id = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM profile_workspaces o
+                     WHERE o.workspace_id = pw.workspace_id AND o.profile_id <> ?1
+                 )",
+            )?;
+            let rows = stmt.query_map(params![id], |r| r.get::<_, i64>(0))?;
+            rows.flatten().collect()
+        };
+
+        if let Some(default) = default_profile.filter(|d| *d != id) {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO profile_workspaces (profile_id, workspace_id)
+                 SELECT pw.workspace_id, ?2 FROM profile_workspaces pw
+                 WHERE pw.profile_id = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM profile_workspaces o
+                     WHERE o.workspace_id = pw.workspace_id AND o.profile_id <> ?1
+                 )",
+                params![id, default],
+            )?;
+        }
+
+        let snapshot = serde_json::to_string(&ProfileSnap {
+            name: name.clone(),
+            tone,
+            position,
+            workspace_ids,
+            moved_ids,
+        })?;
+        self.conn
+            .execute("DELETE FROM profile_workspaces WHERE profile_id=?1", params![id])?;
+        self.conn
+            .execute("DELETE FROM profiles WHERE id=?1", params![id])?;
+        self.push_trash(account, "profile", id, &name, "workspaces moved to the default profile", &snapshot)?;
+        Ok(name)
+    }
+
+    fn id_exists(&self, table: &str, id: i64) -> Result<bool> {
+        let sql = format!("SELECT 1 FROM {table} WHERE id=?1");
+        let found: Option<i64> = self
+            .conn
+            .query_row(&sql, params![id], |r| r.get(0))
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    fn link_ids(&self, table: &str, column: &str, filter: &str, id: i64) -> Result<Vec<i64>> {
+        let sql = format!("SELECT {column} FROM {table} WHERE {filter}=?1");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![id], |r| r.get::<_, i64>(0))?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn load_trash(&self, account: i64) -> Result<Vec<TrashItem>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,kind,entity_id,label,detail,snapshot,deleted_at FROM trash
+             WHERE account_id=?1 ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(TrashItem {
+                id: r.get(0)?,
+                kind: TrashKind::from_key(&r.get::<_, String>(1)?),
+                entity_id: r.get(2)?,
+                label: r.get(3)?,
+                detail: r.get(4)?,
+                snapshot: r.get(5)?,
+                deleted_at: r.get(6)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn restore_trash(&mut self, account: i64, trash_id: i64) -> Result<String> {
+        let (kind, label, snapshot): (String, String, String) = self.conn.query_row(
+            "SELECT kind,label,snapshot FROM trash WHERE id=?1 AND account_id=?2",
+            params![trash_id, account],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+
+        match kind.as_str() {
+            "profile" => {
+                let snap: ProfileSnap = serde_json::from_str(&snapshot)?;
+                let id = self.free_profile_id()?;
+                self.conn.execute(
+                    "INSERT INTO profiles (id,account_id,name,tone,position,is_default)
+                     VALUES (?1,?2,?3,?4,?5,0)",
+                    params![id, account, snap.name, snap.tone, snap.position],
+                )?;
+                for workspace in snap.workspace_ids {
+                    if self.id_exists("workspaces", workspace)? {
+                        self.conn.execute(
+                            "INSERT OR IGNORE INTO profile_workspaces (profile_id,workspace_id) VALUES (?1,?2)",
+                            params![id, workspace],
+                        )?;
+                    }
+                }
+                if let Some(default) = self.default_ids(account)?.0 {
+                    for workspace in &snap.moved_ids {
+                        if self.id_exists("workspaces", *workspace)? {
+                            self.conn.execute(
+                                "DELETE FROM profile_workspaces WHERE workspace_id=?1 AND profile_id=?2",
+                                params![workspace, default],
+                            )?;
+                            self.conn.execute(
+                                "INSERT OR IGNORE INTO profile_workspaces (profile_id,workspace_id) VALUES (?1,?2)",
+                                params![id, workspace],
+                            )?;
+                        }
+                    }
+                }
+            }
+            "workspace" => {
+                let snap: WorkspaceSnap = serde_json::from_str(&snapshot)?;
+                let id = self.free_workspace_id()?;
+                let mut profile_ids: Vec<i64> = Vec::new();
+                for profile in snap.profile_ids {
+                    if self.id_exists("profiles", profile)? {
+                        profile_ids.push(profile);
+                    }
+                }
+                if profile_ids.is_empty() {
+                    if let Some(default) = self.default_ids(account)?.0 {
+                        profile_ids.push(default);
+                    }
+                }
+                let Some(mirror) = profile_ids.first().copied().or(self.default_ids(account)?.0)
+                else {
+                    anyhow::bail!("No profile is available to hold this workspace");
+                };
+                self.conn.execute(
+                    "INSERT INTO workspaces (id,account_id,profile_id,name,position,is_default)
+                     VALUES (?1,?2,?3,?4,?5,0)",
+                    params![id, account, mirror, snap.name, snap.position],
+                )?;
+                for profile in profile_ids {
+                    self.conn.execute(
+                        "INSERT OR IGNORE INTO profile_workspaces (profile_id,workspace_id) VALUES (?1,?2)",
+                        params![profile, id],
+                    )?;
+                }
+                for project in snap.project_ids {
+                    if self.id_exists("projects", project)? {
+                        self.conn.execute(
+                            "INSERT OR IGNORE INTO workspace_projects (workspace_id,project_id) VALUES (?1,?2)",
+                            params![id, project],
+                        )?;
+                    }
+                }
+                if let Some(default) = self.default_ids(account)?.1 {
+                    for project in &snap.moved_ids {
+                        if self.id_exists("projects", *project)? {
+                            self.conn.execute(
+                                "DELETE FROM workspace_projects WHERE project_id=?1 AND workspace_id=?2",
+                                params![project, default],
+                            )?;
+                            self.conn.execute(
+                                "INSERT OR IGNORE INTO workspace_projects (workspace_id,project_id) VALUES (?1,?2)",
+                                params![id, project],
+                            )?;
+                        }
+                    }
+                }
+                self.mirror_workspace_profile(id)?;
+            }
+            "project" => {
+                let snap: ProjectSnap = serde_json::from_str(&snapshot)?;
+                let id = self.free_project_id()?;
+                let mut workspace_ids: Vec<i64> = Vec::new();
+                for workspace in snap.workspace_ids {
+                    if self.id_exists("workspaces", workspace)? {
+                        workspace_ids.push(workspace);
+                    }
+                }
+                if workspace_ids.is_empty() {
+                    if let Some(default) = self.default_ids(account)?.1 {
+                        workspace_ids.push(default);
+                    }
+                }
+                let Some(mirror) = workspace_ids
+                    .first()
+                    .copied()
+                    .or(self.default_ids(account)?.1)
+                else {
+                    anyhow::bail!("No workspace is available to hold this project");
+                };
+                self.conn.execute(
+                    "INSERT INTO projects (id,account_id,workspace_id,name,tone,position,is_default)
+                     VALUES (?1,?2,?3,?4,?5,?6,0)",
+                    params![id, account, mirror, snap.name, snap.tone, snap.position],
+                )?;
+                for workspace in workspace_ids {
+                    self.conn.execute(
+                        "INSERT OR IGNORE INTO workspace_projects (workspace_id,project_id) VALUES (?1,?2)",
+                        params![workspace, id],
+                    )?;
+                }
+                if let Some(default) = self.default_ids(account)?.2 {
+                    for task in &snap.moved_task_ids {
+                        if self.id_exists("tasks", *task)? {
+                            self.conn.execute(
+                                "DELETE FROM task_projects WHERE task_id=?1 AND project_id=?2",
+                                params![task, default],
+                            )?;
+                            self.conn.execute(
+                                "INSERT OR IGNORE INTO task_projects (task_id,project_id) VALUES (?1,?2)",
+                                params![task, id],
+                            )?;
+                        }
+                    }
+                }
+                self.mirror_project_workspace(id)?;
+            }
+            "task" => {
+                let nodes: Vec<TaskNode> = serde_json::from_str(&snapshot)?;
+                let mut remap: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+                let (_, _, default_project) = self.default_ids(account)?;
+                for node in &nodes {
+                    let parent = node.parent_id.and_then(|p| remap.get(&p).copied());
+                    let id = if self.task_id_free(node.id)? {
+                        node.id
+                    } else {
+                        self.conn
+                            .query_row(
+                                "SELECT COALESCE(MAX(id),0)+1 FROM tasks",
+                                [],
+                                |r| r.get::<_, i64>(0),
+                            )?
+                    };
+                    remap.insert(node.id, id);
+                    self.conn.execute(
+                        "INSERT INTO tasks (id,account_id,parent_id,project_id,title,status,priority,
+                                            area,tag,time_label,note,position,created_at,updated_at,done_at)
+                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+                        params![
+                            id,
+                            account,
+                            parent,
+                            node.project_ids.first().copied().or(default_project),
+                            node.title,
+                            node.status,
+                            node.priority,
+                            node.area,
+                            node.tag,
+                            node.time_label,
+                            node.note,
+                            node.position,
+                            node.created_at,
+                            node.updated_at,
+                            node.done_at
+                        ],
+                    )?;
+                    let projects = if node.project_ids.is_empty() {
+                        default_project.into_iter().collect::<Vec<_>>()
+                    } else {
+                        node.project_ids.clone()
+                    };
+                    for project in projects {
+                        self.conn.execute(
+                            "INSERT OR IGNORE INTO task_projects (task_id,project_id) VALUES (?1,?2)",
+                            params![id, project],
+                        )?;
+                    }
+                    for tag in &node.tags {
+                        self.conn.execute(
+                            "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
+                            params![tag],
+                        )?;
+                        let tag_id: i64 = self.conn.query_row(
+                            "SELECT id FROM tags WHERE name=?1",
+                            params![tag],
+                            |r| r.get(0),
+                        )?;
+                        self.conn.execute(
+                            "INSERT OR IGNORE INTO task_tags (task_id,tag_id) VALUES (?1,?2)",
+                            params![id, tag_id],
+                        )?;
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        self.conn
+            .execute("DELETE FROM trash WHERE id=?1", params![trash_id])?;
+        Ok(label)
+    }
+
+    fn task_id_free(&self, id: i64) -> Result<bool> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM tasks WHERE id=?1",
+            params![id],
+            |r| r.get(0),
+        )?;
+        Ok(count == 0)
+    }
+
+    fn free_profile_id(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COALESCE(MAX(id),0)+1 FROM profiles", [], |r| r.get::<_, i64>(0))?)
+    }
+
+    fn free_workspace_id(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COALESCE(MAX(id),0)+1 FROM workspaces", [], |r| r.get::<_, i64>(0))?)
+    }
+
+    fn free_project_id(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COALESCE(MAX(id),0)+1 FROM projects", [], |r| r.get::<_, i64>(0))?)
+    }
+
+    pub fn purge_trash(&self, account: i64, trash_id: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM trash WHERE id=?1 AND account_id=?2",
+            params![trash_id, account],
+        )?;
+        Ok(())
+    }
+
+    pub fn empty_trash(&self, account: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM trash WHERE account_id=?1",
+            params![account],
+        )?;
+        Ok(())
+    }
+
+    // --------------------------------------------------------------- accounts
+
+    pub fn load_accounts(&self) -> Result<Vec<Account>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id,name,email FROM accounts ORDER BY created_at,id")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Account {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                email: r.get(2)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn account_by_id(&self, id: i64) -> Result<Option<Account>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id,name,email FROM accounts WHERE id=?1",
+                params![id],
+                |r| {
+                    Ok(Account {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        email: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn verify_account(&self, email: &str, password: &str) -> Result<Option<Account>> {
+        let row: Option<(i64, String, String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT id,name,email,pass_hash,salt FROM accounts WHERE email=?1 COLLATE NOCASE",
+                params![email.trim()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?;
+        let Some((id, name, email, hash, salt)) = row else {
+            return Ok(None);
+        };
+        if hash_password(password, &salt) == hash {
+            Ok(Some(Account { id, name, email }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// A fresh account gets its own default chain and a small living starter,
+    /// so every page has something honest to draw.
+    pub fn create_account(&mut self, name: &str, email: &str, password: &str) -> Result<Account> {
+        let salt = random_salt();
+        self.conn.execute(
+            "INSERT INTO accounts (name,email,pass_hash,salt,created_at)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![name, email, hash_password(password, &salt), salt, now_stamp()],
+        )?;
+        let account = self.conn.last_insert_rowid();
+
+        self.conn.execute(
+            "INSERT INTO profiles (account_id,name,tone,position,is_default)
+             VALUES (?1,'Personal','clay',0,1)",
+            params![account],
+        )?;
+        let profile = self.conn.last_insert_rowid();
+        self.conn.execute(
+            "INSERT INTO workspaces (account_id,profile_id,name,position,is_default)
+             VALUES (?1,?2,'Main',0,1)",
+            params![account, profile],
+        )?;
+        let workspace = self.conn.last_insert_rowid();
+        self.conn.execute(
+            "INSERT OR IGNORE INTO profile_workspaces (profile_id,workspace_id) VALUES (?1,?2)",
+            params![profile, workspace],
+        )?;
+        self.conn.execute(
+            "INSERT INTO projects (account_id,workspace_id,name,tone,position,is_default)
+             VALUES (?1,?2,'Inbox','clay',0,1)",
+            params![account, workspace],
+        )?;
+        let project = self.conn.last_insert_rowid();
+        self.conn.execute(
+            "INSERT OR IGNORE INTO workspace_projects (workspace_id,project_id) VALUES (?1,?2)",
+            params![workspace, project],
+        )?;
+
+        // A gentle starter: three tasks, three habits, one mood.
+        let now = now_stamp();
+        let add = |parent: Option<i64>, title: &str, status: Status, pos: i64| -> Result<i64> {
+            self.conn.execute(
+                "INSERT INTO tasks (account_id,parent_id,project_id,title,status,priority,position,created_at,updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)",
+                params![
+                    account,
+                    parent,
+                    project,
+                    title,
+                    status.key(),
+                    TaskPriority::for_status(status).key(),
+                    pos,
+                    now
+                ],
+            )?;
+            let id = self.conn.last_insert_rowid();
+            self.conn.execute(
+                "INSERT OR IGNORE INTO task_projects (task_id,project_id) VALUES (?1,?2)",
+                params![id, project],
+            )?;
+            Ok(id)
+        };
+        let root = add(None, "Make Lattice your own", Status::Todo, 0)?;
+        add(
+            Some(root),
+            "Rename this project to something true",
+            Status::Todo,
+            1,
+        )?;
+        add(None, "Read the 22 marks in Tasks", Status::Done, 2)?;
+
+        let habits: [(&str, &str, f64); 3] =
+            [("Read", "pages", 20.0), ("Water", "bottles", 4.0), ("Walk", "min", 20.0)];
+        for (i, (habit, unit, goal)) in habits.iter().enumerate() {
+            self.conn.execute(
+                "INSERT INTO habits (account_id,name,unit,goal,step,tone,position,created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+                params![
+                    account,
+                    habit,
+                    unit,
+                    goal,
+                    if *goal >= 10.0 { 5.0 } else { 1.0 },
+                    ["accent", "blue", "olive"][i],
+                    i as i64,
+                    now
+                ],
+            )?;
+            let habit_id = self.conn.last_insert_rowid();
+            if i < 2 {
+                self.conn.execute(
+                    "INSERT INTO habit_logs (habit_id,day,amount) VALUES (?1,?2,?3)",
+                    params![habit_id, day_stamp(0), goal / 2.0],
+                )?;
+            }
+        }
+        self.conn.execute(
+            "INSERT INTO moods (account_id,ts,day,key,emoji,note,svg)
+             VALUES (?1,?2,?3,'calm',?4,'a quiet first page',NULL)",
+            params![
+                account,
+                Local::now().format("%Y-%m-%dT%H:%M:%S").to_string(),
+                day_stamp(0),
+                crate::model::mood_def("calm").emoji
+            ],
+        )?;
+
+        Ok(Account {
+            id: account,
+            name: name.to_string(),
+            email: email.to_string(),
+        })
+    }
+
+    // --------------------------------------------------------------- habits
+
+    pub fn load_habits(&self, account: i64) -> Result<Vec<Habit>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,name,unit,goal,step,tone,position FROM habits
+             WHERE account_id=?1 ORDER BY position,id",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(Habit {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                unit: r.get(2)?,
+                goal: r.get(3)?,
+                step: r.get(4)?,
+                tone: r.get(5)?,
+                position: r.get(6)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn insert_habit(
+        &self,
+        account: i64,
+        name: &str,
+        unit: &str,
+        goal: f64,
+        step: f64,
+    ) -> Result<i64> {
+        let now = now_stamp();
+        let pos: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(position),0)+1 FROM habits WHERE account_id=?1",
+            params![account],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT INTO habits (account_id,name,unit,goal,step,tone,position,created_at)
+             VALUES (?1,?2,?3,?4,?5,'accent',?6,?7)",
+            params![account, name, unit, goal, step, pos, now],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn load_logs(&self) -> Result<Vec<HabitLog>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT habit_id,day,amount FROM habit_logs")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(HabitLog {
+                habit_id: r.get(0)?,
+                day: r.get(1)?,
+                amount: r.get(2)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn add_amount(&self, habit_id: i64, delta: f64) -> Result<f64> {
+        let today = day_stamp(0);
+        self.conn.execute(
+            "INSERT INTO habit_logs (habit_id,day,amount) VALUES (?1,?2,?3)
+             ON CONFLICT(habit_id,day) DO UPDATE SET amount = MAX(0, amount + ?3)",
+            params![habit_id, today, delta],
+        )?;
+        let amount: f64 = self
+            .conn
+            .query_row(
+                "SELECT amount FROM habit_logs WHERE habit_id=?1 AND day=?2",
+                params![habit_id, today],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0.0);
+        Ok(amount)
+    }
+
+    // ---------------------------------------------------------------- moods
+
+    pub fn load_moods(&self, account: i64) -> Result<Vec<MoodEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,ts,day,key,emoji,note,svg FROM moods
+             WHERE account_id=?1 ORDER BY ts DESC",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(MoodEntry {
+                id: r.get(0)?,
+                ts: r.get(1)?,
+                day: r.get(2)?,
+                key: r.get(3)?,
+                emoji: r.get(4)?,
+                note: r.get(5)?,
+                svg: r.get(6)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn insert_mood(
+        &self,
+        account: i64,
+        key: &str,
+        emoji: &str,
+        note: &str,
+        svg: Option<&str>,
+    ) -> Result<()> {
+        let now = Local::now();
+        self.conn.execute(
+            "INSERT INTO moods (account_id,ts,day,key,emoji,note,svg)
+             VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![
+                account,
+                now.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                now.format("%Y-%m-%d").to_string(),
+                key,
+                emoji,
+                note,
+                svg
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_mood_svg(&self, id: i64, svg: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE moods SET svg=?1 WHERE id=?2",
+            params![svg, id],
+        )?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------- settings
+
+    pub fn get_setting(&self, key: &str) -> Option<String> {
+        self.conn
+            .query_row(
+                "SELECT value FROM settings WHERE key=?1",
+                params![key],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) {
+        let _ = self.conn.execute(
+            "INSERT INTO settings (key,value) VALUES (?1,?2)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![key, value],
+        );
+    }
+}
+
+fn pseudo(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E3779B97F4A7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D049BB133111EB);
+    x ^ (x >> 31)
+}
+
+// --------------------------------------------------------------- trash shapes
+
+#[derive(Serialize, Deserialize)]
+struct TaskNode {
+    id: i64,
+    parent_id: Option<i64>,
+    title: String,
+    status: String,
+    priority: String,
+    area: String,
+    tag: String,
+    time_label: String,
+    note: String,
+    position: i64,
+    created_at: String,
+    updated_at: String,
+    done_at: Option<String>,
+    project_ids: Vec<i64>,
+    tags: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProfileSnap {
+    name: String,
+    tone: String,
+    position: i64,
+    workspace_ids: Vec<i64>,
+    #[serde(default)]
+    moved_ids: Vec<i64>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WorkspaceSnap {
+    name: String,
+    position: i64,
+    profile_ids: Vec<i64>,
+    project_ids: Vec<i64>,
+    #[serde(default)]
+    moved_ids: Vec<i64>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProjectSnap {
+    name: String,
+    tone: String,
+    position: i64,
+    workspace_ids: Vec<i64>,
+    #[serde(default)]
+    moved_task_ids: Vec<i64>,
+}
+
+// ------------------------------------------------------------- credentials
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// A compact SHA-256, so the build needs nothing beyond the crates already
+/// vendored on this machine.
+fn sha256(data: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in msg.chunks(64) {
+        let mut w = [0u32; 64];
+        for (i, word) in chunk.chunks(4).enumerate() {
+            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (slot, value) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+            *slot = slot.wrapping_add(value);
+        }
+    }
+
+    let mut out = [0u8; 32];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+/// Salted, iterated SHA-256. The ledger never leaves this machine, but the
+/// password is not stored in the clear even so.
+fn hash_password(password: &str, salt: &str) -> String {
+    let mut buf = Vec::with_capacity(salt.len() + password.len());
+    buf.extend_from_slice(salt.as_bytes());
+    buf.extend_from_slice(password.as_bytes());
+    let mut digest = sha256(&buf);
+    for _ in 0..20_000 {
+        let mut round = Vec::with_capacity(32 + salt.len());
+        round.extend_from_slice(&digest);
+        round.extend_from_slice(salt.as_bytes());
+        digest = sha256(&round);
+    }
+    hex(&digest)
+}
+
+fn random_salt() -> String {
+    let mut bytes = [0u8; 16];
+    let now = Local::now();
+    let seed = format!(
+        "{}{}{}",
+        now.timestamp_nanos_opt().unwrap_or(0),
+        std::process::id(),
+        now.timestamp()
+    );
+    let a = sha256(seed.as_bytes());
+    let b = sha256(&a);
+    bytes[..16].copy_from_slice(&b[..16]);
+    hex(&bytes)
+}
+
+#[allow(dead_code)]
+fn _unused(_: NaiveDate) {}

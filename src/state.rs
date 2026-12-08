@@ -1,0 +1,1649 @@
+//! Application state, data derivation, and every mutation the UI performs.
+
+use gpui_kit::prelude::*;
+use crate::db::Database;
+use crate::model::*;
+use crate::theme::Skin;
+use chrono::{Datelike, Duration, Local, Timelike};
+use gpui_kit::*;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Page {
+    Today,
+    Tasks,
+    Habits,
+    Mood,
+    Insights,
+    Structure,
+    Trash,
+}
+
+impl Page {
+    pub(crate) const ALL: [Page; 7] = [
+        Page::Today,
+        Page::Tasks,
+        Page::Habits,
+        Page::Mood,
+        Page::Insights,
+        Page::Structure,
+        Page::Trash,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Page::Today => "Today",
+            Page::Tasks => "Tasks",
+            Page::Habits => "Habits",
+            Page::Mood => "Mood",
+            Page::Insights => "Insights",
+            Page::Structure => "Structure",
+            Page::Trash => "Trash",
+        }
+    }
+
+    pub(crate) fn icon(self) -> &'static str {
+        match self {
+            Page::Today => "sun",
+            Page::Tasks => "list",
+            Page::Habits => "chart",
+            Page::Mood => "smile",
+            Page::Insights => "trend",
+            Page::Structure => "layers",
+            Page::Trash => "trash",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum OrgKind {
+    Profile,
+    Workspace,
+    Project,
+}
+
+impl OrgKind {
+    pub(crate) fn noun(self) -> &'static str {
+        match self {
+            OrgKind::Profile => "profile",
+            OrgKind::Workspace => "workspace",
+            OrgKind::Project => "project",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum AuthMode {
+    SignIn,
+    SignUp,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum AuthField {
+    Name,
+    Email,
+    Password,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum TaskFilter {
+    All,
+    Open,
+    Settled,
+}
+
+impl TaskFilter {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            TaskFilter::All => "All",
+            TaskFilter::Open => "Open",
+            TaskFilter::Settled => "Settled",
+        }
+    }
+}
+
+pub(crate) struct Lattice {
+    pub(crate) db: Database,
+    pub(crate) skin: Skin,
+    pub(crate) view: Page,
+
+    pub(crate) account: Option<Account>,
+    pub(crate) accounts: Vec<Account>,
+    pub(crate) auth_mode: AuthMode,
+    pub(crate) auth_name: String,
+    pub(crate) auth_email: String,
+    pub(crate) auth_password: String,
+    pub(crate) auth_field: AuthField,
+    pub(crate) auth_error: Option<String>,
+    pub(crate) auth_name_focus: FocusHandle,
+    pub(crate) auth_email_focus: FocusHandle,
+    pub(crate) auth_password_focus: FocusHandle,
+    pub(crate) auth_focus_pending: bool,
+
+    pub(crate) tasks: Vec<TaskItem>,
+    pub(crate) habits: Vec<Habit>,
+    pub(crate) logs: Vec<HabitLog>,
+    pub(crate) moods: Vec<MoodEntry>,
+    pub(crate) trash: Vec<TrashItem>,
+
+    pub(crate) profiles: Vec<Profile>,
+    pub(crate) workspaces: Vec<Workspace>,
+    pub(crate) projects: Vec<Project>,
+    pub(crate) active_profile: Option<i64>,
+    pub(crate) active_workspace: Option<i64>,
+
+    pub(crate) filter: TaskFilter,
+    pub(crate) project_filter: Option<i64>,
+    pub(crate) priority_filter: Option<TaskPriority>,
+    pub(crate) tag_filter: HashSet<String>,
+
+    pub(crate) org_form: Option<(OrgKind, String)>,
+    pub(crate) org_focus: FocusHandle,
+    pub(crate) rename_form: Option<(OrgKind, i64, String)>,
+    pub(crate) rename_focus: FocusHandle,
+
+    pub(crate) composer: String,
+    pub(crate) composer_parent: Option<i64>,
+    pub(crate) composer_focus: FocusHandle,
+
+    pub(crate) search_open: bool,
+    pub(crate) search: String,
+    pub(crate) search_focus: FocusHandle,
+
+    pub(crate) habit_form_open: bool,
+    pub(crate) habit_form: String,
+    pub(crate) habit_focus: FocusHandle,
+
+    pub(crate) mood_note: String,
+    pub(crate) mood_svg: String,
+    pub(crate) mood_focus: FocusHandle,
+    pub(crate) svg_focus: FocusHandle,
+
+    pub(crate) picker: Option<i64>,
+    pub(crate) toast: Option<String>,
+    pub(crate) toast_gen: u64,
+    pub(crate) org_scroll: ScrollHandle,
+    pub(crate) _toast_task: Option<Task<()>>,
+}
+
+impl Lattice {
+    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+        let db = Database::open().expect("lattice: could not open the local database");
+        let skin = db
+            .get_setting("skin")
+            .map(|s| Skin::from_key(&s))
+            .unwrap_or(Skin::Organico);
+        let accounts = db.load_accounts().unwrap_or_default();
+        let account = db
+            .get_setting("session")
+            .and_then(|s| s.parse::<i64>().ok())
+            .and_then(|id| db.account_by_id(id).ok().flatten());
+        let mut this = Self {
+            db,
+            skin,
+            view: Page::Today,
+            account,
+            accounts,
+            auth_mode: AuthMode::SignIn,
+            auth_name: String::new(),
+            auth_email: String::new(),
+            auth_password: String::new(),
+            auth_field: AuthField::Email,
+            auth_error: None,
+            auth_focus_pending: true,
+            auth_name_focus: cx.focus_handle(),
+            auth_email_focus: cx.focus_handle(),
+            auth_password_focus: cx.focus_handle(),
+            tasks: Vec::new(),
+            habits: Vec::new(),
+            logs: Vec::new(),
+            moods: Vec::new(),
+            trash: Vec::new(),
+            profiles: Vec::new(),
+            workspaces: Vec::new(),
+            projects: Vec::new(),
+            active_profile: None,
+            active_workspace: None,
+            filter: TaskFilter::All,
+            project_filter: None,
+            priority_filter: None,
+            tag_filter: HashSet::new(),
+            org_form: None,
+            org_focus: cx.focus_handle(),
+            rename_form: None,
+            rename_focus: cx.focus_handle(),
+            composer: String::new(),
+            composer_parent: None,
+            composer_focus: cx.focus_handle(),
+            search_open: false,
+            search: String::new(),
+            search_focus: cx.focus_handle(),
+            habit_form_open: false,
+            habit_form: String::new(),
+            habit_focus: cx.focus_handle(),
+            mood_note: String::new(),
+            mood_svg: String::new(),
+            mood_focus: cx.focus_handle(),
+            svg_focus: cx.focus_handle(),
+            picker: None,
+            toast: None,
+            toast_gen: 0,
+            org_scroll: ScrollHandle::new(),
+            _toast_task: None,
+        };
+        this.reload();
+        this
+    }
+
+    pub(crate) fn reload(&mut self) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            self.tasks.clear();
+            self.habits.clear();
+            self.logs.clear();
+            self.moods.clear();
+            self.trash.clear();
+            self.profiles.clear();
+            self.workspaces.clear();
+            self.projects.clear();
+            self.active_profile = None;
+            self.active_workspace = None;
+            return;
+        };
+
+        self.tasks = self.db.load_tasks(account).unwrap_or_default();
+        self.habits = self.db.load_habits(account).unwrap_or_default();
+        self.logs = self.db.load_logs().unwrap_or_default();
+        self.moods = self.db.load_moods(account).unwrap_or_default();
+        self.trash = self.db.load_trash(account).unwrap_or_default();
+        if let Ok((profiles, workspaces, projects)) = self.db.load_org(account) {
+            self.profiles = profiles;
+            self.workspaces = workspaces;
+            self.projects = projects;
+        }
+        if self
+            .active_profile
+            .map(|id| !self.profiles.iter().any(|p| p.id == id))
+            .unwrap_or(true)
+        {
+            self.active_profile = self
+                .profiles
+                .iter()
+                .find(|p| p.is_default)
+                .or_else(|| self.profiles.first())
+                .map(|p| p.id);
+        }
+        if self
+            .active_workspace
+            .map(|id| !self.workspaces.iter().any(|w| w.id == id))
+            .unwrap_or(true)
+        {
+            self.active_workspace = self
+                .workspaces
+                .iter()
+                .find(|w| {
+                    self.active_profile
+                        .map(|p| w.profile_ids.contains(&p))
+                        .unwrap_or(false)
+                })
+                .map(|w| w.id);
+        }
+    }
+
+    pub(crate) fn pal(&self) -> crate::theme::Palette {
+        self.skin.pal()
+    }
+
+    pub(crate) fn flash(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
+        self.toast = Some(msg.into());
+        self.toast_gen = self.toast_gen.wrapping_add(1);
+        let stamp = self.toast_gen;
+        self._toast_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(2400))
+                .await;
+            let _ = this.update(cx, |state, cx| {
+                if state.toast_gen == stamp {
+                    state.toast = None;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    // ------------------------------------------------------------- mutations
+
+    pub(crate) fn toggle_skin(&mut self, cx: &mut Context<Self>) {
+        self.skin = self.skin.next();
+        self.db.set_setting("skin", self.skin.key());
+        cx.notify();
+    }
+
+    pub(crate) fn go(&mut self, view: Page, cx: &mut Context<Self>) {
+        self.view = view;
+        self.picker = None;
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------------ auth
+
+    pub(crate) fn auth_handle(&self, field: AuthField) -> &FocusHandle {
+        match field {
+            AuthField::Name => &self.auth_name_focus,
+            AuthField::Email => &self.auth_email_focus,
+            AuthField::Password => &self.auth_password_focus,
+        }
+    }
+
+    pub(crate) fn auth_focus(&mut self, field: AuthField, window: &mut Window, cx: &mut Context<Self>) {
+        self.auth_field = field;
+        let handle = self.auth_handle(field).clone();
+        handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn auth_field_value(&self, field: AuthField) -> String {
+        match field {
+            AuthField::Name => self.auth_name.clone(),
+            AuthField::Email => self.auth_email.clone(),
+            AuthField::Password => self.auth_password.clone(),
+        }
+    }
+
+    pub(crate) fn auth_set(&mut self, field: AuthField, value: String) {
+        match field {
+            AuthField::Name => self.auth_name = value,
+            AuthField::Email => self.auth_email = value,
+            AuthField::Password => self.auth_password = value,
+        }
+    }
+
+    pub(crate) fn auth_next(&mut self) -> AuthField {
+        match self.auth_field {
+            AuthField::Name => AuthField::Email,
+            _ => AuthField::Password,
+        }
+    }
+
+    pub(crate) fn set_auth_field(&mut self, field: AuthField, cx: &mut Context<Self>) {
+        self.auth_field = field;
+        self.auth_focus_pending = true;
+        cx.notify();
+    }
+
+    pub(crate) fn set_auth_mode(&mut self, mode: AuthMode, cx: &mut Context<Self>) {
+        self.auth_mode = mode;
+        self.auth_error = None;
+        self.auth_field = if mode == AuthMode::SignUp {
+            AuthField::Name
+        } else {
+            AuthField::Email
+        };
+        self.auth_focus_pending = true;
+        cx.notify();
+    }
+
+    pub(crate) fn submit_auth(&mut self, cx: &mut Context<Self>) {
+        let email = self.auth_email.trim().to_string();
+        let password = self.auth_password.clone();
+        let name = self.auth_name.trim().to_string();
+        if self.auth_mode == AuthMode::SignUp && name.is_empty() {
+            self.auth_field = AuthField::Name;
+            self.auth_error = None;
+            cx.notify();
+            return;
+        }
+        if email.is_empty() {
+            self.auth_field = AuthField::Email;
+            self.auth_error = None;
+            cx.notify();
+            return;
+        }
+        if password.is_empty() {
+            self.auth_field = AuthField::Password;
+            self.auth_error = None;
+            cx.notify();
+            return;
+        }
+        let result = match self.auth_mode {
+            AuthMode::SignIn => self.db.verify_account(&email, &password),
+            AuthMode::SignUp => {
+                if name.is_empty() {
+                    self.auth_error = Some("What should we call you?".into());
+                    cx.notify();
+                    return;
+                }
+                if password.len() < 4 {
+                    self.auth_error = Some("Use at least four characters.".into());
+                    cx.notify();
+                    return;
+                }
+                if self.accounts.iter().any(|a| a.email.eq_ignore_ascii_case(&email)) {
+                    self.auth_error = Some("That email already has a ledger.".into());
+                    cx.notify();
+                    return;
+                }
+                self.db
+                    .create_account(&name, &email, &password)
+                    .map(Some)
+            }
+        };
+        match result {
+            Ok(Some(account)) => {
+                self.accounts = self.db.load_accounts().unwrap_or_default();
+                self.enter_account(account, cx);
+            }
+            Ok(None) => {
+                self.auth_error = Some("That email and password do not match.".into());
+                cx.notify();
+            }
+            Err(err) => {
+                self.auth_error = Some(format!("{err}"));
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn enter_account(&mut self, account: Account, cx: &mut Context<Self>) {
+        self.db.set_setting("session", &account.id.to_string());
+        self.account = Some(account);
+        self.auth_password.clear();
+        self.auth_error = None;
+        self.profiles.clear();
+        self.workspaces.clear();
+        self.active_profile = None;
+        self.active_workspace = None;
+        self.project_filter = None;
+        self.priority_filter = None;
+        self.tag_filter.clear();
+        self.filter = TaskFilter::All;
+        self.view = Page::Today;
+        self.org_scroll.set_offset(point(px(0.), px(0.)));
+        self.reload();
+        cx.notify();
+    }
+
+    pub(crate) fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.db.set_setting("session", "");
+        self.account = None;
+        self.tasks.clear();
+        self.habits.clear();
+        self.logs.clear();
+        self.moods.clear();
+        self.trash.clear();
+        self.profiles.clear();
+        self.workspaces.clear();
+        self.projects.clear();
+        self.active_profile = None;
+        self.active_workspace = None;
+        self.project_filter = None;
+        self.priority_filter = None;
+        self.tag_filter.clear();
+        self.filter = TaskFilter::All;
+        self.view = Page::Today;
+        self.auth_mode = AuthMode::SignIn;
+        self.auth_email.clear();
+        self.auth_password.clear();
+        self.auth_error = None;
+        self.auth_field = AuthField::Email;
+        self.auth_focus_pending = true;
+        self.org_scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    pub(crate) fn pick_account(&mut self, email: &str, cx: &mut Context<Self>) {
+        self.auth_mode = AuthMode::SignIn;
+        self.auth_email = email.to_string();
+        self.auth_password.clear();
+        self.auth_error = None;
+        self.auth_field = AuthField::Password;
+        self.auth_focus_pending = true;
+        cx.notify();
+    }
+
+    // -------------------------------------------------------------------- org
+
+    pub(crate) fn begin_create(&mut self, kind: OrgKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.org_form = Some((kind, String::new()));
+        self.rename_form = None;
+        self.org_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_create(&mut self, cx: &mut Context<Self>) {
+        self.org_form = None;
+        cx.notify();
+    }
+
+    pub(crate) fn submit_create(&mut self, cx: &mut Context<Self>) {
+        let Some((kind, raw)) = self.org_form.clone() else {
+            return;
+        };
+        let name = raw.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let result = match kind {
+            OrgKind::Profile => self.db.create_profile(account, &name),
+            OrgKind::Workspace => {
+                let profile = self.active_profile.unwrap_or_default();
+                self.db.create_workspace(account, &name, profile)
+            }
+            OrgKind::Project => {
+                let workspace = self.active_workspace_id().unwrap_or_default();
+                self.db.create_project(account, &name, workspace)
+            }
+        };
+        match result {
+            Ok(id) => {
+                self.org_form = None;
+                match kind {
+                    OrgKind::Workspace => self.active_workspace = Some(id),
+                    OrgKind::Profile => {
+                        self.active_profile = Some(id);
+                        self.active_workspace = None;
+                    }
+                    _ => {}
+                }
+                self.reload();
+                self.flash(format!("New {} · {name}", kind.noun()), cx);
+            }
+            Err(err) => self.flash(format!("Could not create: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn begin_rename(
+        &mut self,
+        kind: OrgKind,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = match kind {
+            OrgKind::Profile => self.profiles.iter().find(|p| p.id == id).map(|p| p.name.clone()),
+            OrgKind::Workspace => self.workspaces.iter().find(|w| w.id == id).map(|w| w.name.clone()),
+            OrgKind::Project => self.projects.iter().find(|p| p.id == id).map(|p| p.name.clone()),
+        }
+        .unwrap_or_default();
+        self.rename_form = Some((kind, id, current));
+        self.org_form = None;
+        self.rename_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_rename(&mut self, cx: &mut Context<Self>) {
+        self.rename_form = None;
+        cx.notify();
+    }
+
+    pub(crate) fn submit_rename(&mut self, cx: &mut Context<Self>) {
+        let Some((kind, id, raw)) = self.rename_form.clone() else {
+            return;
+        };
+        let name = raw.trim().to_string();
+        if name.is_empty() {
+            self.rename_form = None;
+            cx.notify();
+            return;
+        }
+        let result = match kind {
+            OrgKind::Profile => self.db.rename_profile(id, &name),
+            OrgKind::Workspace => self.db.rename_workspace(id, &name),
+            OrgKind::Project => self.db.rename_project(id, &name),
+        };
+        match result {
+            Ok(_) => {
+                self.rename_form = None;
+                self.reload();
+                self.flash(format!("Renamed · {name}"), cx);
+            }
+            Err(err) => self.flash(format!("Could not rename: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn remove_org(&mut self, kind: OrgKind, id: i64, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let result = match kind {
+            OrgKind::Profile => self.db.trash_profile(account, id),
+            OrgKind::Workspace => self.db.trash_workspace(account, id),
+            OrgKind::Project => self.db.trash_project(account, id),
+        };
+        match result {
+            Ok(name) => {
+                if self.project_filter == Some(id) {
+                    self.project_filter = None;
+                }
+                if self.active_workspace == Some(id) {
+                    self.active_workspace = None;
+                }
+                if self.active_profile == Some(id) {
+                    self.active_profile = None;
+                }
+                self.reload();
+                self.flash(format!("Moved to trash · {name}"), cx);
+            }
+            Err(err) => self.flash(format!("{err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_workspace_profile(&mut self, workspace: i64, profile: i64, cx: &mut Context<Self>) {
+        if let Err(err) = self.db.toggle_workspace_profile(workspace, profile) {
+            self.flash(format!("Could not link: {err}"), cx);
+            return;
+        }
+        self.reload();
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_project_workspace(&mut self, project: i64, workspace: i64, cx: &mut Context<Self>) {
+        if let Err(err) = self.db.toggle_project_workspace(project, workspace) {
+            self.flash(format!("Could not link: {err}"), cx);
+            return;
+        }
+        self.reload();
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_task_project(&mut self, task: i64, project: i64, cx: &mut Context<Self>) {
+        if let Err(err) = self.db.toggle_task_project(task, project) {
+            self.flash(format!("Could not link: {err}"), cx);
+            return;
+        }
+        self.reload();
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------------ trash
+
+    pub(crate) fn restore_trash(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        match self.db.restore_trash(account, id) {
+            Ok(label) => {
+                self.reload();
+                self.flash(format!("Restored · {label}"), cx);
+            }
+            Err(err) => self.flash(format!("Could not restore: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn purge_trash(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        match self.db.purge_trash(account, id) {
+            Ok(_) => {
+                self.reload();
+                self.flash("Gone for good", cx);
+            }
+            Err(err) => self.flash(format!("Could not delete: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn empty_trash(&mut self, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        match self.db.empty_trash(account) {
+            Ok(_) => {
+                self.reload();
+                self.flash("Trash emptied", cx);
+            }
+            Err(err) => self.flash(format!("Could not empty: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn submit_composer(&mut self, cx: &mut Context<Self>) {
+        let raw = self.composer.trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+
+        // Inline grammar: free words make the title, #tag adds tags, !p0..!p5 sets priority.
+        let mut words: Vec<&str> = Vec::new();
+        let mut tags: Vec<String> = Vec::new();
+        let mut priority = TaskPriority::Unset;
+        for word in raw.split_whitespace() {
+            if let Some(tag) = word.strip_prefix('#') {
+                if !tag.is_empty() {
+                    tags.push(tag.to_string());
+                }
+            } else if let Some(code) = word.strip_prefix('!') {
+                let code = code.to_lowercase();
+                match code.as_str() {
+                    "p0" => priority = TaskPriority::Critical,
+                    "p1" => priority = TaskPriority::High,
+                    "p2" => priority = TaskPriority::Medium,
+                    "p3" => priority = TaskPriority::Low,
+                    "p4" => priority = TaskPriority::Someday,
+                    "p5" => priority = TaskPriority::Unset,
+                    _ => words.push(word),
+                }
+            } else {
+                words.push(word);
+            }
+        }
+        let title = words.join(" ");
+        if title.is_empty() {
+            return;
+        }
+
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let projects: Vec<i64> = self
+            .composer_parent
+            .and_then(|id| self.tasks.iter().find(|t| t.id == id))
+            .map(|t| t.project_ids.clone())
+            .filter(|ids| !ids.is_empty())
+            .or_else(|| self.project_filter.map(|id| vec![id]))
+            .or_else(|| {
+                self.workspace_projects()
+                    .first()
+                    .map(|p| p.id)
+                    .or_else(|| self.profile_projects().first().map(|p| p.id))
+                    .map(|id| vec![id])
+            })
+            .unwrap_or_default();
+
+        match self
+            .db
+            .insert_task(account, self.composer_parent, &projects, &title, priority, &tags)
+        {
+            Ok(id) => {
+                self.composer.clear();
+                self.composer_parent = None;
+                self.reload();
+                self.flash(format!("Added · #{id}"), cx);
+            }
+            Err(err) => self.flash(format!("Could not add: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn switch_profile(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.active_profile = Some(id);
+        self.active_workspace = self
+            .workspaces
+            .iter()
+            .find(|w| w.profile_ids.contains(&id))
+            .map(|w| w.id);
+        self.project_filter = None;
+        self.tag_filter.clear();
+        self.priority_filter = None;
+        self.view = Page::Today;
+        cx.notify();
+    }
+
+    pub(crate) fn filter_project(&mut self, id: Option<i64>, cx: &mut Context<Self>) {
+        self.project_filter = id;
+        self.view = Page::Tasks;
+        self.picker = None;
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_tag(&mut self, tag: &str, cx: &mut Context<Self>) {
+        if self.tag_filter.contains(tag) {
+            self.tag_filter.remove(tag);
+        } else {
+            self.tag_filter.insert(tag.to_string());
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_priority_filter(&mut self, p: Option<TaskPriority>, cx: &mut Context<Self>) {
+        self.priority_filter = p;
+        cx.notify();
+    }
+
+    pub(crate) fn clear_filters(&mut self, cx: &mut Context<Self>) {
+        self.filter = TaskFilter::All;
+        self.project_filter = None;
+        self.priority_filter = None;
+        self.tag_filter.clear();
+        cx.notify();
+    }
+
+    pub(crate) fn cycle_priority(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(task) = self.tasks.iter().find(|t| t.id == id).cloned() else {
+            return;
+        };
+        let next = match task.priority {
+            TaskPriority::Critical => TaskPriority::High,
+            TaskPriority::High => TaskPriority::Medium,
+            TaskPriority::Medium => TaskPriority::Low,
+            TaskPriority::Low => TaskPriority::Someday,
+            TaskPriority::Someday => TaskPriority::Unset,
+            TaskPriority::Unset => TaskPriority::Critical,
+        };
+        if let Err(err) = self.db.set_priority(id, next) {
+            self.flash(format!("Could not save: {err}"), cx);
+            return;
+        }
+        self.reload();
+        self.flash(format!("{} · {}", next.code(), next.label()), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn begin_nest(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer_parent = Some(id);
+        self.composer_focus.focus(window, cx);
+        self.flash(format!("{} — the next task nests here", self.title_of(id)), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_nest(&mut self, cx: &mut Context<Self>) {
+        self.composer_parent = None;
+        self.composer.clear();
+        cx.notify();
+    }
+
+    pub(crate) fn set_status(&mut self, id: i64, status: Status, cx: &mut Context<Self>) {
+        if let Err(err) = self.db.set_status(id, status) {
+            self.flash(format!("Could not save: {err}"), cx);
+            return;
+        }
+        self.reload();
+        self.picker = None;
+        self.flash(format!("{} · {}", status.after_click(), self.title_of(id)), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_task(&mut self, id: i64, cx: &mut Context<Self>) {
+        let title = self.title_of(id);
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        if let Err(err) = self.db.trash_task(account, id) {
+            self.flash(format!("Could not delete: {err}"), cx);
+            return;
+        }
+        self.reload();
+        self.picker = None;
+        self.flash(format!("Moved to trash · {title}"), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn bump_habit(&mut self, id: i64, delta: f64, cx: &mut Context<Self>) {
+        let habit = self.habits.iter().find(|h| h.id == id).cloned();
+        let Some(habit) = habit else { return };
+        match self.db.add_amount(id, delta) {
+            Ok(amount) => {
+                self.reload();
+                if delta > 0.0 {
+                    self.flash(
+                        format!(
+                            "{} · {} of {} {}",
+                            habit.name,
+                            trim_num(amount),
+                            trim_num(habit.goal),
+                            habit.unit
+                        ),
+                        cx,
+                    );
+                }
+            }
+            Err(err) => self.flash(format!("Could not log: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn submit_habit(&mut self, cx: &mut Context<Self>) {
+        let raw = self.habit_form.trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let parts: Vec<&str> = raw
+            .split(['·', '|', ','])
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let name = parts.first().copied().unwrap_or("Habit").to_string();
+        let unit = parts
+            .get(1)
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| "times".into());
+        let goal = parts
+            .get(2)
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(1.0)
+            .max(0.1);
+        let step = if goal >= 10.0 { 5.0 } else { 1.0 };
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        match self.db.insert_habit(account, &name, &unit, goal, step) {
+            Ok(_) => {
+                self.habit_form.clear();
+                self.habit_form_open = false;
+                self.reload();
+                self.flash(format!("New habit · {name}"), cx);
+            }
+            Err(err) => self.flash(format!("Could not add: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn log_mood(&mut self, key: &str, cx: &mut Context<Self>) {
+        let def = mood_def(key);
+        let note = self.mood_note.trim().to_string();
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        match self.db.insert_mood(account, def.key, def.emoji, &note, None) {
+            Ok(_) => {
+                self.mood_note.clear();
+                self.reload();
+                self.flash(format!("Mood · {}", def.line), cx);
+            }
+            Err(err) => self.flash(format!("Could not log: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn apply_svg(&mut self, cx: &mut Context<Self>) {
+        let raw = self.mood_svg.trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let today = day_of(0);
+        let latest = self.moods.iter().find(|m| m.day == today).cloned();
+        let value = Some(raw.as_str());
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let result = match latest {
+            Some(entry) => self.db.set_mood_svg(entry.id, value),
+            None => self
+                .db
+                .insert_mood(account, "calm", mood_def("calm").emoji, "", value),
+        };
+        match result {
+            Ok(_) => {
+                self.reload();
+                self.flash("Mood mark saved", cx);
+            }
+            Err(err) => self.flash(format!("Could not save: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    // --------------------------------------------------------------- derived
+
+    pub(crate) fn title_of(&self, id: i64) -> String {
+        self.tasks
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.title.clone())
+            .unwrap_or_else(|| "task".into())
+    }
+
+    pub(crate) fn scope_count(&self) -> usize {
+        self.tasks.iter().filter(|t| self.in_scope(t)).count()
+    }
+
+    pub(crate) fn open_count(&self) -> usize {
+        self.tasks
+            .iter()
+            .filter(|t| self.in_scope(t) && !t.status.settled())
+            .count()
+    }
+
+    pub(crate) fn settled_count(&self) -> usize {
+        self.tasks
+            .iter()
+            .filter(|t| self.in_scope(t) && t.status.settled())
+            .count()
+    }
+
+    pub(crate) fn done_today(&self) -> usize {
+        let today = day_of(0);
+        self.tasks
+            .iter()
+            .filter(|t| {
+                t.done_at
+                    .as_ref()
+                    .map(|d| d.starts_with(&today))
+                    .unwrap_or(false)
+            })
+            .count()
+    }
+
+    pub(crate) fn important_count(&self) -> usize {
+        self.tasks
+            .iter()
+            .filter(|t| t.status == Status::Important && !t.status.settled())
+            .count()
+    }
+
+    /// Tasks the ledger is currently looking at: always the active profile
+    /// (or everything when no profile is pinned). Facets narrow this further.
+    pub(crate) fn in_scope(&self, task: &TaskItem) -> bool {
+        if self.active_profile.is_none() {
+            return true;
+        }
+        let ids = self.profile_project_ids();
+        task.project_ids.is_empty()
+            || task.project_ids.iter().any(|p| ids.contains(p))
+    }
+
+    /// Everything but the status chip: project, priority, tags, profile, search.
+    fn facets_pass(&self, task: &TaskItem) -> bool {
+        let by_tags = self
+            .tag_filter
+            .iter()
+            .all(|tag| task.tags.iter().any(|t| t == tag));
+        by_tags && self.facets_without_tags(task)
+    }
+
+    /// The same facets minus tags, so the tag row can count its own options
+    /// without narrowing to the tags already chosen.
+    fn facets_without_tags(&self, task: &TaskItem) -> bool {
+        let by_area = self
+            .project_filter
+            .map(|id| task.project_ids.contains(&id))
+            .unwrap_or(true);
+        let by_priority = self
+            .priority_filter
+            .map(|p| task.priority == p)
+            .unwrap_or(true);
+        let by_profile = self.in_scope(task);
+        let q = self.search.trim().to_lowercase();
+        let by_search = q.is_empty()
+            || task.title.to_lowercase().contains(&q)
+            || task.project.to_lowercase().contains(&q)
+            || task.priority.label().contains(&q)
+            || task.tags.iter().any(|t| t.contains(&q));
+        by_area && by_priority && by_profile && by_search
+    }
+
+    fn passes(&self, task: &TaskItem) -> bool {
+        let by_filter = match self.filter {
+            TaskFilter::All => true,
+            TaskFilter::Open => !task.status.settled(),
+            TaskFilter::Settled => task.status.settled(),
+        };
+        by_filter && self.facets_pass(task)
+    }
+
+    /// (all, open, settled) for the current facets, ignoring the status chip.
+    /// Keeps the Tasks header and its All/Open/Settled chips honest.
+    pub(crate) fn facet_counts(&self) -> (usize, usize, usize) {
+        let mut open = 0;
+        let mut settled = 0;
+        for task in self.tasks.iter().filter(|t| self.facets_pass(t)) {
+            if task.status.settled() {
+                settled += 1;
+            } else {
+                open += 1;
+            }
+        }
+        (open + settled, open, settled)
+    }
+
+    /// Flattened tree rows: (TaskItem, depth). Ancestors of a match are kept so
+    /// nesting stays legible while filtering.
+    pub(crate) fn tree_rows(&self) -> Vec<(TaskItem, usize)> {
+        let keep: HashSet<i64> = self
+            .tasks
+            .iter()
+            .filter(|t| self.passes(t))
+            .map(|t| t.id)
+            .collect();
+        self.rows_from_keep(keep)
+    }
+
+    /// Profile-scope rows for Today, deliberately ignoring Tasks-page facets.
+    pub(crate) fn scope_rows(&self) -> Vec<(TaskItem, usize)> {
+        let keep: HashSet<i64> = self
+            .tasks
+            .iter()
+            .filter(|t| self.in_scope(t))
+            .map(|t| t.id)
+            .collect();
+        self.rows_from_keep(keep)
+    }
+
+    fn rows_from_keep(&self, mut keep: HashSet<i64>) -> Vec<(TaskItem, usize)> {
+        for id in keep.clone() {
+            let mut cursor = self.tasks.iter().find(|t| t.id == id).and_then(|t| t.parent_id);
+            while let Some(pid) = cursor {
+                if !keep.insert(pid) {
+                    break;
+                }
+                cursor = self.tasks.iter().find(|t| t.id == pid).and_then(|t| t.parent_id);
+            }
+        }
+        if keep.is_empty() {
+            return Vec::new();
+        }
+
+        fn walk(
+            all: &[TaskItem],
+            keep: &HashSet<i64>,
+            parent: Option<i64>,
+            depth: usize,
+            out: &mut Vec<(TaskItem, usize)>,
+        ) {
+            for task in all.iter().filter(|t| t.parent_id == parent && keep.contains(&t.id)) {
+                out.push((task.clone(), depth));
+                walk(all, keep, Some(task.id), depth + 1, out);
+            }
+        }
+
+        let mut out = Vec::new();
+        walk(&self.tasks, &keep, None, 0, &mut out);
+        out
+    }
+
+    pub(crate) fn area_counts(&self) -> Vec<(String, usize)> {
+        let mut map: HashMap<String, usize> = HashMap::new();
+        for task in &self.tasks {
+            if task.project.trim().is_empty() {
+                continue;
+            }
+            *map.entry(task.project.clone()).or_insert(0) += 1;
+        }
+        let mut rows: Vec<(String, usize)> = map.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        rows.truncate(4);
+        rows
+    }
+
+    /// Project ids that belong to the profile currently in focus. A project can
+    /// sit in several workspaces, so membership is an intersection, not a chain.
+    pub(crate) fn profile_project_ids(&self) -> HashSet<i64> {
+        let Some(profile) = self.active_profile else {
+            return self.projects.iter().map(|p| p.id).collect();
+        };
+        let workspaces: HashSet<i64> = self
+            .workspaces
+            .iter()
+            .filter(|w| w.profile_ids.contains(&profile))
+            .map(|w| w.id)
+            .collect();
+        self.projects
+            .iter()
+            .filter(|p| p.workspace_ids.iter().any(|w| workspaces.contains(w)))
+            .map(|p| p.id)
+            .collect()
+    }
+
+    /// Projects that belong to the profile currently in focus.
+    pub(crate) fn profile_projects(&self) -> Vec<Project> {
+        let Some(profile) = self.active_profile else {
+            return Vec::new();
+        };
+        let workspaces: HashSet<i64> = self
+            .workspaces
+            .iter()
+            .filter(|w| w.profile_ids.contains(&profile))
+            .map(|w| w.id)
+            .collect();
+        self.projects
+            .iter()
+            .filter(|p| p.workspace_ids.iter().any(|w| workspaces.contains(w)))
+            .cloned()
+            .collect()
+    }
+
+    /// Workspaces + their projects for the active profile.
+    pub(crate) fn profile_tree(&self) -> Vec<(Workspace, Vec<Project>)> {
+        let Some(profile) = self.active_profile else {
+            return Vec::new();
+        };
+        self.workspaces
+            .iter()
+            .filter(|w| w.profile_ids.contains(&profile))
+            .map(|w| {
+                let projects = self
+                    .projects
+                    .iter()
+                    .filter(|p| p.workspace_ids.contains(&w.id))
+                    .cloned()
+                    .collect();
+                (w.clone(), projects)
+            })
+            .collect()
+    }
+
+    pub(crate) fn project_task_count(&self, id: i64) -> usize {
+        self.tasks
+            .iter()
+            .filter(|t| t.project_ids.contains(&id))
+            .count()
+    }
+
+    /// Workspaces under the profile currently in focus.
+    pub(crate) fn profile_workspaces(&self) -> Vec<Workspace> {
+        let Some(profile) = self.active_profile else {
+            return Vec::new();
+        };
+        self.workspaces
+            .iter()
+            .filter(|w| w.profile_ids.contains(&profile))
+            .cloned()
+            .collect()
+    }
+
+    /// The workspace in focus, falling back to the profile's first one.
+    pub(crate) fn active_workspace_id(&self) -> Option<i64> {
+        self.active_workspace
+            .filter(|id| self.workspaces.iter().any(|w| w.id == *id))
+            .or_else(|| self.profile_workspaces().first().map(|w| w.id))
+    }
+
+    /// Projects under the workspace in focus.
+    pub(crate) fn workspace_projects(&self) -> Vec<Project> {
+        let Some(ws) = self.active_workspace_id() else {
+            return Vec::new();
+        };
+        self.projects
+            .iter()
+            .filter(|p| p.workspace_ids.contains(&ws))
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn workspace_name(&self, id: i64) -> String {
+        self.workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| w.name.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn switch_workspace(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.active_workspace = Some(id);
+        self.project_filter = None;
+        self.tag_filter.clear();
+        self.priority_filter = None;
+        cx.notify();
+    }
+
+    pub(crate) fn profile_task_count(&self, profile: i64) -> usize {
+        let ws: HashSet<i64> = self
+            .workspaces
+            .iter()
+            .filter(|w| w.profile_ids.contains(&profile))
+            .map(|w| w.id)
+            .collect();
+        let projects: HashSet<i64> = self
+            .projects
+            .iter()
+            .filter(|p| p.workspace_ids.iter().any(|w| ws.contains(w)))
+            .map(|p| p.id)
+            .collect();
+        self.tasks
+            .iter()
+            .filter(|t| t.project_ids.iter().any(|p| projects.contains(p)))
+            .count()
+    }
+
+    /// Tags ordered by how often they are used.
+    pub(crate) fn tag_counts(&self) -> Vec<(String, usize)> {
+        let mut map: HashMap<String, usize> = HashMap::new();
+        for task in self.tasks.iter().filter(|t| self.facets_without_tags(t)) {
+            for tag in &task.tags {
+                *map.entry(tag.clone()).or_insert(0) += 1;
+            }
+        }
+        let mut rows: Vec<(String, usize)> = map.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        rows
+    }
+
+    pub(crate) fn child_count(&self, id: i64) -> usize {
+        self.tasks.iter().filter(|t| t.parent_id == Some(id)).count()
+    }
+
+    // --------------------------------------------------------------- habits
+
+    pub(crate) fn habit_today(&self, habit_id: i64) -> f64 {
+        let today = day_of(0);
+        self.logs
+            .iter()
+            .find(|l| l.habit_id == habit_id && l.day == today)
+            .map(|l| l.amount)
+            .unwrap_or(0.0)
+    }
+
+    pub(crate) fn habit_week(&self, habit_id: i64) -> Vec<f32> {
+        (0..7)
+            .rev()
+            .map(|offset| {
+                let day = day_of(offset);
+                self.logs
+                    .iter()
+                    .find(|l| l.habit_id == habit_id && l.day == day)
+                    .map(|l| l.amount as f32)
+                    .unwrap_or(0.0)
+            })
+            .collect()
+    }
+
+    /// Last 30 days of a habit, oldest first, as raw amounts.
+    pub(crate) fn habit_month(&self, habit_id: i64) -> Vec<f32> {
+        (0..30)
+            .rev()
+            .map(|offset| {
+                let day = day_of(offset);
+                self.logs
+                    .iter()
+                    .find(|l| l.habit_id == habit_id && l.day == day)
+                    .map(|l| l.amount as f32)
+                    .unwrap_or(0.0)
+            })
+            .collect()
+    }
+
+    pub(crate) fn habit_days_kept(&self, habit_id: i64) -> usize {
+        let mut days: HashSet<&str> = HashSet::new();
+        for log in self.logs.iter().filter(|l| l.habit_id == habit_id && l.amount > 0.0) {
+            days.insert(log.day.as_str());
+        }
+        days.len()
+    }
+
+    pub(crate) fn habit_rate(&self, habit_id: i64) -> f32 {
+        let habit = match self.habits.iter().find(|h| h.id == habit_id) {
+            Some(h) => h,
+            None => return 0.0,
+        };
+        let week = self.habit_week(habit_id);
+        let count = week.len().max(1) as f32;
+        week.iter()
+            .map(|v| (*v as f64 / habit.goal).clamp(0.0, 1.0) as f32)
+            .sum::<f32>()
+            / count
+    }
+
+    pub(crate) fn habits_done_today(&self) -> usize {
+        self.habits
+            .iter()
+            .filter(|h| self.habit_today(h.id) >= h.goal)
+            .count()
+    }
+
+    /// Days in the last 30 with at least one habit check-in.
+    pub(crate) fn rhythm_days(&self) -> usize {
+        let horizon = day_of(29);
+        let mut days: HashSet<&str> = HashSet::new();
+        for log in &self.logs {
+            if log.amount > 0.0
+                && log.day.as_str() >= horizon.as_str()
+                && self.habits.iter().any(|h| h.id == log.habit_id)
+            {
+                days.insert(log.day.as_str());
+            }
+        }
+        days.len()
+    }
+
+    /// Seven-day completion ratio, oldest first, plus day initials.
+    pub(crate) fn week_bars(&self) -> Vec<(String, f32)> {
+        if self.habits.is_empty() {
+            return Vec::new();
+        }
+        (0..7)
+            .rev()
+            .map(|offset| {
+                let day = day_of(offset);
+                let initial = (Local::now() - Duration::days(offset))
+                    .format("%a")
+                    .to_string()
+                    .chars()
+                    .next()
+                    .unwrap_or('·')
+                    .to_string();
+                let mut sum = 0.0f32;
+                for habit in &self.habits {
+                    let amount = self
+                        .logs
+                        .iter()
+                        .find(|l| l.habit_id == habit.id && l.day == day)
+                        .map(|l| l.amount)
+                        .unwrap_or(0.0);
+                    sum += (amount / habit.goal).clamp(0.0, 1.0) as f32;
+                }
+                (initial, sum / self.habits.len() as f32)
+            })
+            .collect()
+    }
+
+    pub(crate) fn week_rhythm(&self) -> f32 {
+        let bars = self.week_bars();
+        if bars.is_empty() {
+            return 0.0;
+        }
+        bars.iter().map(|(_, v)| v).sum::<f32>() / bars.len() as f32
+    }
+
+    // ----------------------------------------------------------------- moods
+
+    pub(crate) fn mood_today(&self) -> Option<&MoodEntry> {
+        let today = day_of(0);
+        self.moods.iter().find(|m| m.day == today)
+    }
+
+    pub(crate) fn mood_series(&self, days: usize) -> Vec<f32> {
+        let mut by_day: HashMap<&str, (f32, f32)> = HashMap::new();
+        for mood in &self.moods {
+            let score = mood_def(&mood.key).score as f32;
+            let entry = by_day.entry(mood.day.as_str()).or_insert((0.0, 0.0));
+            entry.0 += score;
+            entry.1 += 1.0;
+        }
+        let mut series = Vec::with_capacity(days);
+        let mut last = 3.6f32;
+        for offset in (0..days).rev() {
+            let day = day_of(offset as i64);
+            if let Some((sum, count)) = by_day.get(day.as_str()) {
+                last = sum / count.max(1.0);
+            }
+            series.push(last);
+        }
+        series
+    }
+
+    pub(crate) fn mood_avg(&self, days: usize) -> f32 {
+        let series = self.mood_series(days);
+        if series.is_empty() {
+            return 0.0;
+        }
+        series.iter().sum::<f32>() / series.len() as f32
+    }
+
+    pub(crate) fn mood_streak(&self) -> usize {
+        let mut days: HashSet<&str> = HashSet::new();
+        for mood in &self.moods {
+            days.insert(mood.day.as_str());
+        }
+        let mut streak = 0;
+        for offset in 0..60 {
+            let day = day_of(offset);
+            if days.contains(day.as_str()) {
+                streak += 1;
+            } else {
+                break;
+            }
+        }
+        streak
+    }
+
+    pub(crate) fn mood_counts(&self) -> Vec<(MoodDef, usize)> {
+        MOODS
+            .iter()
+            .map(|def| {
+                let count = self.moods.iter().filter(|m| m.key == def.key).count();
+                (*def, count)
+            })
+            .collect()
+    }
+
+    // --------------------------------------------------------------- status
+
+    pub(crate) fn group_counts(&self) -> Vec<(StatusGroup, usize)> {
+        StatusGroup::ALL
+            .iter()
+            .map(|group| {
+                let count = self
+                    .tasks
+                    .iter()
+                    .filter(|t| t.status.group() == *group)
+                    .count();
+                (*group, count)
+            })
+            .collect()
+    }
+
+    pub(crate) fn status_counts(&self) -> Vec<(Status, usize)> {
+        Status::ALL
+            .iter()
+            .map(|status| {
+                let count = self.tasks.iter().filter(|t| t.status == *status).count();
+                (*status, count)
+            })
+            .collect()
+    }
+
+    pub(crate) fn mood_mark(&self) -> Option<Vec<u8>> {
+        let entry = self.mood_today()?;
+        let svg = entry.svg.as_ref()?;
+        let path = svg.trim();
+        let path = path.strip_prefix("file://").unwrap_or(path);
+        let path = path.trim_start_matches('/');
+        let path = if cfg!(windows) {
+            path.replace('/', "\\")
+        } else {
+            path.to_string()
+        };
+        std::fs::read(&path).ok()
+    }
+
+    // ------------------------------------------------------------ formatting
+
+    pub(crate) fn greeting(&self) -> &'static str {
+        match Local::now().hour() {
+            0..=4 => "Still awake",
+            5..=11 => "Good morning",
+            12..=16 => "Good afternoon",
+            17..=21 => "Good evening",
+            _ => "Late, gently",
+        }
+    }
+
+    pub(crate) fn first_name(&self) -> String {
+        self.account
+            .as_ref()
+            .and_then(|a| a.name.split_whitespace().next().map(|s| s.to_string()))
+            .unwrap_or_else(|| "you".to_string())
+    }
+
+    pub(crate) fn date_line(&self) -> String {
+        let now = Local::now();
+        format!("{}, {} {}", now.format("%A"), now.day(), now.format("%B"))
+    }
+
+    pub(crate) fn today_clock(&self) -> String {
+        Local::now().format("%H:%M").to_string()
+    }
+}
+
+fn day_of(offset: i64) -> String {
+    (Local::now() - Duration::days(offset))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+pub(crate) fn trim_num(v: f64) -> String {
+    if (v - v.round()).abs() < 0.001 {
+        format!("{}", v.round() as i64)
+    } else {
+        format!("{:.1}", v)
+    }
+}
+
+pub(crate) fn roman(mut n: i32) -> String {
+    const VALS: [(i32, &str); 13] = [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+    let mut out = String::new();
+    for (value, glyph) in VALS {
+        while n >= value {
+            out.push_str(glyph);
+            n -= value;
+        }
+    }
+    out
+}
+
+pub(crate) fn priority_color(pal: &crate::theme::Palette, priority: TaskPriority) -> Hsla {
+    match priority {
+        TaskPriority::Critical => crate::theme::c(pal.accent),
+        TaskPriority::High => crate::theme::c(pal.rose),
+        TaskPriority::Medium => crate::theme::c(pal.blue),
+        TaskPriority::Low => crate::theme::c(pal.olive),
+        TaskPriority::Someday => crate::theme::c(pal.plum),
+        TaskPriority::Unset => crate::theme::c(pal.text_3),
+    }
+}
+
+pub(crate) fn area_color(pal: &crate::theme::Palette, area: &str) -> Hsla {
+    match area {
+        "Work" => crate::theme::c(pal.plum),
+        "Health" => crate::theme::c(pal.olive),
+        "Home" => crate::theme::c(pal.accent),
+        "Learning" => crate::theme::c(pal.blue),
+        "Reading" => crate::theme::c(pal.olive),
+        "Travel" => crate::theme::c(pal.blue),
+        "Product" | "Design" => crate::theme::c(pal.accent),
+        "Business" => crate::theme::c(pal.plum),
+        _ => crate::theme::c(pal.text_3),
+    }
+}
+
+/// Badge colors for a status inside a given skin.
+pub(crate) fn status_tone(pal: &crate::theme::Palette, status: Status) -> (Hsla, Hsla) {
+    let accent = crate::theme::c(pal.accent);
+    let olive = crate::theme::c(pal.olive);
+    let blue = crate::theme::c(pal.blue);
+    let plum = crate::theme::c(pal.plum);
+    let teal = crate::theme::c(pal.teal);
+    match status {
+        Status::Done | Status::Win | Status::Pros => (olive, crate::theme::a(pal.olive, 0.16)),
+        Status::Incomplete | Status::Scheduling => (blue, crate::theme::a(pal.blue, 0.16)),
+        Status::Canceled => (crate::theme::c(pal.text_3), crate::theme::a(pal.text_3, 0.10)),
+        Status::Forwarded | Status::Savings => (crate::theme::c(pal.olive), crate::theme::a(pal.olive, 0.12)),
+        Status::Question | Status::Information => (blue, crate::theme::a(pal.blue, 0.12)),
+        Status::Important | Status::Fire => (accent, crate::theme::a(pal.accent, 0.16)),
+        Status::Star | Status::Idea | Status::Key => (accent, crate::theme::a(pal.accent, 0.14)),
+        Status::Quote | Status::Cons | Status::Down => (plum, crate::theme::a(pal.plum, 0.14)),
+        Status::Location | Status::Bookmark => (blue, crate::theme::a(pal.blue, 0.12)),
+        Status::Up => (teal, crate::theme::a(pal.teal, 0.14)),
+        Status::Todo => (crate::theme::c(pal.text_3), crate::theme::a(pal.text_3, 0.08)),
+    }
+}

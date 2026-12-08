@@ -1,0 +1,71 @@
+name: Release · macOS
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    name: Build & publish (universal, arm64 + x86_64)
+    runs-on: macos-14
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-universal
+
+      - name: Build (Apple Silicon)
+        run: cargo build --release --locked --target aarch64-apple-darwin
+
+      - name: Build (Intel)
+        run: cargo build --release --locked --target x86_64-apple-darwin
+
+      - name: Package universal binary
+        run: |
+          asset="lattice-${{ github.ref_name }}-macos-universal.zip"
+          mkdir -p dist
+          lipo -create \
+            target/aarch64-apple-darwin/release/lattice \
+            target/x86_64-apple-darwin/release/lattice \
+            -output dist/lattice
+          chmod +x dist/lattice
+          cp README.md dist/
+          ditto -c -k --sequesterRsrc --keepParent dist "$asset"
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lattice-macos-universal
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+      - name: Publish to Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Lattice ${{ github.ref_name }}
+          generate_release_notes: true
+          append_body: true
+          files: ${{ env.ASSET }}
+          fail_on_unmatched_files: true

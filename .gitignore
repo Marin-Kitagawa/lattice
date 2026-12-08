@@ -1,0 +1,16 @@
+# Rust build output
+/target/
+
+# Local database and its WAL/SHM companions
+*.db
+*.db-shm
+*.db-wal
+.lattice-write-probe
+
+# Local QA screenshots and logs
+/shots/
+*.log
+
+# OS noise
+.DS_Store
+Thumbs.db

@@ -1,0 +1,131 @@
+# Lattice
+
+A calm, native desktop ledger for nested tasks, habits and moods — written in Rust with
+[GPUI](https://gpui.rs), storing everything in a single local SQLite file.
+
+Windows first; the same core is meant to grow an Android face later.
+
+## The shape of it
+
+```
+Account
+ └─ Profiles            (many-to-many)
+     └─ Workspaces      (many-to-many)
+         └─ Projects    (many-to-many)
+             └─ Tasks   (infinitely nested, many projects)
+```
+
+A workspace can belong to several profiles, a project to several workspaces, and a task to
+several projects. The **Structure** page (the atlas) is where those memberships are made: every
+row shows its parents and children as clickable chips, with rename and delete at the edge.
+
+Each account always keeps a default profile (“Personal”), a default workspace (“Main”) and a
+default project.
+
+### Deleting
+
+| Delete | What happens |
+| --- | --- |
+| a profile / workspace / project | its children move to the default one — nothing is lost |
+| anything inside a default container | it moves to **Trash** |
+| a task | its whole subtree moves to **Trash** |
+| an item in Trash (`×` or *Empty trash*) | it is gone for good |
+
+Restoring from Trash puts the item back exactly where it was, including re-attaching the tasks
+that had been re-homed to the default project/workspace when its parent was deleted. Restored
+ids are remapped when the old id has been taken.
+
+## Tasks
+
+- 22 statuses, from `[ ]` to-do through `[/]`, `[x]`, `[>]`, `[*]`, `["]`, `[l]`, `[b]`, `[i]`,
+  `[S]`, `[I]`, `[p]`, `[c]`, `[f]`, `[k]`, `[w]`, `[u]`, `[d]`, and more — all shown in the
+  status chooser and in *The 22 marks* legend.
+- Nested subtasks, inline composer grammar: `Buy ink #studio #supplies !p2`.
+- Six priority labels, free-form tags (including nested `parent/child` tags), text search, and
+  filters by tag, priority and project.
+- On **Tasks**, the `PRIORITY` and `TAGS n` rows list every priority and every tag in the current
+  scope, with counts. Click any number of tags to narrow (all chosen tags must match, so
+  `#travel #savings` finds tasks carrying both); selected tags stay first, and a `clear tags ×`
+  chip appears while any tag is active.
+- Today shows a capped, calm slice of the open tree; Tasks holds the full lattice.
+
+## Habits and mood
+
+- Habits have a name, a free-form amount and unit (“50 pages”, “4 bottles”, “1 entry”), a goal,
+  a 30-day dot grid and a consistency figure.
+- Mood entries are timestamped, carry a note, and accept an optional SVG “mark” as inline SVG
+  or a `file://` path.
+- Insights charts every status, the mood month, the habit week and the rhythm of days kept.
+
+## Accounts
+
+Sign in, or create as many ledgers on this machine as you like. Seeded accounts (password):
+
+| Name | Email | Password |
+| --- | --- | --- |
+| Amara | `amara@lattice.local` | `lattice` |
+| Nadia | `nadia@lattice.local` | `brasskey` |
+| Iris | `iris@lattice.local` | `irisk` |
+
+Passwords are salted and stretched (20 000 SHA-256 rounds) in `src/db.rs`. The session is
+remembered in `settings.session`; sign out from the arrow on the account card.
+
+## Two skins
+
+- **Organico** — bone and clay, Bricolage Grotesque + Instrument Serif + DM Mono, rounded cards.
+- **Midnight Brass** — night, brass rules, Cormorant Garamond + Outfit + IBM Plex Mono, square
+  panels.
+
+Switch with the pill at the bottom of the sidebar; the choice persists in `settings.skin`.
+
+## Build and run
+
+```powershell
+cd lattice
+cargo build --release --offline
+.\target\release\lattice.exe
+```
+
+Fonts are embedded with `include_bytes!`, so the release binary is self-contained.
+
+The database lives beside the executable (`target\release\lattice.db` while developing). If
+that folder is not writable it falls back to `%APPDATA%\Lattice\lattice.db`. Set `LATTICE_DATA`
+to choose a folder explicitly.
+
+## Prebuilt releases
+
+Push a tag like `v0.1.0` and three GitHub Actions workflows build the app on their own runner
+and attach the result to the matching GitHub Release:
+
+| Workflow | Runner | Asset |
+| --- | --- | --- |
+| `release-windows.yml` | `windows-latest` | `lattice-<tag>-windows-x86_64.zip` |
+| `release-linux.yml` | `ubuntu-22.04` | `lattice-<tag>-linux-x86_64.tar.gz` |
+| `release-macos.yml` | `macos-14` | `lattice-<tag>-macos-universal.zip` |
+
+All three can also be started by hand from **Actions → Run workflow** (build-only, no release
+is published unless the ref is a `v*` tag). The macOS binary is unsigned; the first launch
+needs *Right click → Open*, or clear the quarantine flag:
+
+```bash
+xattr -dr com.apple.quarantine /path/to/lattice
+```
+
+Linux needs a working X11 session and Vulkan drivers (Mesa on most desktops).
+
+## Layout of the source
+
+| Path | What lives there |
+| --- | --- |
+| `src/app.rs` | shell, titlebar, sidebar, right rail |
+| `src/views/` | `today`, `tasks`, `habits`, `mood`, `insights`, `structure`, `trash`, `auth`, shared `mod` |
+| `src/state.rs` | `Lattice` state and every mutation/query |
+| `src/db.rs` | schema, migrations, seeds, M:N helpers, trash snapshots and restore |
+| `src/model.rs` | plain data types |
+| `src/theme.rs` | both palettes and tone helpers |
+| `src/charts.rs` | canvas charts |
+| `src/icons.rs` | inline SVG icon bodies |
+| `mockups/` | the HTML design studies the two skins came from |
+
+`tools/` holds the PowerShell helpers used to screenshot, click and type into the running window
+during visual QA, plus `dbq.py` for ad-hoc SQLite queries.
