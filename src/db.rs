@@ -2519,6 +2519,14 @@ impl Database {
     }
 
     pub fn update_account(&self, id: i64, name: &str, email: &str) -> Result<()> {
+        let taken: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM accounts WHERE email=?1 COLLATE NOCASE AND id<>?2",
+            params![email.trim(), id],
+            |r| r.get(0),
+        )?;
+        if taken > 0 {
+            anyhow::bail!("That email already belongs to another ledger");
+        }
         self.conn.execute(
             "UPDATE accounts SET name=?1, email=?2 WHERE id=?3",
             params![name.trim(), email.trim(), id],
