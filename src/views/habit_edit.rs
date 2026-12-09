@@ -32,6 +32,8 @@ impl Lattice {
         let rate = id_opt.map(|id| self.habit_rate(id)).unwrap_or(0.0);
         let today = id_opt.map(|id| self.habit_today(id)).unwrap_or(0.0);
         let goal_num = goal.parse::<f64>().unwrap_or(1.0);
+        let goal_raw = goal.trim().parse::<f64>().unwrap_or(0.0);
+        let calendar_enabled = id_opt.is_some() || (!unit.trim().is_empty() && goal_raw > 0.0);
         let focus = self.habit_editor_focus.clone();
 
         let mut body = div()
@@ -270,6 +272,8 @@ impl Lattice {
         ));
         body = body.child(self.hed_section("REMINDER", reminder_row));
 
+        body = body.child(self.habit_calendar_section(calendar_enabled, window, cx));
+
         // note
         body = body.child(self.hed_field(
             "INTENTION · NOTE",
@@ -465,6 +469,258 @@ impl Lattice {
             .into_any_element()
     }
 
+    fn habit_calendar_section(
+        &mut self,
+        enabled: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let month = self.habit_calendar_month();
+        use chrono::Datelike;
+        let year = month.year();
+        let month_num = month.month();
+        let days_in_month = {
+            let next = if month_num == 12 {
+                chrono::NaiveDate::from_ymd_opt(year + 1, 1, 1)
+            } else {
+                chrono::NaiveDate::from_ymd_opt(year, month_num + 1, 1)
+            };
+            next.map(|d| (d - chrono::Duration::days(1)).day())
+                .unwrap_or(28)
+        };
+        let lead = month.weekday().num_days_from_monday() as usize;
+        let tone = crate::app::habit_tone(&pal, &self.habit_editor.as_ref().map(|e| e.tone.clone()).unwrap_or_else(|| "accent".into()));
+
+        let mut head = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(self.mono(
+                format!("PAST PROGRESS · {}", month.format("%B %Y")),
+                if brass { 7. } else { 8. },
+                c(pal.text_3),
+            ));
+        if enabled {
+            head = head.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(20.))
+                            .h(px(20.))
+                            .rounded(px(if brass { 0. } else { 5. }))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(a(pal.accent, 0.09)))
+                            .child(self.mono("‹", 11.0, c(pal.text_2)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                this.shift_habit_month(-1, cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(20.))
+                            .h(px(20.))
+                            .rounded(px(if brass { 0. } else { 5. }))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(a(pal.accent, 0.09)))
+                            .child(self.mono("›", 11.0, c(pal.text_2)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                this.shift_habit_month(1, cx)
+                            })),
+                    ),
+            );
+        }
+
+        let mut section = div().flex().flex_col().gap(px(6.)).child(head);
+        if !enabled {
+            section = section.child(self.mono(
+                "SET A UNIT AND A GOAL ABOVE TO UNLOCK THE CALENDAR",
+                if brass { 6.5 } else { 7.5 },
+                c(pal.accent),
+            ));
+            return section.into_any_element();
+        }
+
+        let mut weekday_row = div().flex().gap(px(3.));
+        for label in ["M", "T", "W", "T", "F", "S", "S"] {
+            weekday_row = weekday_row.child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .child(self.mono(label, if brass { 6. } else { 7. }, c(pal.text_3))),
+            );
+        }
+
+        let today = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
+        let selected = self
+            .habit_editor
+            .as_ref()
+            .and_then(|e| e.editing_day.clone());
+        let mut grid = div().flex().flex_col().gap(px(3.)).child(weekday_row);
+        for week in 0..6u32 {
+            let mut row = div().flex().gap(px(3.));
+            for col in 0..7usize {
+                let index = week as usize * 7 + col;
+                if index < lead || index >= lead + days_in_month as usize {
+                    row = row.child(div().flex_1().h(px(42.)));
+                    continue;
+                }
+                let day_num = (index - lead + 1) as u32;
+                let date = chrono::NaiveDate::from_ymd_opt(year, month_num, day_num)
+                    .map(|d| d.format("%Y-%m-%d").to_string())
+                    .unwrap_or_default();
+                let amount = self.habit_editor_day_amount(&date);
+                let ratio = (amount / {
+                    let g = self
+                        .habit_editor
+                        .as_ref()
+                        .and_then(|e| e.goal.parse::<f64>().ok())
+                        .unwrap_or(1.0);
+                    if g > 0.0 { g } else { 1.0 }
+                })
+                .clamp(0.0, 1.0) as f32;
+                let is_today = date == today;
+                let is_selected = selected.as_deref() == Some(date.as_str());
+                let mut cell = div()
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h(px(42.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(if brass { 0. } else { 6. }))
+                    .border_1()
+                    .border_color(if is_selected {
+                        c(pal.accent)
+                    } else if is_today {
+                        a(pal.accent, 0.55)
+                    } else if ratio > 0.0 {
+                        a(0x000000, 0.0)
+                    } else {
+                        a(pal.line, 0.8)
+                    })
+                    .bg(if ratio >= 1.0 {
+                        tone
+                    } else if ratio > 0.0 {
+                        tone.opacity(if brass { 0.20 } else { 0.26 })
+                    } else if brass {
+                        a(0xFFFFFF, 0.025)
+                    } else {
+                        c(pal.surface_2)
+                    })
+                    .cursor_pointer()
+                    .child(self.mono(
+                        day_num.to_string(),
+                        if brass { 6.5 } else { 7.5 },
+                        if ratio >= 1.0 {
+                            c(pal.bg)
+                        } else {
+                            c(pal.text_2)
+                        },
+                    ))
+                    .when(amount > 0.0, |d| {
+                        d.child(self.mono(
+                            trim_num(amount),
+                            if brass { 6. } else { 7. },
+                            if ratio >= 1.0 {
+                                c(pal.bg)
+                            } else {
+                                c(pal.text)
+                            },
+                        ))
+                    });
+                cell = cell.on_mouse_down(MouseButton::Left, cx.listener({
+                    let date = date.clone();
+                    move |this, _, window, cx| this.begin_habit_day(&date, window, cx)
+                }));
+                row = row.child(cell);
+            }
+            grid = grid.child(row);
+        }
+        section = section.child(grid);
+
+        if let Some(day) = selected {
+            let focused = self.habit_day_focus.is_focused(window);
+            let value = self
+                .habit_editor
+                .as_ref()
+                .map(|e| e.day_input.clone())
+                .unwrap_or_default();
+            let input = div()
+                .flex()
+                .items_center()
+                .w(px(110.))
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(if brass { 0. } else { 7. }))
+                .border_1()
+                .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
+                .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
+                .track_focus(&self.habit_day_focus)
+                .cursor_text()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(if brass { 10. } else { 11. }))
+                        .text_color(c(pal.text))
+                        .child(if value.is_empty() {
+                            "0".to_string()
+                        } else {
+                            value
+                        }),
+                )
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                    this.habit_day_focus.focus(window, cx);
+                    cx.notify();
+                }))
+                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                    this.habit_day_key(ev, window, cx)
+                }));
+
+            let editor_row = div()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .child(self.mono(
+                    format!("PROGRESS · {}", day),
+                    if brass { 6.5 } else { 7.5 },
+                    c(pal.text_3),
+                ))
+                .child(input)
+                .child(self.hed_small_button("SET", {
+                    move |this: &mut Self, cx: &mut Context<Self>| this.save_habit_day(cx)
+                }, cx))
+                .child(self.hed_small_button("CLEAR", {
+                    move |this: &mut Self, cx: &mut Context<Self>| {
+                        if let Some(editor) = this.habit_editor.as_mut() {
+                            editor.day_input.clear();
+                        }
+                        this.save_habit_day(cx)
+                    }
+                }, cx))
+                .child(self.hed_small_button("CANCEL", {
+                    move |this: &mut Self, cx: &mut Context<Self>| this.cancel_habit_day(cx)
+                }, cx));
+            section = section.child(editor_row);
+        }
+
+        section.into_any_element()
+    }
+
     fn hed_section(&self, label: &str, content: impl IntoElement) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
@@ -552,6 +808,36 @@ impl Lattice {
                 .child(boxed);
         }
         boxed.into_any_element()
+    }
+
+    fn hed_small_button(
+        &self,
+        label: &str,
+        action: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(24.))
+            .px(px(8.))
+            .rounded(px(if brass { 0. } else { 999. }))
+            .border_1()
+            .border_color(c(pal.line_2))
+            .cursor_pointer()
+            .hover(move |s| s.bg(a(pal.accent, 0.08)))
+            .child(self.mono(
+                label.to_string(),
+                if brass { 6.5 } else { 7.5 },
+                c(pal.text_2),
+            ))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                action(this, cx)
+            }))
+            .into_any_element()
     }
 
     fn hed_button(

@@ -143,6 +143,11 @@ pub(crate) struct HabitEditor {
     pub note: String,
     pub reminder: String,
     pub days: u8,
+    /// Backfilled progress for a habit that does not exist yet.
+    pub pending: HashMap<String, f64>,
+    pub editing_day: Option<String>,
+    pub day_input: String,
+    pub calendar_offset: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -238,6 +243,7 @@ pub(crate) struct Lattice {
     pub(crate) habit_step_focus: FocusHandle,
     pub(crate) habit_reminder_focus: FocusHandle,
     pub(crate) habit_note_focus: FocusHandle,
+    pub(crate) habit_day_focus: FocusHandle,
     pub(crate) habit_editor_focus: FocusHandle,
 
     pub(crate) mood_note: String,
@@ -350,6 +356,7 @@ impl Lattice {
             habit_step_focus: cx.focus_handle(),
             habit_reminder_focus: cx.focus_handle(),
             habit_note_focus: cx.focus_handle(),
+            habit_day_focus: cx.focus_handle(),
             habit_editor_focus: cx.focus_handle(),
             mood_note: String::new(),
             mood_svg: String::new(),
@@ -1748,6 +1755,13 @@ impl Lattice {
         let Some(habit) = self.habits.iter().find(|h| h.id == id).cloned() else {
             return;
         };
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let today_amount = self
+            .logs
+            .iter()
+            .find(|l| l.habit_id == id && l.day == today)
+            .map(|l| l.amount)
+            .unwrap_or(0.0);
         self.habit_editor = Some(HabitEditor {
             id: Some(habit.id),
             name: habit.name,
@@ -1758,6 +1772,14 @@ impl Lattice {
             note: habit.note,
             reminder: habit.reminder,
             days: habit.reminder_days,
+            pending: HashMap::new(),
+            editing_day: Some(today),
+            day_input: if today_amount > 0.0 {
+                trim_num(today_amount)
+            } else {
+                String::new()
+            },
+            calendar_offset: 0,
         });
         self.habit_field = HabitField::Name;
         self.habit_editor_focus.focus(window, cx);
@@ -1770,7 +1792,151 @@ impl Lattice {
         cx.notify();
     }
 
+    /// First day of the month currently shown in the habit calendar.
+    pub(crate) fn habit_calendar_month(&self) -> chrono::NaiveDate {
+        let now = Local::now().date_naive();
+        let offset = self
+            .habit_editor
+            .as_ref()
+            .map(|e| e.calendar_offset)
+            .unwrap_or(0);
+        let mut year = now.year();
+        let mut month = now.month() as i32 + offset;
+        while month < 1 {
+            month += 12;
+            year -= 1;
+        }
+        while month > 12 {
+            month -= 12;
+            year += 1;
+        }
+        chrono::NaiveDate::from_ymd_opt(year, month as u32, 1).unwrap_or(now)
+    }
+
+    pub(crate) fn shift_habit_month(&mut self, delta: i32, cx: &mut Context<Self>) {
+        if let Some(editor) = self.habit_editor.as_mut() {
+            editor.calendar_offset += delta;
+            editor.editing_day = None;
+        }
+        cx.notify();
+    }
+
+    /// Amount for one day, from the saved logs or the unsaved draft.
+    pub(crate) fn habit_editor_day_amount(&self, day: &str) -> f64 {
+        let Some(editor) = self.habit_editor.as_ref() else {
+            return 0.0;
+        };
+        match editor.id {
+            Some(id) => self
+                .logs
+                .iter()
+                .find(|l| l.habit_id == id && l.day == day)
+                .map(|l| l.amount)
+                .unwrap_or(0.0),
+            None => editor.pending.get(day).copied().unwrap_or(0.0),
+        }
+    }
+
+    pub(crate) fn begin_habit_day(
+        &mut self,
+        day: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let amount = self.habit_editor_day_amount(day);
+        if let Some(editor) = self.habit_editor.as_mut() {
+            editor.editing_day = Some(day.to_string());
+            editor.day_input = if amount > 0.0 {
+                trim_num(amount)
+            } else {
+                String::new()
+            };
+        }
+        self.habit_day_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_habit_day(&mut self, cx: &mut Context<Self>) {
+        if let Some(editor) = self.habit_editor.as_mut() {
+            editor.editing_day = None;
+            editor.day_input.clear();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn habit_day_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match ev.keystroke.key.as_str() {
+            "escape" => self.cancel_habit_day(cx),
+            "enter" => self.save_habit_day(cx),
+            "backspace" => {
+                if let Some(editor) = self.habit_editor.as_mut() {
+                    editor.day_input.pop();
+                }
+                cx.notify();
+            }
+            _ => {
+                if let Some(ch) = &ev.keystroke.key_char {
+                    if let Some(ch) = ch.chars().next() {
+                        if ch.is_ascii_digit() || ch == '.' {
+                            if let Some(editor) = self.habit_editor.as_mut() {
+                                editor.day_input.push(ch);
+                            }
+                            cx.notify();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn save_habit_day(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.habit_editor.as_ref() else {
+            return;
+        };
+        let Some(day) = editor.editing_day.clone() else {
+            return;
+        };
+        let amount = editor.day_input.trim().parse::<f64>().unwrap_or(0.0).max(0.0);
+        match editor.id {
+            Some(habit) => {
+                if let Err(err) = self.db.set_habit_log(habit, &day, amount) {
+                    self.flash(format!("Could not save day: {err}"), cx);
+                    return;
+                }
+                self.reload();
+            }
+            None => {
+                if let Some(editor) = self.habit_editor.as_mut() {
+                    if amount > 0.0 {
+                        editor.pending.insert(day.clone(), amount);
+                    } else {
+                        editor.pending.remove(&day);
+                    }
+                }
+            }
+        }
+        if let Some(editor) = self.habit_editor.as_mut() {
+            editor.editing_day = None;
+            editor.day_input.clear();
+        }
+        self.flash(
+            if amount > 0.0 {
+                format!("Progress · {} on {}", trim_num(amount), day)
+            } else {
+                format!("Cleared {day}")
+            },
+            cx,
+        );
+        cx.notify();
+    }
+
     pub(crate) fn open_new_habit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let today = Local::now().format("%Y-%m-%d").to_string();
         self.habit_editor = Some(HabitEditor {
             id: None,
             name: String::new(),
@@ -1781,6 +1947,10 @@ impl Lattice {
             note: String::new(),
             reminder: String::new(),
             days: 127,
+            pending: HashMap::new(),
+            editing_day: Some(today),
+            day_input: String::new(),
+            calendar_offset: 0,
         });
         self.habit_field = HabitField::Name;
         self.habit_editor_focus.focus(window, cx);
@@ -1889,6 +2059,7 @@ impl Lattice {
             return;
         };
         let id_opt = editor.id;
+        let pending = editor.pending.clone();
         let name = editor.name.trim().to_string();
         if name.is_empty() {
             self.flash("A habit needs a name", cx);
@@ -1928,6 +2099,11 @@ impl Lattice {
         ) {
             self.flash(format!("Could not save: {err}"), cx);
             return;
+        }
+        if id_opt.is_none() {
+            for (day, amount) in &pending {
+                let _ = self.db.set_habit_log(id, day, *amount);
+            }
         }
         self.habit_editor = None;
         self.reload();

@@ -210,9 +210,174 @@ impl Lattice {
             .flex_col()
             .gap(px(if brass { 16. } else { 16. }))
             .child(head)
+            .child(self.habit_week_calendar())
             .child(grid)
             .child(self.habit_month_card())
             .child(form_card)
+            .into_any_element()
+    }
+
+    /// The default calendar: the last seven days, per habit. Full tone means
+    /// the goal was met, a wash means partial, an empty cell means no progress.
+    fn habit_week_calendar(&mut self) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let habits = self.habits.clone();
+        let now = chrono::Local::now();
+
+        let days: Vec<(String, String, String, bool)> = (0..7)
+            .rev()
+            .map(|offset| {
+                let date = now - chrono::Duration::days(offset);
+                (
+                    date.format("%Y-%m-%d").to_string(),
+                    date.format("%a").to_string().chars().next().unwrap_or('·').to_string(),
+                    date.format("%-d").to_string(),
+                    offset == 0,
+                )
+            })
+            .collect();
+
+        let mut header = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(div().w(px(if brass { 100. } else { 112. })).flex_shrink_0());
+        for (_, weekday, day, today) in &days {
+            header = header.child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(self.mono(
+                        weekday.clone(),
+                        if brass { 6.5 } else { 7.5 },
+                        if *today { c(pal.accent) } else { c(pal.text_3) },
+                    ))
+                    .child(self.mono(
+                        day.clone(),
+                        if brass { 8. } else { 9. },
+                        if *today { c(pal.accent) } else { c(pal.text_2) },
+                    )),
+            );
+        }
+
+        let mut rows = div().flex().flex_col().gap(px(5.));
+        for habit in &habits {
+            let tone = habit_tone(&pal, &habit.tone);
+            let mut cells = div().flex().flex_1().min_w(px(0.)).gap(px(6.));
+            for (day, _, _, today) in &days {
+                let amount = self
+                    .logs
+                    .iter()
+                    .find(|l| l.habit_id == habit.id && l.day == *day)
+                    .map(|l| l.amount)
+                    .unwrap_or(0.0);
+                let ratio = (amount / habit.goal.max(0.1)).clamp(0.0, 1.0) as f32;
+                let mut cell = div()
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h(px(if brass { 26. } else { 30. }))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(if brass { 0. } else { 7. }))
+                    .border_1()
+                    .border_color(if *today {
+                        if ratio >= 1.0 { tone } else { a(pal.accent, 0.55) }
+                    } else if ratio > 0.0 {
+                        a(0x000000, 0.0)
+                    } else {
+                        a(pal.line, 0.75)
+                    })
+                    .bg(if ratio >= 1.0 {
+                        tone
+                    } else if ratio > 0.0 {
+                        tone.opacity(if brass { 0.20 } else { 0.26 })
+                    } else if brass {
+                        a(0xFFFFFF, 0.03)
+                    } else {
+                        c(pal.surface_2)
+                    })
+                    .child(self.mono(
+                        if amount > 0.0 {
+                            trim_num(amount)
+                        } else {
+                            String::new()
+                        },
+                        if brass { 6.5 } else { 7.5 },
+                        if ratio >= 1.0 {
+                            c(pal.bg)
+                        } else {
+                            c(pal.text_2)
+                        },
+                    ));
+                if *today && ratio <= 0.0 {
+                    cell = cell.border_color(a(pal.accent, 0.55));
+                }
+                cells = cells.child(cell);
+            }
+
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .w(px(if brass { 100. } else { 112. }))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .w(px(6.))
+                                    .h(px(6.))
+                                    .rounded(px(3.))
+                                    .bg(tone),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .child(self.t(
+                                        habit.name.clone(),
+                                        if brass { 10.5 } else { 11. },
+                                        c(pal.text),
+                                    ))
+                                    .text_ellipsis(),
+                            ),
+                    )
+                    .child(cells),
+            );
+        }
+
+        self.card()
+            .p(px(if brass { 14. } else { 15. }))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .mb(px(10.))
+                    .child(self.t(
+                        if brass { "The calendar" } else { "This week, in cells" },
+                        if brass { 15. } else { 14. },
+                        c(pal.text),
+                    ))
+                    .child(self.mono(
+                        "FILLED = DONE · WASH = PARTIAL",
+                        if brass { 6.5 } else { 7.5 },
+                        c(pal.text_3),
+                    )),
+            )
+            .child(header)
+            .child(div().mt(px(8.)).child(rows))
             .into_any_element()
     }
 

@@ -2737,6 +2737,24 @@ impl Database {
         );
     }
 
+    /// Set (or clear, at zero) one habit-day's amount. Used by the calendar in
+    /// the habit editor, including backfilled history.
+    pub fn set_habit_log(&self, habit_id: i64, day: &str, amount: f64) -> Result<()> {
+        if amount <= 0.0 {
+            self.conn.execute(
+                "DELETE FROM habit_logs WHERE habit_id=?1 AND day=?2",
+                params![habit_id, day],
+            )?;
+        } else {
+            self.conn.execute(
+                "INSERT INTO habit_logs (habit_id,day,amount) VALUES (?1,?2,?3)
+                 ON CONFLICT(habit_id,day) DO UPDATE SET amount=?3",
+                params![habit_id, day, amount],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn load_logs(&self) -> Result<Vec<HabitLog>> {
         let mut stmt = self
             .conn
