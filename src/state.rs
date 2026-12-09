@@ -133,6 +133,13 @@ pub(crate) enum HabitField {
     Note,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum HabitDateField {
+    Year,
+    Month,
+    Day,
+}
+
 pub(crate) struct HabitEditor {
     pub id: Option<i64>,
     pub name: String,
@@ -148,6 +155,9 @@ pub(crate) struct HabitEditor {
     pub editing_day: Option<String>,
     pub day_input: String,
     pub calendar_offset: i32,
+    pub date_year: String,
+    pub date_month: String,
+    pub date_day: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -244,6 +254,9 @@ pub(crate) struct Lattice {
     pub(crate) habit_reminder_focus: FocusHandle,
     pub(crate) habit_note_focus: FocusHandle,
     pub(crate) habit_day_focus: FocusHandle,
+    pub(crate) habit_date_year_focus: FocusHandle,
+    pub(crate) habit_date_month_focus: FocusHandle,
+    pub(crate) habit_date_day_focus: FocusHandle,
     pub(crate) habit_editor_focus: FocusHandle,
 
     pub(crate) mood_note: String,
@@ -357,6 +370,9 @@ impl Lattice {
             habit_reminder_focus: cx.focus_handle(),
             habit_note_focus: cx.focus_handle(),
             habit_day_focus: cx.focus_handle(),
+            habit_date_year_focus: cx.focus_handle(),
+            habit_date_month_focus: cx.focus_handle(),
+            habit_date_day_focus: cx.focus_handle(),
             habit_editor_focus: cx.focus_handle(),
             mood_note: String::new(),
             mood_svg: String::new(),
@@ -1780,6 +1796,9 @@ impl Lattice {
                 String::new()
             },
             calendar_offset: 0,
+            date_year: Local::now().format("%Y").to_string(),
+            date_month: Local::now().format("%-m").to_string(),
+            date_day: Local::now().format("%-d").to_string(),
         });
         self.habit_field = HabitField::Name;
         self.habit_editor_focus.focus(window, cx);
@@ -1789,6 +1808,125 @@ impl Lattice {
 
     pub(crate) fn close_habit_editor(&mut self, cx: &mut Context<Self>) {
         self.habit_editor = None;
+        cx.notify();
+    }
+
+    pub(crate) fn habit_date_focus(&self, field: HabitDateField) -> &FocusHandle {
+        match field {
+            HabitDateField::Year => &self.habit_date_year_focus,
+            HabitDateField::Month => &self.habit_date_month_focus,
+            HabitDateField::Day => &self.habit_date_day_focus,
+        }
+    }
+
+    pub(crate) fn habit_date_goto(
+        &mut self,
+        field: HabitDateField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.habit_date_focus(field).clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn habit_date_key(
+        &mut self,
+        field: HabitDateField,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match ev.keystroke.key.as_str() {
+            "escape" => self.cancel_habit_day(cx),
+            "enter" => self.jump_habit_date(window, cx),
+            "backspace" => {
+                if let Some(editor) = self.habit_editor.as_mut() {
+                    match field {
+                        HabitDateField::Year => {
+                            editor.date_year.pop();
+                        }
+                        HabitDateField::Month => {
+                            editor.date_month.pop();
+                        }
+                        HabitDateField::Day => {
+                            editor.date_day.pop();
+                        }
+                    }
+                }
+                cx.notify();
+            }
+            _ => {
+                if let Some(ch) = &ev.keystroke.key_char {
+                    if let Some(ch) = ch.chars().next() {
+                        if ch.is_ascii_digit() {
+                            if let Some(editor) = self.habit_editor.as_mut() {
+                                match field {
+                                    HabitDateField::Year => {
+                                        if editor.date_year.len() < 4 {
+                                            editor.date_year.push(ch)
+                                        }
+                                    }
+                                    HabitDateField::Month => {
+                                        if editor.date_month.len() < 2 {
+                                            editor.date_month.push(ch)
+                                        }
+                                    }
+                                    HabitDateField::Day => {
+                                        if editor.date_day.len() < 2 {
+                                            editor.date_day.push(ch)
+                                        }
+                                    }
+                                }
+                            }
+                            cx.notify();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Jump to any year/month/day and open its progress field, so history can
+    /// be filled in from any point in the past.
+    pub(crate) fn jump_habit_date(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.habit_editor.as_ref() else {
+            return;
+        };
+        let year = editor.date_year.parse::<i32>().unwrap_or(0);
+        let month = editor.date_month.parse::<u32>().unwrap_or(0);
+        let day = editor.date_day.parse::<u32>().unwrap_or(0);
+        if !(1900..=2200).contains(&year) || !(1..=12).contains(&month) || day == 0 {
+            self.flash("Choose a year (1900–2200), month 1–12 and a day", cx);
+            return;
+        }
+        let mut day = day;
+        let date = loop {
+            if day == 0 {
+                self.flash("That day does not exist in this month", cx);
+                return;
+            }
+            if let Some(date) = chrono::NaiveDate::from_ymd_opt(year, month, day) {
+                break date;
+            }
+            day -= 1;
+        };
+        let day_key = date.format("%Y-%m-%d").to_string();
+        let today = Local::now().date_naive();
+        let offset = (year - today.year()) * 12 + month as i32 - today.month() as i32;
+        let amount = self.habit_editor_day_amount(&day_key);
+        if let Some(editor) = self.habit_editor.as_mut() {
+            editor.calendar_offset = offset;
+            editor.editing_day = Some(day_key);
+            editor.date_year = date.format("%Y").to_string();
+            editor.date_month = date.format("%-m").to_string();
+            editor.date_day = date.format("%-d").to_string();
+            editor.day_input = if amount > 0.0 {
+                trim_num(amount)
+            } else {
+                String::new()
+            };
+        }
+        self.habit_day_focus.focus(window, cx);
         cx.notify();
     }
 
@@ -1817,6 +1955,12 @@ impl Lattice {
         if let Some(editor) = self.habit_editor.as_mut() {
             editor.calendar_offset += delta;
             editor.editing_day = None;
+        }
+        let month = self.habit_calendar_month();
+        if let Some(editor) = self.habit_editor.as_mut() {
+            editor.date_year = month.format("%Y").to_string();
+            editor.date_month = month.format("%-m").to_string();
+            editor.date_day = "1".to_string();
         }
         cx.notify();
     }
@@ -1851,6 +1995,13 @@ impl Lattice {
             } else {
                 String::new()
             };
+            if let Some((y, rest)) = day.split_once('-') {
+                if let Some((m, d)) = rest.split_once('-') {
+                    editor.date_year = y.to_string();
+                    editor.date_month = m.trim_start_matches('0').to_string();
+                    editor.date_day = d.trim_start_matches('0').to_string();
+                }
+            }
         }
         self.habit_day_focus.focus(window, cx);
         cx.notify();
@@ -1951,6 +2102,9 @@ impl Lattice {
             editing_day: Some(today),
             day_input: String::new(),
             calendar_offset: 0,
+            date_year: Local::now().format("%Y").to_string(),
+            date_month: Local::now().format("%-m").to_string(),
+            date_day: Local::now().format("%-d").to_string(),
         });
         self.habit_field = HabitField::Name;
         self.habit_editor_focus.focus(window, cx);

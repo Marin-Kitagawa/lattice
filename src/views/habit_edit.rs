@@ -3,6 +3,7 @@
 use crate::icons;
 use crate::state::*;
 use crate::theme::{a, c};
+use chrono::Local;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -551,6 +552,93 @@ impl Lattice {
             return section.into_any_element();
         }
 
+        let (year_v, month_v, day_v) = self
+            .habit_editor
+            .as_ref()
+            .map(|e| {
+                (
+                    e.date_year.clone(),
+                    e.date_month.clone(),
+                    e.date_day.clone(),
+                )
+            })
+            .unwrap_or_default();
+        let date_row = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(self.mono(
+                "GO TO",
+                if brass { 6.5 } else { 7.5 },
+                c(pal.text_3),
+            ))
+            .child(self.habit_date_field(
+                HabitDateField::Year,
+                &year_v,
+                52.,
+                window,
+                cx,
+            ))
+            .child(self.mono("/", if brass { 8. } else { 9. }, c(pal.text_3)))
+            .child(self.habit_date_field(
+                HabitDateField::Month,
+                &month_v,
+                34.,
+                window,
+                cx,
+            ))
+            .child(self.mono("/", if brass { 8. } else { 9. }, c(pal.text_3)))
+            .child(self.habit_date_field(
+                HabitDateField::Day,
+                &day_v,
+                34.,
+                window,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(24.))
+                    .px(px(9.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .bg(c(pal.accent))
+                    .cursor_pointer()
+                    .child(self.mono(
+                        "OPEN",
+                        if brass { 6.5 } else { 7.5 },
+                        c(pal.on_accent),
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        this.jump_habit_date(window, cx)
+                    })),
+            )
+            .child(
+                div()
+                    .cursor_pointer()
+                    .child(self.mono(
+                        "TODAY",
+                        if brass { 6.5 } else { 7.5 },
+                        c(pal.accent),
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        let now = Local::now();
+                        if let Some(editor) = this.habit_editor.as_mut() {
+                            editor.date_year = now.format("%Y").to_string();
+                            editor.date_month = now.format("%-m").to_string();
+                            editor.date_day = now.format("%-d").to_string();
+                        }
+                        this.jump_habit_date(window, cx);
+                    })),
+            );
+        if let Some(editor) = self.habit_editor.as_mut() {
+            editor.date_year = year_v;
+            editor.date_month = month_v;
+            editor.date_day = day_v;
+        }
+        section = section.child(date_row);
+
         let mut weekday_row = div().flex().gap(px(3.));
         for label in ["M", "T", "W", "T", "F", "S", "S"] {
             weekday_row = weekday_row.child(
@@ -719,6 +807,54 @@ impl Lattice {
         }
 
         section.into_any_element()
+    }
+
+    fn habit_date_field(
+        &self,
+        field: HabitDateField,
+        value: &str,
+        width: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let handle = self.habit_date_focus(field).clone();
+        let focused = handle.is_focused(window);
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(width))
+            .h(px(24.))
+            .px(px(4.))
+            .rounded(px(if brass { 0. } else { 6. }))
+            .border_1()
+            .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
+            .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
+            .cursor_text()
+            .track_focus(&handle)
+            .child(
+                div()
+                    .text_size(px(if brass { 9.5 } else { 10.5 }))
+                    .text_color(if value.is_empty() {
+                        c(pal.text_3)
+                    } else {
+                        c(pal.text)
+                    })
+                    .child(if value.is_empty() {
+                        "—".to_string()
+                    } else {
+                        value.to_string()
+                    }),
+            )
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                this.habit_date_goto(field, window, cx)
+            }))
+            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
+                this.habit_date_key(field, ev, window, cx)
+            }))
+            .into_any_element()
     }
 
     fn hed_section(&self, label: &str, content: impl IntoElement) -> AnyElement {
