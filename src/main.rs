@@ -4,6 +4,7 @@
 
 mod app;
 mod charts;
+mod cloud;
 mod db;
 mod fonts;
 mod icons;

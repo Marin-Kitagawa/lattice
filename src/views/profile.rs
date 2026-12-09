@@ -1,5 +1,6 @@
 //! Your corner: identity, security, snapshots and sync.
 
+use crate::cloud;
 use crate::icons;
 use crate::state::*;
 use crate::theme::{a, c};
@@ -185,6 +186,151 @@ impl Lattice {
             );
         }
         col = col.child(stat_row);
+
+        // direct cloud
+        let mut providers = div().flex().flex_wrap().gap(px(5.));
+        for provider in cloud::PROVIDERS {
+            let active = self.cloud.provider == provider;
+            providers = providers.child(
+                div()
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(if active { c(pal.accent) } else { a(pal.line, 0.9) })
+                    .bg(if active {
+                        if brass {
+                            a(pal.accent, 0.10)
+                        } else {
+                            c(pal.accent_bg)
+                        }
+                    } else {
+                        a(0x000000, 0.0)
+                    })
+                    .cursor_pointer()
+                    .child(self.mono(
+                        provider,
+                        if brass { 7. } else { 8. },
+                        if active { c(pal.accent) } else { c(pal.text_2) },
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        this.select_cloud_provider(provider, cx)
+                    })),
+            );
+        }
+
+        let connected = self.cloud.connected();
+        let status = if connected {
+            let label = if self.cloud.account_label.is_empty() {
+                self.cloud.provider.clone()
+            } else {
+                self.cloud.account_label.clone()
+            };
+            format!("CONNECTED · {label}")
+        } else {
+            "NOT CONNECTED · PASTE A TOKEN BELOW".to_string()
+        };
+        let help = match self.cloud.provider.as_str() {
+            "OneDrive" => {
+                "GRAPH EXPLORER TOKEN (1 H) · REFRESH TOKEN + PUBLIC CLIENT ID FOR RENEWAL"
+            }
+            "Dropbox" => "APP CONSOLE → GENERATED ACCESS TOKEN · LONG-LIVED UNTIL REVOKED",
+            _ => "OAUTH 2.0 PLAYGROUND → DRIVE.FILE SCOPE · OR A DESKTOP OAUTH CLIENT",
+        };
+
+        let mut cloud_body = div().flex().flex_col().gap(px(8.)).child(providers);
+        cloud_body = cloud_body
+            .child(self.profile_input(
+                ProfileField::CloudAccess,
+                "ACCESS TOKEN",
+                &self.cloud_access.clone(),
+                "paste the provider access token (Ctrl+V works)",
+                true,
+                window,
+                cx,
+            ))
+            .child(self.profile_input(
+                ProfileField::CloudRefresh,
+                "REFRESH TOKEN · OPTIONAL",
+                &self.cloud_refresh.clone(),
+                "for automatic renewal",
+                true,
+                window,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(div().flex_1().child(self.profile_input(
+                        ProfileField::CloudClient,
+                        "OAUTH CLIENT ID · OPTIONAL",
+                        &self.cloud_client.clone(),
+                        "needed to renew Google / OneDrive",
+                        false,
+                        window,
+                        cx,
+                    )))
+                    .child(div().flex_1().child(self.profile_input(
+                        ProfileField::CloudSecret,
+                        "OAUTH CLIENT SECRET · OPTIONAL",
+                        &self.cloud_secret.clone(),
+                        "Google renewal needs this",
+                        true,
+                        window,
+                        cx,
+                    ))),
+            );
+
+        let mut cloud_actions = div().flex().items_center().gap(px(8.)).flex_wrap();
+        cloud_actions = cloud_actions
+            .child(self.profile_action(if connected { "UPDATE TOKENS" } else { "SAVE TOKENS" }, true, {
+                move |this: &mut Self, cx: &mut Context<Self>| this.save_cloud_tokens(cx)
+            }, cx))
+            .child(self.profile_action("DISCONNECT", false, {
+                move |this: &mut Self, cx: &mut Context<Self>| this.disconnect_cloud(cx)
+            }, cx));
+        if connected {
+            cloud_actions = cloud_actions
+                .child(self.profile_action("BACK UP TO CLOUD", true, {
+                    move |this: &mut Self, cx: &mut Context<Self>| this.cloud_backup_now(cx)
+                }, cx))
+                .child(self.profile_action("RESTORE FROM CLOUD", false, {
+                    move |this: &mut Self, cx: &mut Context<Self>| this.cloud_restore_latest(cx)
+                }, cx));
+        }
+        cloud_body = cloud_body
+            .child(cloud_actions)
+            .child(self.mono(
+                status,
+                if brass { 6.5 } else { 7.5 },
+                if connected { c(pal.teal) } else { c(pal.text_3) },
+            ))
+            .child(self.mono(help, if brass { 6. } else { 7. }, c(pal.text_3)));
+        if let Some(note) = &self.cloud_note {
+            cloud_body = cloud_body.child(self.mono(
+                note.clone(),
+                if brass { 6.5 } else { 7.5 },
+                c(pal.accent),
+            ));
+        }
+
+        let cloud_card = self
+            .panel()
+            .p(px(if brass { 18. } else { 20. }))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(self.t("Cloud", 15.0, c(pal.text)))
+                    .child(self.mono(
+                        "DIRECT API SYNC · TOKEN PASTE · NO FOLDER MIRRORING",
+                        if brass { 6.5 } else { 7.5 },
+                        c(pal.text_3),
+                    )),
+            )
+            .child(div().pt(px(10.)).child(cloud_body));
+        col = col.child(cloud_card);
 
         // backups
         let mut backup_list = div().flex().flex_col().gap(px(5.));
@@ -398,9 +544,9 @@ impl Lattice {
                 div()
                     .flex()
                     .flex_col()
-                    .child(self.t("Sync", 15.0, c(pal.text)))
+                    .child(self.t("Folder sync", 15.0, c(pal.text)))
                     .child(self.mono(
-                        "SNAPSHOTS VIA CLOUD FOLDERS OR WEBDAV",
+                        "NO-ACCOUNT FALLBACK · DESKTOP SYNC FOLDERS OR WEBDAV",
                         if brass { 6.5 } else { 7.5 },
                         c(pal.text_3),
                     )),
@@ -451,7 +597,14 @@ impl Lattice {
         let handle = self.profile_focus(field).clone();
         let focused = handle.is_focused(window);
         let shown = if secret {
-            "•".repeat(value.chars().count())
+            let chars: Vec<char> = value.chars().collect();
+            if chars.len() > 28 {
+                let head: String = chars[..6].iter().collect();
+                let tail: String = chars[chars.len() - 4..].iter().collect();
+                format!("{head}…{tail}")
+            } else {
+                "•".repeat(chars.len())
+            }
         } else {
             value.to_string()
         };
@@ -480,6 +633,7 @@ impl Lattice {
                     .child(
                         div()
                             .flex_1()
+                            .overflow_hidden()
                             .text_size(px(if brass { 10.5 } else { 11.5 }))
                             .text_color(if shown.is_empty() {
                                 c(pal.text_3)

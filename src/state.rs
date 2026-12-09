@@ -1,6 +1,7 @@
 //! Application state, data derivation, and every mutation the UI performs.
 
 use gpui_kit::prelude::*;
+use crate::cloud::{self, CloudConfig};
 use crate::db::Database;
 use crate::model::*;
 use crate::theme::Skin;
@@ -152,6 +153,10 @@ pub(crate) enum ProfileField {
     Email,
     OldPassword,
     NewPassword,
+    CloudAccess,
+    CloudRefresh,
+    CloudClient,
+    CloudSecret,
     SyncFolder,
     DavUrl,
     DavUser,
@@ -240,12 +245,22 @@ pub(crate) struct Lattice {
     pub(crate) profile_email_focus: FocusHandle,
     pub(crate) profile_old_focus: FocusHandle,
     pub(crate) profile_new_focus: FocusHandle,
+    pub(crate) cloud_access_focus: FocusHandle,
+    pub(crate) cloud_refresh_focus: FocusHandle,
+    pub(crate) cloud_client_focus: FocusHandle,
+    pub(crate) cloud_secret_focus: FocusHandle,
     pub(crate) sync_folder_focus: FocusHandle,
     pub(crate) sync_url_focus: FocusHandle,
     pub(crate) sync_user_focus: FocusHandle,
     pub(crate) sync_pass_focus: FocusHandle,
 
     pub(crate) snapshots: Vec<Snapshot>,
+    pub(crate) cloud: CloudConfig,
+    pub(crate) cloud_access: String,
+    pub(crate) cloud_refresh: String,
+    pub(crate) cloud_client: String,
+    pub(crate) cloud_secret: String,
+    pub(crate) cloud_note: Option<String>,
     pub(crate) sync: SyncConfig,
     pub(crate) sync_folder: String,
     pub(crate) sync_url: String,
@@ -365,6 +380,10 @@ impl Lattice {
             .and_then(|s| serde_json::from_str::<SyncConfig>(&s).ok())
             .unwrap_or_default();
         let snapshots = db.list_snapshots();
+        let cloud = db
+            .get_setting("cloud")
+            .and_then(|s| serde_json::from_str::<CloudConfig>(&s).ok())
+            .unwrap_or_default();
         let mut this = Self {
             db,
             skin,
@@ -388,11 +407,21 @@ impl Lattice {
             profile_email_focus: cx.focus_handle(),
             profile_old_focus: cx.focus_handle(),
             profile_new_focus: cx.focus_handle(),
+            cloud_access_focus: cx.focus_handle(),
+            cloud_refresh_focus: cx.focus_handle(),
+            cloud_client_focus: cx.focus_handle(),
+            cloud_secret_focus: cx.focus_handle(),
             sync_folder_focus: cx.focus_handle(),
             sync_url_focus: cx.focus_handle(),
             sync_user_focus: cx.focus_handle(),
             sync_pass_focus: cx.focus_handle(),
             snapshots,
+            cloud_access: cloud.access_token.clone(),
+            cloud_refresh: cloud.refresh_token.clone(),
+            cloud_client: cloud.client_id.clone(),
+            cloud_secret: cloud.client_secret.clone(),
+            cloud_note: None,
+            cloud,
             sync: sync.clone(),
             sync_folder: sync.folder.clone(),
             sync_url: sync.dav_url.clone(),
@@ -3248,6 +3277,13 @@ impl Lattice {
         self.profile_new.clear();
         self.profile_error = None;
         self.snapshots = self.db.list_snapshots();
+        if self.cloud.provider.is_empty() {
+            self.cloud.provider = "Google Drive".into();
+        }
+        self.cloud_access = self.cloud.access_token.clone();
+        self.cloud_refresh = self.cloud.refresh_token.clone();
+        self.cloud_client = self.cloud.client_id.clone();
+        self.cloud_secret = self.cloud.client_secret.clone();
         self.sync_folder = if self.sync.folder.is_empty() {
             self.sync.default_folder().unwrap_or_default()
         } else {
@@ -3266,6 +3302,10 @@ impl Lattice {
             ProfileField::Email => &self.profile_email_focus,
             ProfileField::OldPassword => &self.profile_old_focus,
             ProfileField::NewPassword => &self.profile_new_focus,
+            ProfileField::CloudAccess => &self.cloud_access_focus,
+            ProfileField::CloudRefresh => &self.cloud_refresh_focus,
+            ProfileField::CloudClient => &self.cloud_client_focus,
+            ProfileField::CloudSecret => &self.cloud_secret_focus,
             ProfileField::SyncFolder => &self.sync_folder_focus,
             ProfileField::DavUrl => &self.sync_url_focus,
             ProfileField::DavUser => &self.sync_user_focus,
@@ -3292,6 +3332,28 @@ impl Lattice {
         cx: &mut Context<Self>,
     ) {
         self.profile_field = field;
+        let command = ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform;
+        if command && ev.keystroke.key.eq_ignore_ascii_case("v") {
+            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                let text = text.trim().to_string();
+                match field {
+                    ProfileField::Name => self.profile_name.push_str(&text),
+                    ProfileField::Email => self.profile_email.push_str(&text),
+                    ProfileField::OldPassword => self.profile_old.push_str(&text),
+                    ProfileField::NewPassword => self.profile_new.push_str(&text),
+                    ProfileField::CloudAccess => self.cloud_access.push_str(&text),
+                    ProfileField::CloudRefresh => self.cloud_refresh.push_str(&text),
+                    ProfileField::CloudClient => self.cloud_client.push_str(&text),
+                    ProfileField::CloudSecret => self.cloud_secret.push_str(&text),
+                    ProfileField::SyncFolder => self.sync_folder.push_str(&text),
+                    ProfileField::DavUrl => self.sync_url.push_str(&text),
+                    ProfileField::DavUser => self.sync_user.push_str(&text),
+                    ProfileField::DavPass => self.sync_pass.push_str(&text),
+                }
+                cx.notify();
+            }
+            return;
+        }
         if ev.keystroke.key == "escape" {
             self.profile_error = None;
             cx.notify();
@@ -3303,6 +3365,10 @@ impl Lattice {
                 ProfileField::Email => self.save_profile_account(cx),
                 ProfileField::OldPassword => self.profile_goto(ProfileField::NewPassword, window, cx),
                 ProfileField::NewPassword => self.change_profile_password(cx),
+                ProfileField::CloudAccess => self.profile_goto(ProfileField::CloudRefresh, window, cx),
+                ProfileField::CloudRefresh => self.profile_goto(ProfileField::CloudClient, window, cx),
+                ProfileField::CloudClient => self.profile_goto(ProfileField::CloudSecret, window, cx),
+                ProfileField::CloudSecret => self.save_cloud_tokens(cx),
                 ProfileField::SyncFolder => self.save_sync_config(cx),
                 ProfileField::DavUrl => self.profile_goto(ProfileField::DavUser, window, cx),
                 ProfileField::DavUser => self.profile_goto(ProfileField::DavPass, window, cx),
@@ -3324,6 +3390,18 @@ impl Lattice {
                 ProfileField::NewPassword => {
                     self.profile_new.pop();
                 }
+                ProfileField::CloudAccess => {
+                    self.cloud_access.pop();
+                }
+                ProfileField::CloudRefresh => {
+                    self.cloud_refresh.pop();
+                }
+                ProfileField::CloudClient => {
+                    self.cloud_client.pop();
+                }
+                ProfileField::CloudSecret => {
+                    self.cloud_secret.pop();
+                }
                 ProfileField::SyncFolder => {
                     self.sync_folder.pop();
                 }
@@ -3341,7 +3419,7 @@ impl Lattice {
             return;
         }
         let Some(ch) = &ev.keystroke.key_char else { return };
-        if ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform {
+        if command {
             return;
         }
         let Some(ch) = ch.chars().next() else { return };
@@ -3350,6 +3428,10 @@ impl Lattice {
             ProfileField::Email => self.profile_email.push(ch),
             ProfileField::OldPassword => self.profile_old.push(ch),
             ProfileField::NewPassword => self.profile_new.push(ch),
+            ProfileField::CloudAccess => self.cloud_access.push(ch),
+            ProfileField::CloudRefresh => self.cloud_refresh.push(ch),
+            ProfileField::CloudClient => self.cloud_client.push(ch),
+            ProfileField::CloudSecret => self.cloud_secret.push(ch),
             ProfileField::SyncFolder => self.sync_folder.push(ch),
             ProfileField::DavUrl => self.sync_url.push(ch),
             ProfileField::DavUser => self.sync_user.push(ch),
@@ -3452,6 +3534,177 @@ impl Lattice {
                 self.flash("Snapshot deleted", cx);
             }
             Err(err) => self.flash(format!("Could not delete: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------ cloud sync
+
+    fn persist_cloud(&mut self) {
+        self.cloud.access_token = self.cloud_access.trim().to_string();
+        self.cloud.refresh_token = self.cloud_refresh.trim().to_string();
+        self.cloud.client_id = self.cloud_client.trim().to_string();
+        self.cloud.client_secret = self.cloud_secret.trim().to_string();
+        if let Ok(json) = serde_json::to_string(&self.cloud) {
+            self.db.set_setting("cloud", &json);
+        }
+    }
+
+    pub(crate) fn select_cloud_provider(&mut self, provider: &str, cx: &mut Context<Self>) {
+        if self.cloud.provider == provider {
+            return;
+        }
+        self.cloud.provider = provider.to_string();
+        self.cloud.access_token.clear();
+        self.cloud.refresh_token.clear();
+        self.cloud.account_label.clear();
+        self.cloud.expires_at = 0;
+        self.cloud_access.clear();
+        self.cloud_refresh.clear();
+        self.cloud_note = Some(format!(
+            "Paste a {} access token below",
+            provider
+        ));
+        self.persist_cloud();
+        cx.notify();
+    }
+
+    pub(crate) fn save_cloud_tokens(&mut self, cx: &mut Context<Self>) {
+        if self.cloud_access.trim().is_empty() && self.cloud_refresh.trim().is_empty() {
+            self.cloud_note = Some("Paste an access token (or a refresh token) first".into());
+            cx.notify();
+            return;
+        }
+        self.cloud.access_token = self.cloud_access.trim().to_string();
+        self.cloud.refresh_token = self.cloud_refresh.trim().to_string();
+        self.cloud.client_id = self.cloud_client.trim().to_string();
+        self.cloud.client_secret = self.cloud_secret.trim().to_string();
+        self.cloud.expires_at = 0;
+        self.cloud.account_label.clear();
+        // A refresh token alone is enough: mint the first access token now.
+        if self.cloud.access_token.is_empty() && !self.cloud.refresh_token.is_empty() {
+            match cloud::refresh(&self.cloud) {
+                Ok(tokens) => {
+                    self.cloud.access_token = tokens.access_token;
+                    self.cloud.refresh_token = tokens.refresh_token;
+                    self.cloud.expires_at = tokens.expires_at;
+                    self.cloud_access = self.cloud.access_token.clone();
+                    self.cloud_refresh = self.cloud.refresh_token.clone();
+                }
+                Err(err) => {
+                    self.cloud_note = Some(format!("Token saved, refresh failed · {err}"));
+                    self.persist_cloud();
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        if let Some(label) = cloud::probe(&self.cloud) {
+            self.cloud.account_label = label;
+        }
+        self.persist_cloud();
+        let provider = self.cloud.provider.clone();
+        self.cloud_note = Some(match self.cloud.account_label.as_str() {
+            "" => format!("Token saved for {provider}"),
+            label => format!("Connected · {label} · {provider}"),
+        });
+        self.flash("Cloud token saved", cx);
+        cx.notify();
+    }
+
+    pub(crate) fn disconnect_cloud(&mut self, cx: &mut Context<Self>) {
+        self.cloud.access_token.clear();
+        self.cloud.refresh_token.clear();
+        self.cloud.client_id.clear();
+        self.cloud.client_secret.clear();
+        self.cloud.account_label.clear();
+        self.cloud.expires_at = 0;
+        self.cloud_access.clear();
+        self.cloud_refresh.clear();
+        self.cloud_client.clear();
+        self.cloud_secret.clear();
+        self.persist_cloud();
+        self.cloud_note = Some("Disconnected · tokens removed".into());
+        self.flash("Cloud disconnected", cx);
+        cx.notify();
+    }
+
+    /// Refresh the access token when the provider said it was expiring (or when
+    /// only a refresh token exists). Returns a user-facing error otherwise.
+    fn ensure_cloud(&mut self) -> Result<(), String> {
+        if !self.cloud.connected() && self.cloud.refresh_token.is_empty() {
+            return Err("Paste an access token first".into());
+        }
+        let needs_refresh = self.cloud.expires_at == 0 && !self.cloud.refresh_token.is_empty()
+            || self.cloud.expiring();
+        if needs_refresh {
+            if self.cloud.refresh_token.is_empty() {
+                return Err("The access token expired; paste a fresh one".into());
+            }
+            let tokens = cloud::refresh(&self.cloud)?;
+            self.cloud.access_token = tokens.access_token;
+            self.cloud.refresh_token = tokens.refresh_token;
+            self.cloud.expires_at = tokens.expires_at;
+            self.cloud_access = self.cloud.access_token.clone();
+            self.cloud_refresh = self.cloud.refresh_token.clone();
+            self.persist_cloud();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn cloud_backup_now(&mut self, cx: &mut Context<Self>) {
+        if let Err(err) = self.ensure_cloud() {
+            self.cloud_note = Some(format!("Sync failed · {err}"));
+            self.flash(format!("Cloud sync: {err}"), cx);
+            cx.notify();
+            return;
+        }
+        let snapshot = match self.db.create_snapshot() {
+            Ok(snapshot) => snapshot,
+            Err(err) => {
+                self.cloud_note = Some(format!("Snapshot failed · {err}"));
+                cx.notify();
+                return;
+            }
+        };
+        self.refresh_snapshots();
+        match cloud::upload(&self.cloud, &snapshot) {
+            Ok(name) => {
+                self.cloud_note = Some(format!("Uploaded {name} to {}", self.cloud.provider));
+                self.flash("Snapshot uploaded to the cloud", cx);
+            }
+            Err(err) => {
+                self.cloud_note = Some(format!("Upload failed · {err}"));
+                self.flash(format!("Cloud upload: {err}"), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn cloud_restore_latest(&mut self, cx: &mut Context<Self>) {
+        if let Err(err) = self.ensure_cloud() {
+            self.cloud_note = Some(format!("Restore failed · {err}"));
+            self.flash(format!("Cloud restore: {err}"), cx);
+            cx.notify();
+            return;
+        }
+        let dir = self.db.backup_dir();
+        match cloud::download_latest(&self.cloud, &dir) {
+            Ok(path) => {
+                self.cloud_note = Some(format!(
+                    "Downloaded {} from {}",
+                    Path::new(&path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| path.clone()),
+                    self.cloud.provider
+                ));
+                self.restore_snapshot(path, cx);
+            }
+            Err(err) => {
+                self.cloud_note = Some(format!("Download failed · {err}"));
+                self.flash(format!("Cloud download: {err}"), cx);
+            }
         }
         cx.notify();
     }
