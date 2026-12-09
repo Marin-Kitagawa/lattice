@@ -12,6 +12,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
 
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 # gpui-kit only exposes the X11 feature; pulling the platform crate directly
 # with `wayland` lets the same Linux binary run on both X11 and Wayland.
 [target.'cfg(target_os = "linux")'.dependencies]

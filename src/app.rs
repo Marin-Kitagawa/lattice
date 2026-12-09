@@ -470,23 +470,10 @@ impl Lattice {
                 .border_b_1()
                 .border_color(c(pal.line))
                 .child(
-                    div()
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(30.))
-                        .h(px(30.))
-                        .border_1()
-                        .border_color(c(pal.accent_dim))
-                        .mb(px(13.))
-                        .child(
-                            div()
-                                .w(px(6.))
-                                .h(px(6.))
-                                .bg(c(pal.accent))
-                                ,
-                        ),
+                    img(self.logo.clone())
+                        .w(px(46.))
+                        .h(px(46.))
+                        .mb(px(10.)),
                 )
                 .child(
                     self.t("Lattice", 24.0, c(pal.text))
@@ -505,28 +492,9 @@ impl Lattice {
                 .pt(px(26.))
                 .pb(px(24.))
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(34.))
-                        .h(px(34.))
-                        .bg(c(pal.accent))
-                        .rounded(px(15.))
-                        .shadow(vec![bs(
-                            px(0.),
-                            px(6.),
-                            px(14.),
-                            px(-6.),
-                            a(pal.accent, 0.7),
-                        )])
-                        .child(
-                            div()
-                                .w(px(11.))
-                                .h(px(11.))
-                                .bg(c(pal.bg))
-                                .rounded(px(5.)),
-                        ),
+                    img(self.logo.clone())
+                        .w(px(40.))
+                        .h(px(40.)),
                 )
                 .child(
                     div()

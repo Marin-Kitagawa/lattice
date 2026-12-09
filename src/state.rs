@@ -10,6 +10,7 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Page {
@@ -220,6 +221,7 @@ pub(crate) struct TaskEditor {
 pub(crate) struct Lattice {
     pub(crate) db: Database,
     pub(crate) skin: Skin,
+    pub(crate) logo: Arc<Image>,
     pub(crate) view: Page,
 
     pub(crate) account: Option<Account>,
@@ -387,6 +389,10 @@ impl Lattice {
         let mut this = Self {
             db,
             skin,
+            logo: Arc::new(Image::from_bytes(
+                ImageFormat::Png,
+                include_bytes!("../assets/brand/logo_lattice.png").to_vec(),
+            )),
             view: Page::Today,
             account,
             accounts,

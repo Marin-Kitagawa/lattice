@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/brand/logo_lattice.png" alt="Lattice logo" width="96"></p>
+
 # Lattice on Android (arm64)
 
 Lattice is a desktop GPUI application. The GPUI platform crate that this build pins

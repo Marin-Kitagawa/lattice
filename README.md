@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/brand/logo_lattice.png" alt="Lattice logo" width="140">
+</p>
+
 <h1 align="center">Lattice</h1>
 
 <p align="center"><em>A calm, native desk for the tasks, habits and feelings that make a life.</em></p>
@@ -7,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.6.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.6.1-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -579,6 +583,7 @@ clean move.
 | `src/icons.rs` | inline SVG icons |
 | `src/views/` | today, tasks, board, habits, mood, insights, structure, trash, profile, auth, editors |
 | `assets/diagrams/` | the two SVG diagrams above |
+| `assets/brand/` | the Lattice mark (PNG + Windows ICO) |
 | `assets/screenshots/` | every screenshot in this README |
 | `mockups/` | the HTML design studies the two skins came from |
 | `tools/` | PowerShell screenshot/click/type helpers and `dbq.py` |
@@ -591,6 +596,8 @@ clean move.
 - **Type.** Bricolage Grotesque for names, Instrument Serif for editorial headings and asides, DM
   Mono for codes, counts, URLs and timestamps. Midnight Brass swaps in Outfit, Cormorant Garamond
   and IBM Plex Mono.
+- **Mark.** A clay checkmark growing a leaf under a small sun — a task settled, a habit kept, a
+  mood noticed. It lives in the sidebar and in the Windows executable icon.
 - **Colour.** Warm paper in Organico (`#FBF3E9`), near-black in Brass (`#0A0D12`), one focal clay
   or brass accent, and quiet olive / slate / plum / teal support colours. There are no neon
   gradients and no glassmorphism.
