@@ -286,7 +286,7 @@ impl Lattice {
             )
             .child(picker)
             .child(note_row)
-            .child(svg_field);
+            .child(div().mt(px(8.)).w_full().child(svg_field));
 
         // 30-day curve
         let curve_card = self
