@@ -85,6 +85,12 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Lattice ${{ github.ref_name }}
           body: |
-            Native builds of Lattice for Windows, Linux, macOS and Android
-            (arm64 via Termux:X11 — see `README-ANDROID.md` in the asset).
+            Native builds of Lattice for Windows, Linux, macOS and Android (arm64 via Termux:X11 - see `README-ANDROID.md` in the asset).
+
+            | Platform | Asset |
+            | --- | --- |
+            | Windows | `lattice-${{ github.ref_name }}-windows-x86_64.zip` |
+            | Linux | `lattice-${{ github.ref_name }}-linux-x86_64.tar.gz` |
+            | macOS (universal) | `lattice-${{ github.ref_name }}-macos-universal.zip` |
+            | Android (arm64, Termux:X11) | `lattice-${{ github.ref_name }}-android-arm64-termux.tar.gz` |
           files: ${{ env.ASSET }}

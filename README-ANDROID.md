@@ -35,6 +35,7 @@ In Termux:
 ```sh
 pkg update
 pkg install proot-distro
+termux-setup-storage
 proot-distro install ubuntu
 proot-distro login ubuntu
 ```
@@ -49,15 +50,23 @@ apt install -y \
   libx11-xcb1 libxcb1 libxcb-randr0 libxcb-xfixes0 \
   libxcb-shape0 libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 \
   libwayland-client0 libfontconfig1 libfreetype6 libasound2t64 \
-  libvulkan1 mesa-vulkan-drivers curl unzip
+  libvulkan1 mesa-vulkan-drivers curl
 
 mkdir -p /root/lattice
 cd /root/lattice
-unzip /sdcard/Download/lattice-<tag>-android-arm64-termux.tar.gz
+tar -xzf /sdcard/Download/lattice-<tag>-android-arm64-termux.tar.gz
 chmod +x lattice run-lattice.sh
 ```
 
 On Ubuntu 22.04 the ALSA package is `libasound2` instead of `libasound2t64`.
+
+If `/sdcard` is not visible inside the Ubuntu shell, bind it explicitly from Termux:
+
+```sh
+proot-distro login ubuntu --bind /sdcard/Download:/mnt
+```
+
+and unpack from `/mnt/...` instead.
 
 ## 4. Run it
 
