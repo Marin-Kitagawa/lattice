@@ -1,5 +1,8 @@
 //! Domain types: the 22-status TaskItem system, habits with custom units, moods.
 
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Todo,
@@ -414,6 +417,68 @@ pub struct TimeEntry {
     pub started_at: String,
     pub ended_at: Option<String>,
     pub seconds: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub modified: String,
+}
+
+/// How snapshots leave this machine. Cloud drives can either use their desktop
+/// sync folder or be configured with a direct WebDAV endpoint.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SyncConfig {
+    pub provider: String,
+    pub folder: String,
+    pub dav_url: String,
+    pub dav_user: String,
+    pub dav_pass: String,
+    pub remote_name: String,
+}
+
+impl Default for SyncConfig {
+    fn default() -> Self {
+        Self {
+            provider: "Google Drive".into(),
+            folder: String::new(),
+            dav_url: String::new(),
+            dav_user: String::new(),
+            dav_pass: String::new(),
+            remote_name: String::new(),
+        }
+    }
+}
+
+impl SyncConfig {
+    pub fn folder_provider(&self) -> bool {
+        matches!(
+            self.provider.as_str(),
+            "Google Drive" | "OneDrive" | "Dropbox" | "Folder"
+        )
+    }
+
+    /// Best guess at each provider's desktop sync folder.
+    pub fn default_folder(&self) -> Option<String> {
+        let home = std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .ok()?;
+        let path = match self.provider.as_str() {
+            "Google Drive" => {
+                let a = PathBuf::from(&home).join("Google Drive");
+                let b = PathBuf::from(&home).join("My Drive");
+                if b.exists() { b } else { a }
+            }
+            "OneDrive" => std::env::var("OneDrive")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from(&home).join("OneDrive")),
+            "Dropbox" => PathBuf::from(&home).join("Dropbox"),
+            _ => PathBuf::from(&home).join("Lattice"),
+        };
+        Some(path.to_string_lossy().to_string())
+    }
 }
 
 impl TimeEntry {

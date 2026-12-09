@@ -1,0 +1,90 @@
+name: Release · Android (arm64, Termux X11)
+
+# GPUI's desktop platform (`gpui-pre-platform` 0.3.15) has no native Android
+# backend yet, so an APK cannot be produced from this tree. What we *can* ship
+# today is the real Lattice UI compiled for 64-bit ARM Linux, which runs on
+# Android through Termux:X11 + proot-distro Ubuntu (see README-ANDROID.md).
+# Building natively on an arm64 runner means no cross-compilation of the
+# X11 / Vulkan / font stack.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-android-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    name: Build & publish (aarch64-unknown-linux-gnu · Termux X11)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system libraries (GPUI / X11 / Vulkan / fonts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang lld \
+            libasound2-dev \
+            libfontconfig1-dev libfreetype6-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libvulkan-dev \
+            libx11-xcb-dev libxcb1-dev libxcb-randr0-dev \
+            libxcb-xfixes0-dev libxcb-shape0-dev libxcb-xkb-dev \
+            libssl-dev libzstd-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android-arm64-gnu
+
+      - name: Build
+        run: cargo build --release --locked --target aarch64-unknown-linux-gnu
+
+      - name: Package
+        run: |
+          asset="lattice-${{ github.ref_name }}-android-arm64-termux.tar.gz"
+          mkdir -p dist
+          cp target/aarch64-unknown-linux-gnu/release/lattice dist/
+          cp README-ANDROID.md dist/README-ANDROID.md
+          cp README.md dist/README.md
+          cat > dist/run-lattice.sh <<'EOF'
+          #!/bin/sh
+          # Run inside proot-distro Ubuntu with Termux:X11 already open.
+          export DISPLAY="${DISPLAY:-:0}"
+          cd "$(dirname "$0")"
+          exec ./lattice "$@"
+          EOF
+          chmod +x dist/lattice dist/run-lattice.sh
+          tar -C dist -czf "$asset" .
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lattice-android-arm64-termux
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+      - name: Publish to Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Lattice ${{ github.ref_name }}
+          body: |
+            Native builds of Lattice for Windows, Linux, macOS and Android
+            (arm64 via Termux:X11 — see `README-ANDROID.md` in the asset).
+          files: ${{ env.ASSET }}

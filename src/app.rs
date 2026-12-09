@@ -558,6 +558,7 @@ impl Lattice {
             Page::Insights => 0,
             Page::Structure => self.profiles.len() + self.workspaces.len() + self.projects.len(),
             Page::Trash => self.trash.len(),
+            Page::Profile => 0,
         };
         let count_label = if count == 0 {
             "—".to_string()
@@ -1119,7 +1120,11 @@ impl Lattice {
                     .font_family(self.mono_font())
                     .text_size(px(10.5))
                     .text_color(c(pal.on_accent))
-                    .child(initial),
+                    .child(initial)
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.open_profile(cx)
+                    })),
             )
             .child(
                 div()
@@ -1131,7 +1136,11 @@ impl Lattice {
                         self.t(name, if brass { 10.5 } else { 11.5 }, c(pal.text))
                             .font_weight(FontWeight::MEDIUM),
                     )
-                    .child(self.mono(email, if brass { 6.5 } else { 7.5 }, c(pal.text_3))),
+                    .child(self.mono(email, if brass { 6.5 } else { 7.5 }, c(pal.text_3)))
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.open_profile(cx)
+                    })),
             )
             .child(
                 div()
@@ -1166,6 +1175,7 @@ impl Lattice {
             Page::Insights => self.view_insights(window, cx),
             Page::Structure => self.view_structure(window, cx),
             Page::Trash => self.view_trash(cx),
+            Page::Profile => self.view_profile(window, cx),
         };
 
         let scroll = div()
@@ -1177,6 +1187,7 @@ impl Lattice {
             .min_h(px(0.))
             .child(body);
 
+        let main_scroll = self.main_scroll.clone();
         div()
             .flex()
             .flex_col()
@@ -1192,7 +1203,8 @@ impl Lattice {
                     .min_h(px(0.))
                     .w_full()
                     .id("scroll-body")
-            .overflow_y_scroll()
+                    .track_scroll(&main_scroll)
+                    .overflow_y_scroll()
                     .pb(px(24.))
                     .child(scroll),
             )

@@ -7,6 +7,8 @@ use crate::theme::Skin;
 use chrono::{Datelike, Duration, Local, Timelike};
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::process::Command;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Page {
@@ -18,10 +20,11 @@ pub(crate) enum Page {
     Insights,
     Structure,
     Trash,
+    Profile,
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 8] = [
+    pub(crate) const ALL: [Page; 9] = [
         Page::Today,
         Page::Tasks,
         Page::Board,
@@ -30,6 +33,7 @@ impl Page {
         Page::Insights,
         Page::Structure,
         Page::Trash,
+        Page::Profile,
     ];
 
     pub(crate) fn label(self) -> &'static str {
@@ -42,6 +46,7 @@ impl Page {
             Page::Insights => "Insights",
             Page::Structure => "Structure",
             Page::Trash => "Trash",
+            Page::Profile => "Profile",
         }
     }
 
@@ -55,6 +60,7 @@ impl Page {
             Page::Insights => "trend",
             Page::Structure => "layers",
             Page::Trash => "trash",
+            Page::Profile => "user",
         }
     }
 }
@@ -140,6 +146,18 @@ pub(crate) enum HabitDateField {
     Day,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ProfileField {
+    Name,
+    Email,
+    OldPassword,
+    NewPassword,
+    SyncFolder,
+    DavUrl,
+    DavUser,
+    DavPass,
+}
+
 pub(crate) struct HabitEditor {
     pub id: Option<i64>,
     pub name: String,
@@ -212,6 +230,29 @@ pub(crate) struct Lattice {
     pub(crate) auth_password_focus: FocusHandle,
     pub(crate) auth_focus_pending: bool,
 
+    pub(crate) profile_name: String,
+    pub(crate) profile_email: String,
+    pub(crate) profile_old: String,
+    pub(crate) profile_new: String,
+    pub(crate) profile_error: Option<String>,
+    pub(crate) profile_field: ProfileField,
+    pub(crate) profile_name_focus: FocusHandle,
+    pub(crate) profile_email_focus: FocusHandle,
+    pub(crate) profile_old_focus: FocusHandle,
+    pub(crate) profile_new_focus: FocusHandle,
+    pub(crate) sync_folder_focus: FocusHandle,
+    pub(crate) sync_url_focus: FocusHandle,
+    pub(crate) sync_user_focus: FocusHandle,
+    pub(crate) sync_pass_focus: FocusHandle,
+
+    pub(crate) snapshots: Vec<Snapshot>,
+    pub(crate) sync: SyncConfig,
+    pub(crate) sync_folder: String,
+    pub(crate) sync_url: String,
+    pub(crate) sync_user: String,
+    pub(crate) sync_pass: String,
+    pub(crate) sync_note: Option<String>,
+
     pub(crate) tasks: Vec<TaskItem>,
     pub(crate) habits: Vec<Habit>,
     pub(crate) logs: Vec<HabitLog>,
@@ -274,6 +315,7 @@ pub(crate) struct Lattice {
     pub(crate) toast: Option<String>,
     pub(crate) toast_gen: u64,
     pub(crate) org_scroll: ScrollHandle,
+    pub(crate) main_scroll: ScrollHandle,
     pub(crate) _toast_task: Option<Task<()>>,
 
     // board
@@ -318,6 +360,11 @@ impl Lattice {
             .get_setting("session")
             .and_then(|s| s.parse::<i64>().ok())
             .and_then(|id| db.account_by_id(id).ok().flatten());
+        let sync = db
+            .get_setting("sync")
+            .and_then(|s| serde_json::from_str::<SyncConfig>(&s).ok())
+            .unwrap_or_default();
+        let snapshots = db.list_snapshots();
         let mut this = Self {
             db,
             skin,
@@ -331,6 +378,27 @@ impl Lattice {
             auth_field: AuthField::Email,
             auth_error: None,
             auth_focus_pending: true,
+            profile_name: String::new(),
+            profile_email: String::new(),
+            profile_old: String::new(),
+            profile_new: String::new(),
+            profile_error: None,
+            profile_field: ProfileField::Name,
+            profile_name_focus: cx.focus_handle(),
+            profile_email_focus: cx.focus_handle(),
+            profile_old_focus: cx.focus_handle(),
+            profile_new_focus: cx.focus_handle(),
+            sync_folder_focus: cx.focus_handle(),
+            sync_url_focus: cx.focus_handle(),
+            sync_user_focus: cx.focus_handle(),
+            sync_pass_focus: cx.focus_handle(),
+            snapshots,
+            sync: sync.clone(),
+            sync_folder: sync.folder.clone(),
+            sync_url: sync.dav_url.clone(),
+            sync_user: sync.dav_user.clone(),
+            sync_pass: sync.dav_pass.clone(),
+            sync_note: None,
             auth_name_focus: cx.focus_handle(),
             auth_email_focus: cx.focus_handle(),
             auth_password_focus: cx.focus_handle(),
@@ -388,6 +456,7 @@ impl Lattice {
             toast: None,
             toast_gen: 0,
             org_scroll: ScrollHandle::new(),
+            main_scroll: ScrollHandle::new(),
             _toast_task: None,
             board_columns: Vec::new(),
             board_add_open: false,
@@ -514,8 +583,13 @@ impl Lattice {
         self.time_edit = None;
         self.column_edit = None;
         self.column_move = None;
+        self.main_scroll.set_offset(point(px(0.), px(0.)));
         if view == Page::Board {
             self.filter = TaskFilter::All;
+        }
+        if view == Page::Profile {
+            self.open_profile(cx);
+            return;
         }
         cx.notify();
     }
@@ -3163,6 +3237,383 @@ impl Lattice {
         std::fs::read(&path).ok()
     }
 
+    // ---------------------------------------------------------------- profile
+
+    pub(crate) fn open_profile(&mut self, cx: &mut Context<Self>) {
+        if let Some(account) = &self.account {
+            self.profile_name = account.name.clone();
+            self.profile_email = account.email.clone();
+        }
+        self.profile_old.clear();
+        self.profile_new.clear();
+        self.profile_error = None;
+        self.snapshots = self.db.list_snapshots();
+        self.sync_folder = if self.sync.folder.is_empty() {
+            self.sync.default_folder().unwrap_or_default()
+        } else {
+            self.sync.folder.clone()
+        };
+        self.sync_url = self.sync.dav_url.clone();
+        self.sync_user = self.sync.dav_user.clone();
+        self.sync_pass = self.sync.dav_pass.clone();
+        self.view = Page::Profile;
+        cx.notify();
+    }
+
+    pub(crate) fn profile_focus(&self, field: ProfileField) -> &FocusHandle {
+        match field {
+            ProfileField::Name => &self.profile_name_focus,
+            ProfileField::Email => &self.profile_email_focus,
+            ProfileField::OldPassword => &self.profile_old_focus,
+            ProfileField::NewPassword => &self.profile_new_focus,
+            ProfileField::SyncFolder => &self.sync_folder_focus,
+            ProfileField::DavUrl => &self.sync_url_focus,
+            ProfileField::DavUser => &self.sync_user_focus,
+            ProfileField::DavPass => &self.sync_pass_focus,
+        }
+    }
+
+    pub(crate) fn profile_goto(
+        &mut self,
+        field: ProfileField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.profile_field = field;
+        self.profile_focus(field).clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn profile_key(
+        &mut self,
+        field: ProfileField,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.profile_field = field;
+        if ev.keystroke.key == "escape" {
+            self.profile_error = None;
+            cx.notify();
+            return;
+        }
+        if ev.keystroke.key == "enter" {
+            match field {
+                ProfileField::Name => self.profile_goto(ProfileField::Email, window, cx),
+                ProfileField::Email => self.save_profile_account(cx),
+                ProfileField::OldPassword => self.profile_goto(ProfileField::NewPassword, window, cx),
+                ProfileField::NewPassword => self.change_profile_password(cx),
+                ProfileField::SyncFolder => self.save_sync_config(cx),
+                ProfileField::DavUrl => self.profile_goto(ProfileField::DavUser, window, cx),
+                ProfileField::DavUser => self.profile_goto(ProfileField::DavPass, window, cx),
+                ProfileField::DavPass => self.save_sync_config(cx),
+            }
+            return;
+        }
+        if ev.keystroke.key == "backspace" {
+            match field {
+                ProfileField::Name => {
+                    self.profile_name.pop();
+                }
+                ProfileField::Email => {
+                    self.profile_email.pop();
+                }
+                ProfileField::OldPassword => {
+                    self.profile_old.pop();
+                }
+                ProfileField::NewPassword => {
+                    self.profile_new.pop();
+                }
+                ProfileField::SyncFolder => {
+                    self.sync_folder.pop();
+                }
+                ProfileField::DavUrl => {
+                    self.sync_url.pop();
+                }
+                ProfileField::DavUser => {
+                    self.sync_user.pop();
+                }
+                ProfileField::DavPass => {
+                    self.sync_pass.pop();
+                }
+            }
+            cx.notify();
+            return;
+        }
+        let Some(ch) = &ev.keystroke.key_char else { return };
+        if ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform {
+            return;
+        }
+        let Some(ch) = ch.chars().next() else { return };
+        match field {
+            ProfileField::Name => self.profile_name.push(ch),
+            ProfileField::Email => self.profile_email.push(ch),
+            ProfileField::OldPassword => self.profile_old.push(ch),
+            ProfileField::NewPassword => self.profile_new.push(ch),
+            ProfileField::SyncFolder => self.sync_folder.push(ch),
+            ProfileField::DavUrl => self.sync_url.push(ch),
+            ProfileField::DavUser => self.sync_user.push(ch),
+            ProfileField::DavPass => self.sync_pass.push(ch),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn save_profile_account(&mut self, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref() else { return };
+        let name = self.profile_name.trim().to_string();
+        let email = self.profile_email.trim().to_string();
+        if name.is_empty() || !email.contains('@') {
+            self.profile_error = Some("A name and a valid email, please.".into());
+            cx.notify();
+            return;
+        }
+        match self.db.update_account(account.id, &name, &email) {
+            Ok(_) => {
+                self.accounts = self.db.load_accounts().unwrap_or_default();
+                self.account = self.db.account_by_id(account.id).ok().flatten();
+                self.profile_error = None;
+                self.flash("Account updated", cx);
+            }
+            Err(err) => self.profile_error = Some(format!("{err}")),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn change_profile_password(&mut self, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref() else { return };
+        let old = self.profile_old.clone();
+        let new = self.profile_new.clone();
+        if new.chars().count() < 4 {
+            self.profile_error = Some("The new password needs at least 4 characters.".into());
+            cx.notify();
+            return;
+        }
+        match self.db.change_password(account.id, &old, &new) {
+            Ok(true) => {
+                self.profile_old.clear();
+                self.profile_new.clear();
+                self.profile_error = None;
+                self.flash("Password changed", cx);
+            }
+            Ok(false) => self.profile_error = Some("The current password is not right.".into()),
+            Err(err) => self.profile_error = Some(format!("{err}")),
+        }
+        cx.notify();
+    }
+
+    // --------------------------------------------------------------- snapshots
+
+    pub(crate) fn refresh_snapshots(&mut self) {
+        self.snapshots = self.db.list_snapshots();
+    }
+
+    pub(crate) fn backup_now(&mut self, cx: &mut Context<Self>) {
+        match self.db.create_snapshot() {
+            Ok(snapshot) => {
+                self.refresh_snapshots();
+                self.flash(format!("Snapshot · {}", snapshot.name), cx);
+            }
+            Err(err) => self.flash(format!("Could not snapshot: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn restore_snapshot(&mut self, path: String, cx: &mut Context<Self>) {
+        let account_id = self.account.as_ref().map(|a| a.id);
+        // Safety net: keep the state we are about to leave.
+        let _ = self.db.create_snapshot();
+        match self.db.restore_snapshot(Path::new(&path)) {
+            Ok(_) => {
+                self.refresh_snapshots();
+                self.account = account_id
+                    .and_then(|id| self.db.account_by_id(id).ok().flatten());
+                if self.account.is_none() {
+                    self.sign_out(cx);
+                    self.flash("Snapshot restored · sign in again", cx);
+                    return;
+                }
+                self.reload();
+                if let Some(account) = &self.account {
+                    self.profile_name = account.name.clone();
+                    self.profile_email = account.email.clone();
+                }
+                self.view = Page::Profile;
+                self.flash("Snapshot restored", cx);
+            }
+            Err(err) => self.flash(format!("Could not restore: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn remove_snapshot(&mut self, path: String, cx: &mut Context<Self>) {
+        match self.db.delete_snapshot(Path::new(&path)) {
+            Ok(_) => {
+                self.refresh_snapshots();
+                self.flash("Snapshot deleted", cx);
+            }
+            Err(err) => self.flash(format!("Could not delete: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    // -------------------------------------------------------------------- sync
+
+    fn gather_sync(&self) -> SyncConfig {
+        SyncConfig {
+            provider: self.sync.provider.clone(),
+            folder: self.sync_folder.clone(),
+            dav_url: self.sync_url.clone(),
+            dav_user: self.sync_user.clone(),
+            dav_pass: self.sync_pass.clone(),
+            remote_name: self.sync.remote_name.clone(),
+        }
+    }
+
+    pub(crate) fn save_sync_config(&mut self, cx: &mut Context<Self>) {
+        let config = self.gather_sync();
+        if let Ok(json) = serde_json::to_string(&config) {
+            self.db.set_setting("sync", &json);
+            self.sync = config;
+            self.flash("Sync settings saved", cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_sync_provider(&mut self, provider: &str, cx: &mut Context<Self>) {
+        self.sync.provider = provider.to_string();
+        if provider != "WebDAV" && self.sync_folder.trim().is_empty() {
+            self.sync_folder = self.sync.default_folder().unwrap_or_default();
+        }
+        let config = self.gather_sync();
+        if let Ok(json) = serde_json::to_string(&config) {
+            self.db.set_setting("sync", &json);
+            self.sync = config;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn sync_backup_now(&mut self, cx: &mut Context<Self>) {
+        let snapshot = match self.db.create_snapshot() {
+            Ok(s) => s,
+            Err(err) => {
+                self.flash(format!("Could not snapshot: {err}"), cx);
+                return;
+            }
+        };
+        self.refresh_snapshots();
+        let config = self.gather_sync();
+        let result = if config.provider == "WebDAV" {
+            self.webdav_upload(&config, &snapshot)
+        } else {
+            self.folder_copy(&config, &snapshot)
+        };
+        match result {
+            Ok(_) => {
+                self.sync.remote_name = snapshot.name.clone();
+                self.sync.folder = self.sync_folder.clone();
+                self.sync.dav_url = self.sync_url.clone();
+                self.sync.dav_user = self.sync_user.clone();
+                self.sync.dav_pass = self.sync_pass.clone();
+                if let Ok(json) = serde_json::to_string(&self.sync) {
+                    self.db.set_setting("sync", &json);
+                }
+                self.sync_note = Some(format!(
+                    "Synced {} to {}",
+                    snapshot.name, self.sync.provider
+                ));
+                self.flash("Snapshot synced", cx);
+            }
+            Err(err) => self.sync_note = Some(format!("Sync failed · {err}")),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn sync_restore_latest(&mut self, cx: &mut Context<Self>) {
+        let config = self.gather_sync();
+        let downloaded = if config.provider == "WebDAV" {
+            self.webdav_download_latest(&config)
+        } else {
+            self.folder_latest(&config)
+        };
+        match downloaded {
+            Ok(path) => {
+                self.sync_note = Some(format!("Restoring from {}", path));
+                self.restore_snapshot(path, cx);
+            }
+            Err(err) => {
+                self.sync_note = Some(format!("Restore failed · {err}"));
+                cx.notify();
+            }
+        }
+    }
+
+    fn folder_copy(&self, config: &SyncConfig, snapshot: &Snapshot) -> Result<(), String> {
+        let dir = Path::new(config.folder.trim());
+        if config.folder.trim().is_empty() {
+            return Err("Choose a sync folder first".into());
+        }
+        std::fs::create_dir_all(dir).map_err(|e| format!("{e}"))?;
+        let target = dir.join(&snapshot.name);
+        std::fs::copy(&snapshot.path, &target).map_err(|e| format!("{e}"))?;
+        Ok(())
+    }
+
+    fn folder_latest(&self, config: &SyncConfig) -> Result<String, String> {
+        let dir = Path::new(config.folder.trim());
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .map_err(|e| format!("{e}"))?
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                (path.extension().and_then(|e| e.to_str()) == Some("db"))
+                    .then(|| path.to_string_lossy().to_string())
+            })
+            .collect();
+        names.sort();
+        names.pop().ok_or_else(|| "No snapshot in that folder".into())
+    }
+
+    fn webdav_upload(&self, config: &SyncConfig, snapshot: &Snapshot) -> Result<(), String> {
+        let url = format!(
+            "{}/{}",
+            config.dav_url.trim_end_matches('/'),
+            snapshot.name
+        );
+        let settings = format!(
+            "url = \"{}\"\nrequest = \"PUT\"\nuser = \"{}:{}\"\nheader = \"Content-Type: application/octet-stream\"\nupload-file = \"{}\"\n",
+            curl_escape(&url),
+            curl_escape(&config.dav_user),
+            curl_escape(&config.dav_pass),
+            curl_escape(&snapshot.path)
+        );
+        run_curl(&settings).map(|_| ())
+    }
+
+    fn webdav_download_latest(&self, config: &SyncConfig) -> Result<String, String> {
+        if config.remote_name.trim().is_empty() {
+            return Err("Sync a snapshot first".into());
+        }
+        let url = format!(
+            "{}/{}",
+            config.dav_url.trim_end_matches('/'),
+            config.remote_name
+        );
+        let target = self
+            .db
+            .backup_dir()
+            .join(format!("lattice-sync-{}.db", Local::now().format("%Y%m%d-%H%M%S")));
+        std::fs::create_dir_all(self.db.backup_dir()).map_err(|e| format!("{e}"))?;
+        let settings = format!(
+            "url = \"{}\"\nuser = \"{}:{}\"\noutput = \"{}\"\n",
+            curl_escape(&url),
+            curl_escape(&config.dav_user),
+            curl_escape(&config.dav_pass),
+            curl_escape(&target.to_string_lossy())
+        );
+        run_curl(&settings)?;
+        Ok(target.to_string_lossy().to_string())
+    }
+
     // ------------------------------------------------------------ formatting
 
     pub(crate) fn greeting(&self) -> &'static str {
@@ -3280,6 +3731,34 @@ pub(crate) fn status_tone(pal: &crate::theme::Palette, status: Status) -> (Hsla,
 }
 
 // ------------------------------------------------------------- small utils
+
+fn curl_escape(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn run_curl(config: &str) -> Result<String, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!("lattice-curl-{stamp}.cfg"));
+    std::fs::write(&path, config).map_err(|e| format!("{e}"))?;
+    let output = Command::new("curl")
+        .args([
+            "--silent",
+            "--show-error",
+            "--fail",
+            "--config",
+            &path.to_string_lossy(),
+        ])
+        .output();
+    let _ = std::fs::remove_file(&path);
+    match output {
+        Ok(out) if out.status.success() => Ok(String::from_utf8_lossy(&out.stdout).to_string()),
+        Ok(out) => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+        Err(_) => Err("curl is not available on this machine".into()),
+    }
+}
 
 /// Composer grammar shared by every task input: words make the title,
 /// `#tag` adds tags, `!p0`..`!p5` sets priority.

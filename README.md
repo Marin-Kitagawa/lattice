@@ -1,9 +1,10 @@
 # Lattice
 
-A calm, native desktop ledger for nested tasks, habits and moods — written in Rust with
+A calm, native desktop ledger for nested tasks, habits and moods - written in Rust with
 [GPUI](https://gpui.rs), storing everything in a single local SQLite file.
 
-Windows first; the same core is meant to grow an Android face later.
+Windows, Linux and macOS build natively. Android runs the same UI through Termux:X11 while
+GPUI's native mobile backend catches up (see `README-ANDROID.md`).
 
 ## The shape of it
 
@@ -131,7 +132,23 @@ Additional ledgers (the local test database also has Nadia and Iris) are created
 *Begin a ledger* on the sign-in card.
 
 Passwords are salted and stretched (20 000 SHA-256 rounds) in `src/db.rs`. The session is
-remembered in `settings.session`; sign out from the arrow on the account card.
+remembered in `settings.session`; sign out from the Profile page or the account card.
+
+## Profile, backups and sync
+
+The account card at the bottom of the sidebar and **Profile** in the navigation open *Your
+corner*: rename the account, change the email, change the password, see the ledger totals, and
+manage history.
+
+- **Snapshots** are complete, consistent copies of the SQLite file, written with `VACUUM INTO`
+  into `backups/` beside the database. *SNAPSHOT NOW* makes one, *RESTORE* copies every table
+  back from a chosen snapshot (columns a snapshot does not have are skipped, so old files still
+  restore), and the `x` removes it. A fresh safety snapshot is taken before every restore.
+- **Sync** sends the newest snapshot to Google Drive, OneDrive or Dropbox by copying it into
+  that provider's desktop sync folder, to any plain folder, or to a WebDAV endpoint with
+  `curl` (URL + user + password). *RESTORE FROM SYNC* pulls the last remote snapshot back and
+  restores it. Settings live in `settings.sync`; for cloud drives, point *SYNC FOLDER* at the
+  folder the desktop client already mirrors.
 
 ## Two skins
 
@@ -159,9 +176,18 @@ The database lives beside the executable (`target\release\lattice.db` while deve
 that folder is not writable it falls back to `%APPDATA%\Lattice\lattice.db`. Set `LATTICE_DATA`
 to choose a folder explicitly.
 
+## Android
+
+GPUI's desktop platform has no native Android (APK) backend at this pin, so the Android pipeline
+does not pretend to produce one. `release-android.yml` builds the real UI for 64-bit ARM Linux
+on an arm64 runner and publishes `lattice-<tag>-android-arm64-termux.tar.gz`; on a phone it runs
+inside Termux:X11 with a proot-distro Ubuntu userland. The asset and step-by-step instructions
+are in `README-ANDROID.md`. When `gpui-pre-mobile` tracks the GPUI snapshot used here, a native
+APK job can replace this bundle without touching the other release pipelines.
+
 ## Prebuilt releases
 
-Push a tag like `v0.1.0` and three GitHub Actions workflows build the app on their own runner
+Push a tag like `v0.1.0` and four GitHub Actions workflows build the app on their own runner
 and attach the result to the matching GitHub Release:
 
 | Workflow | Runner | Asset |
@@ -169,8 +195,9 @@ and attach the result to the matching GitHub Release:
 | `release-windows.yml` | `windows-latest` | `lattice-<tag>-windows-x86_64.zip` |
 | `release-linux.yml` | `ubuntu-22.04` | `lattice-<tag>-linux-x86_64.tar.gz` |
 | `release-macos.yml` | `macos-14` | `lattice-<tag>-macos-universal.zip` |
+| `release-android.yml` | `ubuntu-24.04-arm` | `lattice-<tag>-android-arm64-termux.tar.gz` |
 
-All three can also be started by hand from **Actions → Run workflow** (build-only, no release
+All four can also be started by hand from **Actions → Run workflow** (build-only, no release
 is published unless the ref is a `v*` tag). The macOS binary is unsigned; the first launch
 needs *Right click → Open*, or clear the quarantine flag:
 
@@ -186,7 +213,7 @@ required (Mesa on most desktops).
 | Path | What lives there |
 | --- | --- |
 | `src/app.rs` | shell, titlebar, sidebar, right rail |
-| `src/views/` | `today`, `tasks`, `habits`, `mood`, `insights`, `structure`, `trash`, `auth`, shared `mod` |
+| `src/views/` | `today`, `tasks`, `habits`, `mood`, `insights`, `structure`, `trash`, `profile`, `auth`, shared `mod` |
 | `src/state.rs` | `Lattice` state and every mutation/query |
 | `src/db.rs` | schema, migrations, seeds, M:N helpers, trash snapshots and restore |
 | `src/model.rs` | plain data types |

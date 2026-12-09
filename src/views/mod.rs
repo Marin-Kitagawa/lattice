@@ -10,6 +10,7 @@ pub(crate) mod insights;
 pub(crate) mod markdown;
 pub(crate) mod mood;
 pub(crate) mod mood_edit;
+pub(crate) mod profile;
 pub(crate) mod structure;
 pub(crate) mod tasks;
 pub(crate) mod today;

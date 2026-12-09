@@ -4,11 +4,11 @@ use anyhow::Result;
 use chrono::{Duration, Local, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::model::{
-    Account, Habit, HabitLog, MoodEntry, Profile, Project, Status, TaskItem, TaskPriority, TimeEntry,
-    TrashItem, TrashKind, Workspace,
+    Account, Habit, HabitLog, MoodEntry, Profile, Project, Snapshot, Status, TaskItem, TaskPriority,
+    TimeEntry, TrashItem, TrashKind, Workspace,
 };
 
 const SCHEMA: &str = r#"
@@ -215,6 +215,17 @@ fn data_dir() -> PathBuf {
 
 fn now_stamp() -> String {
     Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
+}
+
+fn table_columns(conn: &Connection, schema: &str, table: &str) -> Vec<String> {
+    let sql = format!("PRAGMA {schema}.table_info({table})");
+    let Ok(mut stmt) = conn.prepare(&sql) else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) else {
+        return Vec::new();
+    };
+    rows.flatten().collect()
 }
 
 fn elapsed_seconds(start: &str) -> i64 {
@@ -2505,6 +2516,183 @@ impl Database {
                 },
             )
             .optional()?)
+    }
+
+    pub fn update_account(&self, id: i64, name: &str, email: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE accounts SET name=?1, email=?2 WHERE id=?3",
+            params![name.trim(), email.trim(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn change_password(&self, id: i64, current: &str, new: &str) -> Result<bool> {
+        let row: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT pass_hash, salt FROM accounts WHERE id=?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((hash, salt)) = row else {
+            return Ok(false);
+        };
+        if hash_password(current, &salt) != hash {
+            return Ok(false);
+        }
+        let salt = random_salt();
+        self.conn.execute(
+            "UPDATE accounts SET pass_hash=?1, salt=?2 WHERE id=?3",
+            params![hash_password(new, &salt), salt, id],
+        )?;
+        Ok(true)
+    }
+
+    pub fn account_joined(&self, id: i64) -> Option<String> {
+        self.conn
+            .query_row(
+                "SELECT created_at FROM accounts WHERE id=?1",
+                params![id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    pub fn db_size(&self) -> u64 {
+        std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0)
+    }
+
+    // --------------------------------------------------------------- backups
+
+    pub fn backup_dir(&self) -> PathBuf {
+        self.path
+            .parent()
+            .map(|p| p.join("backups"))
+            .unwrap_or_else(|| PathBuf::from("backups"))
+    }
+
+    /// A complete SQLite snapshot, written with `VACUUM INTO` so it is consistent
+    /// while the app keeps running.
+    pub fn create_snapshot(&self) -> Result<Snapshot> {
+        let dir = self.backup_dir();
+        std::fs::create_dir_all(&dir)?;
+        let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let mut path = dir.join(format!("lattice-{stamp}.db"));
+        let mut attempt = 1;
+        while path.exists() {
+            path = dir.join(format!("lattice-{stamp}-{attempt}.db"));
+            attempt += 1;
+        }
+        self.conn
+            .execute("VACUUM INTO ?1", params![path.to_string_lossy().to_string()])?;
+        Ok(Snapshot {
+            name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "snapshot.db".into()),
+            path: path.to_string_lossy().to_string(),
+            size: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
+            modified: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        })
+    }
+
+    pub fn list_snapshots(&self) -> Vec<Snapshot> {
+        let dir = self.backup_dir();
+        let mut out = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("db") {
+                    continue;
+                }
+                let meta = match entry.metadata() {
+                    Ok(m) => m,
+                    Err(_) => continue,
+                };
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| {
+                        let dt: chrono::DateTime<Local> = t.into();
+                        Some(dt.format("%Y-%m-%d %H:%M:%S").to_string())
+                    })
+                    .unwrap_or_default();
+                out.push(Snapshot {
+                    name: path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                    path: path.to_string_lossy().to_string(),
+                    size: meta.len(),
+                    modified,
+                });
+            }
+        }
+        out.sort_by(|a, b| b.name.cmp(&a.name));
+        out
+    }
+
+    /// Copy every table from a snapshot over the live database. Column sets are
+    /// intersected so a snapshot taken by an older build can still be restored.
+    pub fn restore_snapshot(&mut self, path: &Path) -> Result<()> {
+        if !path.exists() {
+            anyhow::bail!("snapshot not found");
+        }
+        let attached = path.to_string_lossy().to_string();
+        self.conn
+            .execute("ATTACH DATABASE ?1 AS snap", params![attached])?;
+        let result = (|| -> Result<()> {
+            let mut snapshot_tables: Vec<String> = {
+                let mut stmt = self
+                    .conn
+                    .prepare("SELECT name FROM snap.sqlite_master WHERE type='table'")?;
+                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                rows.flatten().collect()
+            };
+            snapshot_tables.retain(|t| !t.starts_with("sqlite_"));
+
+            self.conn.execute_batch("PRAGMA foreign_keys=OFF;")?;
+            let tx = self.conn.transaction()?;
+            for table in &snapshot_tables {
+                let main_cols = table_columns(&tx, "main", table);
+                let snap_cols = table_columns(&tx, "snap", table);
+                if main_cols.is_empty() {
+                    continue;
+                }
+                let cols: Vec<String> = main_cols
+                    .iter()
+                    .filter(|c| snap_cols.contains(c))
+                    .cloned()
+                    .collect();
+                if cols.is_empty() {
+                    continue;
+                }
+                let list = cols.join(",");
+                tx.execute(&format!("DELETE FROM main.{table}"), [])?;
+                tx.execute(
+                    &format!("INSERT INTO main.{table} ({list}) SELECT {list} FROM snap.{table}"),
+                    [],
+                )?;
+            }
+            tx.commit()?;
+            self.conn.execute_batch("PRAGMA foreign_keys=ON;")?;
+            Ok(())
+        })();
+        let _ = self.conn.execute("DETACH DATABASE snap", []);
+        let _ = self.conn.execute_batch("PRAGMA foreign_keys=ON;");
+        result
+    }
+
+    pub fn delete_snapshot(&self, path: &Path) -> Result<()> {
+        let dir = self.backup_dir();
+        if !path.starts_with(&dir) {
+            anyhow::bail!("That file is outside the backup folder");
+        }
+        std::fs::remove_file(path)?;
+        Ok(())
     }
 
     pub fn verify_account(&self, email: &str, password: &str) -> Result<Option<Account>> {
