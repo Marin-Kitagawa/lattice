@@ -15,6 +15,11 @@ anyhow = "1"
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 
+# Only used to put the Lattice mark on the Windows window itself; the exe
+# resource alone does not override the class icon GPUI registers.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+
 # gpui-kit only exposes the X11 feature; pulling the platform crate directly
 # with `wayland` lets the same Linux binary run on both X11 and Wayland.
 [target.'cfg(target_os = "linux")'.dependencies]

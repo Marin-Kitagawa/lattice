@@ -3832,6 +3832,7 @@ dependencies = [
  "embed-resource",
  "gpui-kit",
  "gpui-pre-platform",
+ "raw-window-handle",
  "rusqlite",
  "serde",
  "serde_json",
