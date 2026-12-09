@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" role="img" aria-labelledby="data-model-title data-model-desc">
+  <title id="data-model-title">Lattice data model: accounts, profiles, workspaces, projects, tasks, tags, habits and moods</title>
+  <desc id="data-model-desc">Entities and cardinalities behind one Lattice account, with many-to-many membership from profiles down to tasks and tags, plus habits and moods owned by the account.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#6E5B4C"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="620" fill="#FBF3E9"/>
+
+  <text x="32" y="30" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" letter-spacing="0.18em">DATA MODEL · LATTICE</text>
+  <text x="32" y="58" fill="#372A22" font-family="'Instrument Serif',Georgia,serif" font-size="28">Everything belongs to several things.</text>
+  <text x="928" y="34" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" text-anchor="end">ONE ACCOUNT · ONE FILE</text>
+
+  <!-- relationship lines first -->
+  <g fill="none" stroke="#6E5B4C" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M240,188 H300"/>
+    <path d="M490,188 H550"/>
+    <path d="M650,236 V280"/>
+    <path d="M550,328 H468 Q460,328 460,336 V430"/>
+    <path d="M530,499 H600"/>
+    <path d="M100,244 V300"/>
+    <path d="M40,208 H28 Q20,208 20,216 V516 Q20,524 28,524 H40"/>
+  </g>
+
+  <!-- cardinalities -->
+  <g fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">
+    <text x="250" y="181">1</text>
+    <text x="284" y="181">N</text>
+    <text x="500" y="181">M</text>
+    <text x="534" y="181">N</text>
+    <text x="660" y="252">M</text>
+    <text x="660" y="274">N</text>
+    <text x="537" y="322">M</text>
+    <text x="466" y="422">N</text>
+    <text x="536" y="492">M</text>
+    <text x="588" y="492">N</text>
+    <text x="108" y="256">1</text>
+    <text x="108" y="294">N</text>
+    <text x="28" y="220">1</text>
+    <text x="28" y="516">N</text>
+  </g>
+
+  <!-- account (focal) -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="40" y="132" width="200" height="112" rx="6" fill="rgba(168,82,51,0.08)" stroke="#A85233"/>
+    <path d="M46,132 H234 Q240,132 240,138 V172 H40 V138 Q40,132 46,132 Z" fill="rgba(168,82,51,0.10)"/>
+    <line x1="40" y1="172" x2="240" y2="172" stroke="#A85233" stroke-width="0.8"/>
+    <text x="50" y="147" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">ACCOUNT</text>
+    <text x="50" y="164" fill="#372A22" font-size="12.5" font-weight="600">Account</text>
+    <text x="50" y="188" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id</text>
+    <text x="50" y="203" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">name · email</text>
+    <text x="50" y="218" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">pass_hash · salt</text>
+    <text x="50" y="233" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">created_at</text>
+  </g>
+
+  <!-- profile -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="300" y="140" width="190" height="96" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M306,140 H484 Q490,140 490,146 V180 H300 V146 Q300,140 306,140 Z" fill="#F6ECDF"/>
+    <line x1="300" y1="180" x2="490" y2="180" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="310" y="155" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">PROFILE</text>
+    <text x="310" y="172" fill="#372A22" font-size="12.5" font-weight="600">Profile</text>
+    <text x="310" y="196" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id</text>
+    <text x="310" y="211" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">→ account_id</text>
+    <text x="310" y="226" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">name</text>
+  </g>
+
+  <!-- workspace -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="550" y="140" width="200" height="96" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M556,140 H744 Q750,140 750,146 V180 H550 V146 Q550,140 556,140 Z" fill="#F6ECDF"/>
+    <line x1="550" y1="180" x2="750" y2="180" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="560" y="155" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">WORKSPACE</text>
+    <text x="560" y="172" fill="#372A22" font-size="12.5" font-weight="600">Workspace</text>
+    <text x="560" y="196" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id</text>
+    <text x="560" y="211" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">→ profile_id</text>
+    <text x="560" y="226" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">name · position</text>
+  </g>
+
+  <!-- project -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="550" y="280" width="200" height="96" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M556,280 H744 Q750,280 750,286 V320 H550 V286 Q550,280 556,280 Z" fill="#F6ECDF"/>
+    <line x1="550" y1="320" x2="750" y2="320" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="560" y="295" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">PROJECT</text>
+    <text x="560" y="312" fill="#372A22" font-size="12.5" font-weight="600">Project</text>
+    <text x="560" y="336" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id</text>
+    <text x="560" y="351" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">→ workspace_id</text>
+    <text x="560" y="366" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">name · position</text>
+  </g>
+
+  <!-- task -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="290" y="430" width="240" height="138" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M296,430 H524 Q530,430 530,436 V470 H290 V436 Q290,430 296,430 Z" fill="#F6ECDF"/>
+    <line x1="290" y1="470" x2="530" y2="470" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="300" y="445" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">TASK</text>
+    <text x="300" y="462" fill="#372A22" font-size="12.5" font-weight="600">Task</text>
+    <text x="300" y="486" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id · → project_id</text>
+    <text x="300" y="501" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">→ parent_id · title</text>
+    <text x="300" y="516" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">description · note</text>
+    <text x="300" y="531" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">status · priority</text>
+    <text x="300" y="546" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">position · timestamps</text>
+    <text x="300" y="561" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">done_at · time</text>
+  </g>
+
+  <!-- tag -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="600" y="460" width="170" height="78" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M606,460 H764 Q770,460 770,466 V500 H600 V466 Q600,460 606,460 Z" fill="#F6ECDF"/>
+    <line x1="600" y1="500" x2="770" y2="500" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="610" y="475" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">TAG</text>
+    <text x="610" y="492" fill="#372A22" font-size="12.5" font-weight="600">Tag</text>
+    <text x="610" y="516" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id · name</text>
+    <text x="610" y="531" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">parent/child nesting</text>
+  </g>
+
+  <!-- habit -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="40" y="300" width="190" height="108" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M46,300 H224 Q230,300 230,306 V340 H40 V306 Q40,300 46,300 Z" fill="#F6ECDF"/>
+    <line x1="40" y1="340" x2="230" y2="340" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="50" y="315" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">HABIT</text>
+    <text x="50" y="332" fill="#372A22" font-size="12.5" font-weight="600">Habit</text>
+    <text x="50" y="356" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id · → account_id</text>
+    <text x="50" y="371" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">name · unit · goal</text>
+    <text x="50" y="386" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">step · tone · days</text>
+    <text x="50" y="401" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">reminder · note</text>
+  </g>
+
+  <!-- mood -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="40" y="470" width="190" height="108" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M46,470 H224 Q230,470 230,476 V510 H40 V476 Q40,470 46,470 Z" fill="#F6ECDF"/>
+    <line x1="40" y1="510" x2="230" y2="510" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="50" y="485" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">MOOD</text>
+    <text x="50" y="502" fill="#372A22" font-size="12.5" font-weight="600">Mood</text>
+    <text x="50" y="526" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id · → account_id</text>
+    <text x="50" y="541" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">mood · family</text>
+    <text x="50" y="556" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">note · svg_mark</text>
+    <text x="50" y="571" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">created_at</text>
+  </g>
+
+  <text x="560" y="600" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.04em">JUNCTIONS · profile_workspaces · workspace_projects · task_projects · task_tags</text>
+</svg>

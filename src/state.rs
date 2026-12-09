@@ -3599,11 +3599,7 @@ impl Lattice {
                 }
             }
         }
-        if let Some(label) = cloud::probe(&self.cloud) {
-            self.cloud.account_label = label;
-        }
-        self.persist_cloud();
-        let provider = self.cloud.provider.clone();
+        self.persist_cloud();        let provider = self.cloud.provider.clone();
         self.cloud_note = Some(match self.cloud.account_label.as_str() {
             "" => format!("Token saved for {provider}"),
             label => format!("Connected · {label} · {provider}"),

@@ -197,8 +197,15 @@ pub(crate) fn download_latest(config: &CloudConfig, dest_dir: &Path) -> Result<S
     let stamp = Local::now().format("%Y%m%d-%H%M%S");
     let target = dest_dir.join(format!("cloud-{stamp}.db"));
     let (name, url, extra) = locate_latest(config, token)?;
-    let body = run(download_args(&url, token, &extra, &target))?;
-    let (status, _) = split_status(&body)?;
+    let downloaded = run(download_args(&url, token, &extra, &target))
+        .and_then(|body| split_status(&body));
+    let (status, _) = match downloaded {
+        Ok(pair) => pair,
+        Err(err) => {
+            let _ = std::fs::remove_file(&target);
+            return Err(err);
+        }
+    };
     if !ok(status) {
         let _ = std::fs::remove_file(&target);
         return Err(format!("Could not download {name} (HTTP {status})"));
@@ -480,7 +487,7 @@ fn run(mut args: Vec<String>) -> Result<Vec<u8>, String> {
             "--show-error",
             "--location",
             "--max-time",
-            "180",
+            "45",
         ])
         .args(&args)
         .output();
