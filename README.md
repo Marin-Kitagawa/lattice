@@ -102,7 +102,9 @@ Nothing is written until **Save changes**; Esc or Cancel discards the draft.
   per habit. Satisfied days are filled in the habit's tone, partially done days are a lighter
   wash, and days with no progress stay empty; today is outlined. The habit modal adds a full
   month calendar so past progress can be entered or backfilled — click a day, type the amount,
-  and `SET` (or `CLEAR`). In the create modal the calendar stays locked until both unit and goal
+  and `SET` (or `CLEAR`). The `GO TO` row takes any year (1900–2200), month and day and jumps
+  straight there, so history can be filled in from as far back as needed (`TODAY` returns). In
+  the create modal the calendar stays locked until both unit and goal
   are filled, and those backfilled days are written when the habit is saved.
 - Reminders: switch **REMINDER ON** and set a time. At that minute (on a scheduled day) an in-app
   notification appears once, and only if the habit is still short of its goal. Editing the
