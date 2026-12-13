@@ -5,12 +5,16 @@ use crate::cloud::{self, CloudConfig};
 use crate::db::Database;
 use crate::model::*;
 use crate::theme::Skin;
-use chrono::{Datelike, Duration, Local, Timelike};
+use chrono::{Datelike, Duration, Local, NaiveDate, Timelike};
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::mpsc::Receiver;
+use crate::bridge::{self, BridgeOp, BridgeRequest};
+use crate::update::{self, Update};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Page {
@@ -19,6 +23,8 @@ pub(crate) enum Page {
     Board,
     Habits,
     Mood,
+    Reading,
+    Journeys,
     Insights,
     Structure,
     Trash,
@@ -26,12 +32,14 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 9] = [
+    pub(crate) const ALL: [Page; 11] = [
         Page::Today,
         Page::Tasks,
         Page::Board,
         Page::Habits,
         Page::Mood,
+        Page::Reading,
+        Page::Journeys,
         Page::Insights,
         Page::Structure,
         Page::Trash,
@@ -45,6 +53,8 @@ impl Page {
             Page::Board => "Board",
             Page::Habits => "Habits",
             Page::Mood => "Mood",
+            Page::Reading => "Reading",
+            Page::Journeys => "Journeys",
             Page::Insights => "Insights",
             Page::Structure => "Structure",
             Page::Trash => "Trash",
@@ -59,6 +69,8 @@ impl Page {
             Page::Board => "board",
             Page::Habits => "chart",
             Page::Mood => "smile",
+            Page::Reading => "book",
+            Page::Journeys => "route",
             Page::Insights => "trend",
             Page::Structure => "layers",
             Page::Trash => "trash",
@@ -149,8 +161,22 @@ pub(crate) enum HabitDateField {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum ProfileField {
-    Name,
+pub(crate) enum ReadingField {
+    Title,
+    Url,
+    Note,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum JourneyField {
+    Title,
+    Url,
+    Note,
+    Day,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ProfileField {    Name,
     Email,
     OldPassword,
     NewPassword,
@@ -215,6 +241,7 @@ pub(crate) struct TaskEditor {
     pub preview: bool,
     pub subtask: String,
     pub minutes: String,
+    pub pinned: bool,
     pub error: Option<String>,
 }
 
@@ -263,6 +290,47 @@ pub(crate) struct Lattice {
     pub(crate) cloud_client: String,
     pub(crate) cloud_secret: String,
     pub(crate) cloud_note: Option<String>,
+    pub(crate) available_update: Option<Update>,
+    pub(crate) update_note: Option<String>,
+    pub(crate) update_busy: bool,
+    pub(crate) update_result: Arc<Mutex<Option<Result<Option<Update>, String>>>>,
+    pub(crate) _update_task: Option<Task<()>>,
+    pub(crate) bridge_rx: Option<Receiver<BridgeRequest>>,
+    pub(crate) bridge_port: Option<u16>,
+    pub(crate) bridge_token: String,
+    pub(crate) bridge_note: Option<String>,
+
+    pub(crate) reading_lists: Vec<ReadingList>,
+    pub(crate) reading_items: Vec<ReadingItem>,
+    pub(crate) reading_list: Option<i64>,
+    pub(crate) reading_list_form: Option<String>,
+    pub(crate) reading_list_focus: FocusHandle,
+    pub(crate) reading_title: String,
+    pub(crate) reading_url: String,
+    pub(crate) reading_note: String,
+    pub(crate) reading_open: bool,
+    pub(crate) reading_field: ReadingField,
+    pub(crate) reading_title_focus: FocusHandle,
+    pub(crate) reading_url_focus: FocusHandle,
+    pub(crate) reading_note_focus: FocusHandle,
+
+    pub(crate) journeys: Vec<Journey>,
+    pub(crate) journey_entries: Vec<JourneyEntry>,
+    pub(crate) journey: Option<i64>,
+    pub(crate) journey_form: Option<String>,
+    pub(crate) journey_form_focus: FocusHandle,
+    pub(crate) entry_title: String,
+    pub(crate) entry_url: String,
+    pub(crate) entry_note: String,
+    pub(crate) entry_day: String,
+    pub(crate) entry_open: bool,
+    pub(crate) entry_field: JourneyField,
+    pub(crate) entry_title_focus: FocusHandle,
+    pub(crate) entry_url_focus: FocusHandle,
+    pub(crate) entry_note_focus: FocusHandle,
+    pub(crate) entry_day_focus: FocusHandle,
+    pub(crate) pinned_first: bool,
+
     pub(crate) sync: SyncConfig,
     pub(crate) sync_folder: String,
     pub(crate) sync_url: String,
@@ -428,6 +496,44 @@ impl Lattice {
             cloud_secret: cloud.client_secret.clone(),
             cloud_note: None,
             cloud,
+            available_update: None,
+            update_note: None,
+            update_busy: false,
+            update_result: Arc::new(Mutex::new(None)),
+            _update_task: None,
+            bridge_rx: None,
+            bridge_port: None,
+            bridge_token: String::new(),
+            bridge_note: None,
+            reading_lists: Vec::new(),
+            reading_items: Vec::new(),
+            reading_list: None,
+            reading_list_form: None,
+            reading_list_focus: cx.focus_handle(),
+            reading_title: String::new(),
+            reading_url: String::new(),
+            reading_note: String::new(),
+            reading_open: false,
+            reading_field: ReadingField::Title,
+            reading_title_focus: cx.focus_handle(),
+            reading_url_focus: cx.focus_handle(),
+            reading_note_focus: cx.focus_handle(),
+            journeys: Vec::new(),
+            journey_entries: Vec::new(),
+            journey: None,
+            journey_form: None,
+            journey_form_focus: cx.focus_handle(),
+            entry_title: String::new(),
+            entry_url: String::new(),
+            entry_note: String::new(),
+            entry_day: Local::now().format("%Y-%m-%d").to_string(),
+            entry_open: false,
+            entry_field: JourneyField::Title,
+            entry_title_focus: cx.focus_handle(),
+            entry_url_focus: cx.focus_handle(),
+            entry_note_focus: cx.focus_handle(),
+            entry_day_focus: cx.focus_handle(),
+            pinned_first: true,
             sync: sync.clone(),
             sync_folder: sync.folder.clone(),
             sync_url: sync.dav_url.clone(),
@@ -520,6 +626,13 @@ impl Lattice {
         this.reload();
         this.check_reminders(cx);
         this.ensure_reminder_ticker(cx);
+        this.ensure_update_ticker(cx);
+        this.ensure_bridge();
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        if this.db.get_setting("update_checked").as_deref() != Some(today.as_str()) {
+            this.db.set_setting("update_checked", &today);
+            this.check_for_updates(cx);
+        }
         this
     }
 
@@ -547,6 +660,35 @@ impl Lattice {
         self.trash = self.db.load_trash(account).unwrap_or_default();
         self.board_columns = self.db.load_board_columns(account).unwrap_or_default();
         self.time = self.db.load_time(account).unwrap_or_default();
+        self.pinned_first = self.db.pinned_first();
+        self.reading_lists = self.db.reading_lists(account).unwrap_or_default();
+        if self.reading_lists.is_empty() {
+            let _ = self.db.ensure_reading_list(account);
+            self.reading_lists = self.db.reading_lists(account).unwrap_or_default();
+        }
+        if self
+            .reading_list
+            .map(|id| !self.reading_lists.iter().any(|l| l.id == id))
+            .unwrap_or(true)
+        {
+            self.reading_list = self.reading_lists.first().map(|l| l.id);
+        }
+        self.reading_items = self
+            .db
+            .reading_items(account, self.reading_list)
+            .unwrap_or_default();
+        self.journeys = self.db.journeys(account).unwrap_or_default();
+        if self
+            .journey
+            .map(|id| !self.journeys.iter().any(|j| j.id == id))
+            .unwrap_or(true)
+        {
+            self.journey = self.journeys.first().map(|j| j.id);
+        }
+        self.journey_entries = self
+            .db
+            .journey_entries(account, self.journey)
+            .unwrap_or_default();
         if let Ok((profiles, workspaces, projects)) = self.db.load_org(account) {
             self.profiles = profiles;
             self.workspaces = workspaces;
@@ -1284,6 +1426,7 @@ impl Lattice {
             preview: false,
             subtask: String::new(),
             minutes: String::new(),
+            pinned: task.pinned,
             error: None,
         });
         self.editor_field = EditField::Title;
@@ -1325,6 +1468,7 @@ impl Lattice {
             preview: false,
             subtask: String::new(),
             minutes: String::new(),
+            pinned: false,
             error: None,
         });
         self.editor_field = EditField::Title;
@@ -1352,6 +1496,7 @@ impl Lattice {
         let priority = editor.priority;
         let tags = editor.tags.clone();
         let projects = editor.project_ids.clone();
+        let pinned = editor.pinned;
 
         let id = match id_opt {
             Some(id) => id,
@@ -1390,6 +1535,10 @@ impl Lattice {
         }
         if let Err(err) = self.db.set_task_projects(id, &projects) {
             self.flash(format!("Could not save projects: {err}"), cx);
+            return;
+        }
+        if let Err(err) = self.db.set_task_pinned(id, pinned) {
+            self.flash(format!("Could not save the pin: {err}"), cx);
             return;
         }
         let created = id_opt.is_none();
@@ -3708,6 +3857,722 @@ impl Lattice {
                 self.flash(format!("Cloud download: {err}"), cx);
             }
         }
+        cx.notify();
+    }
+
+    // --------------------------------------------------------------- reading
+
+    fn reload_reading(&mut self) {
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            self.reading_lists = self.db.reading_lists(account).unwrap_or_default();
+            self.reading_items = self
+                .db
+                .reading_items(account, self.reading_list)
+                .unwrap_or_default();
+        }
+    }
+
+    pub(crate) fn select_reading_list(&mut self, list: i64, cx: &mut Context<Self>) {
+        self.reading_list = Some(list);
+        self.reload_reading();
+        cx.notify();
+    }
+
+    pub(crate) fn open_reading_list_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reading_list_form = Some(String::new());
+        self.reading_list_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn reading_list_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(form) = self.reading_list_form.as_mut() else {
+            return;
+        };
+        match ev.keystroke.key.as_str() {
+            "escape" => self.reading_list_form = None,
+            "enter" => {
+                let name = form.trim().to_string();
+                if !name.is_empty() {
+                    if let Some(account) = self.account.as_ref().map(|a| a.id) {
+                        if let Ok(id) = self.db.create_reading_list(account, &name) {
+                            self.reading_list = Some(id);
+                        }
+                    }
+                    self.reading_list_form = None;
+                    self.reload_reading();
+                    self.flash("Reading list created", cx);
+                }
+            }
+            "backspace" => {
+                form.pop();
+            }
+            _ => {
+                if let Some(ch) = &ev.keystroke.key_char {
+                    if !ev.keystroke.modifiers.control && !ev.keystroke.modifiers.platform {
+                        form.push_str(ch);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn reading_focus(&self, field: ReadingField) -> &FocusHandle {
+        match field {
+            ReadingField::Title => &self.reading_title_focus,
+            ReadingField::Url => &self.reading_url_focus,
+            ReadingField::Note => &self.reading_note_focus,
+        }
+    }
+
+    pub(crate) fn reading_goto(
+        &mut self,
+        field: ReadingField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.reading_field = field;
+        self.reading_focus(field).clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_reading_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reading_open = true;
+        self.reading_title.clear();
+        self.reading_url.clear();
+        self.reading_note.clear();
+        self.reading_field = ReadingField::Title;
+        self.reading_title_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn reading_key(
+        &mut self,
+        field: ReadingField,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.reading_field = field;
+        if ev.keystroke.key == "escape" {
+            self.reading_open = false;
+            cx.notify();
+            return;
+        }
+        if ev.keystroke.key == "enter" {
+            match field {
+                ReadingField::Title => self.reading_goto(ReadingField::Url, window, cx),
+                ReadingField::Url => self.reading_goto(ReadingField::Note, window, cx),
+                ReadingField::Note => self.submit_reading(cx),
+            }
+            return;
+        }
+        if ev.keystroke.key == "backspace" {
+            match field {
+                ReadingField::Title => {
+                    self.reading_title.pop();
+                }
+                ReadingField::Url => {
+                    self.reading_url.pop();
+                }
+                ReadingField::Note => {
+                    self.reading_note.pop();
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if let Some(ch) = &ev.keystroke.key_char {
+            if ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform {
+                return;
+            }
+            if let Some(ch) = ch.chars().next() {
+                match field {
+                    ReadingField::Title => self.reading_title.push(ch),
+                    ReadingField::Url => self.reading_url.push(ch),
+                    ReadingField::Note => self.reading_note.push(ch),
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn submit_reading(&mut self, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let title = self.reading_title.trim().to_string();
+        if title.is_empty() {
+            self.flash("Give the link a title", cx);
+            return;
+        }
+        let url = self.reading_url.trim().to_string();
+        let note = self.reading_note.trim().to_string();
+        if let Ok(id) = self.db.add_reading_item(account, self.reading_list, &title, &url, &note) {
+            self.reload_reading();
+            self.reading_open = false;
+            self.reading_title.clear();
+            self.reading_url.clear();
+            self.reading_note.clear();
+            if id == 0 {
+                self.flash("That link is already in this list", cx);
+            } else {
+                self.flash("Saved to your reading list", cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_reading_read(&mut self, id: i64, read: bool, cx: &mut Context<Self>) {
+        let _ = self.db.set_reading_read(id, read);
+        self.reload_reading();
+        cx.notify();
+    }
+
+    pub(crate) fn remove_reading_item(&mut self, id: i64, cx: &mut Context<Self>) {
+        let _ = self.db.delete_reading_item(id);
+        self.reload_reading();
+        self.flash("Removed from reading list", cx);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_reading_list(&mut self, id: i64, cx: &mut Context<Self>) {
+        let _ = self.db.delete_reading_list(id);
+        if self.reading_list == Some(id) {
+            self.reading_list = None;
+        }
+        self.reload_reading();
+        cx.notify();
+    }
+
+    // --------------------------------------------------------------- journeys
+
+    fn reload_journeys(&mut self) {
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            self.journeys = self.db.journeys(account).unwrap_or_default();
+            self.journey_entries = self
+                .db
+                .journey_entries(account, self.journey)
+                .unwrap_or_default();
+        }
+    }
+
+    pub(crate) fn select_journey(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.journey = Some(id);
+        self.reload_journeys();
+        cx.notify();
+    }
+
+    pub(crate) fn open_journey_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.journey_form = Some(String::new());
+        self.journey_form_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn journey_form_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(form) = self.journey_form.as_mut() else {
+            return;
+        };
+        match ev.keystroke.key.as_str() {
+            "escape" => self.journey_form = None,
+            "enter" => {
+                let name = form.trim().to_string();
+                if !name.is_empty() {
+                    if let Some(account) = self.account.as_ref().map(|a| a.id) {
+                        if let Ok(id) = self.db.create_journey(account, &name, "") {
+                            self.journey = Some(id);
+                        }
+                    }
+                    self.journey_form = None;
+                    self.reload_journeys();
+                    self.flash("Journey started", cx);
+                }
+            }
+            "backspace" => {
+                form.pop();
+            }
+            _ => {
+                if let Some(ch) = &ev.keystroke.key_char {
+                    if !ev.keystroke.modifiers.control && !ev.keystroke.modifiers.platform {
+                        form.push_str(ch);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn remove_journey(&mut self, id: i64, cx: &mut Context<Self>) {
+        let _ = self.db.delete_journey(id);
+        if self.journey == Some(id) {
+            self.journey = None;
+        }
+        self.reload_journeys();
+        cx.notify();
+    }
+
+    pub(crate) fn entry_focus(&self, field: JourneyField) -> &FocusHandle {
+        match field {
+            JourneyField::Title => &self.entry_title_focus,
+            JourneyField::Url => &self.entry_url_focus,
+            JourneyField::Note => &self.entry_note_focus,
+            JourneyField::Day => &self.entry_day_focus,
+        }
+    }
+
+    pub(crate) fn entry_goto(
+        &mut self,
+        field: JourneyField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.entry_field = field;
+        self.entry_focus(field).clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_entry_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.entry_open = true;
+        self.entry_title.clear();
+        self.entry_url.clear();
+        self.entry_note.clear();
+        self.entry_day = Local::now().format("%Y-%m-%d").to_string();
+        self.entry_field = JourneyField::Title;
+        self.entry_title_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn entry_key(
+        &mut self,
+        field: JourneyField,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.entry_field = field;
+        if ev.keystroke.key == "escape" {
+            self.entry_open = false;
+            cx.notify();
+            return;
+        }
+        if ev.keystroke.key == "enter" {
+            match field {
+                JourneyField::Title => self.entry_goto(JourneyField::Url, window, cx),
+                JourneyField::Url => self.entry_goto(JourneyField::Note, window, cx),
+                JourneyField::Note => self.entry_goto(JourneyField::Day, window, cx),
+                JourneyField::Day => self.submit_entry(cx),
+            }
+            return;
+        }
+        if ev.keystroke.key == "backspace" {
+            match field {
+                JourneyField::Title => {
+                    self.entry_title.pop();
+                }
+                JourneyField::Url => {
+                    self.entry_url.pop();
+                }
+                JourneyField::Note => {
+                    self.entry_note.pop();
+                }
+                JourneyField::Day => {
+                    self.entry_day.pop();
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if let Some(ch) = &ev.keystroke.key_char {
+            if ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform {
+                return;
+            }
+            if let Some(ch) = ch.chars().next() {
+                match field {
+                    JourneyField::Title => self.entry_title.push(ch),
+                    JourneyField::Url => self.entry_url.push(ch),
+                    JourneyField::Note => self.entry_note.push(ch),
+                    JourneyField::Day => self.entry_day.push(ch),
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn submit_entry(&mut self, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let Some(journey) = self.journey else {
+            self.flash("Start or choose a journey first", cx);
+            return;
+        };
+        let title = self.entry_title.trim().to_string();
+        if title.is_empty() {
+            self.flash("Name the moment first", cx);
+            return;
+        }
+        if NaiveDate::parse_from_str(self.entry_day.trim(), "%Y-%m-%d").is_err() {
+            self.flash("Use a date like 2026-12-13", cx);
+            return;
+        }
+        let _ = self.db.add_journey_entry(
+            account,
+            journey,
+            &title,
+            self.entry_note.trim(),
+            self.entry_url.trim(),
+            self.entry_day.trim(),
+        );
+        self.reload_journeys();
+        self.entry_open = false;
+        self.flash("Added to the journey", cx);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_entry(&mut self, id: i64, cx: &mut Context<Self>) {
+        let _ = self.db.delete_journey_entry(id);
+        self.reload_journeys();
+        cx.notify();
+    }
+
+    // -------------------------------------------------------------------- pins
+
+    pub(crate) fn toggle_task_pin(&mut self, id: i64, cx: &mut Context<Self>) {
+        if let Some(task) = self.tasks.iter().find(|task| task.id == id) {
+            let pinned = !task.pinned;
+            let _ = self.db.set_task_pinned(id, pinned);
+            self.reload();
+            self.flash(if pinned { "Pinned" } else { "Unpinned" }, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_pinned_first(&mut self, value: bool, cx: &mut Context<Self>) {
+        self.pinned_first = value;
+        self.db
+            .set_setting("pinned_first", if value { "1" } else { "0" });
+        self.reload();
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------- attachments
+
+    pub(crate) fn add_attachment_picked(
+        &mut self,
+        kind: String,
+        owner: i64,
+        day: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let Some(source) = crate::files::pick_file() else {
+            return;
+        };
+        match self.db.add_attachment(account, &kind, owner, &day, &source) {
+            Ok(_) => self.flash("Attachment added", cx),
+            Err(err) => self.flash(format!("Could not attach: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn remove_attachment_now(&mut self, id: i64, cx: &mut Context<Self>) {
+        let _ = self.db.delete_attachment(id);
+        self.flash("Attachment removed", cx);
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------------ bridge
+
+    pub(crate) fn ensure_bridge(&mut self) {
+        if self.bridge_rx.is_some() {
+            return;
+        }
+        let token = self.db.bridge_token();
+        self.bridge_token = token.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        match bridge::start(tx, token) {
+            Some(port) => {
+                self.bridge_port = Some(port);
+                self.bridge_note = Some(format!("EXTENSION BRIDGE · 127.0.0.1:{port}"));
+                self.bridge_rx = Some(rx);
+            }
+            None => {
+                self.bridge_note =
+                    Some("EXTENSION BRIDGE UNAVAILABLE · PORT 47822 IS BUSY".into());
+            }
+        }
+    }
+
+    fn poll_bridge(&mut self, cx: &mut Context<Self>) {
+        let mut requests = Vec::new();
+        if let Some(rx) = &self.bridge_rx {
+            while let Ok(request) = rx.try_recv() {
+                requests.push(request);
+                if requests.len() >= 16 {
+                    break;
+                }
+            }
+        }
+        if requests.is_empty() {
+            return;
+        }
+        for request in requests {
+            let answer = self.handle_bridge(request.op);
+            let _ = request.reply.send(answer);
+        }
+        cx.notify();
+    }
+
+    fn handle_bridge(&mut self, op: BridgeOp) -> String {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return serde_json::json!({"ok": false, "error": "Sign in to Lattice first"}).to_string();
+        };
+        match op {
+            BridgeOp::State => {
+                let lists: Vec<_> = self
+                    .db
+                    .reading_lists(account)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|list| serde_json::json!({"id": list.id, "name": list.name}))
+                    .collect();
+                let journeys: Vec<_> = self
+                    .db
+                    .journeys(account)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|journey| serde_json::json!({"id": journey.id, "name": journey.name}))
+                    .collect();
+                serde_json::json!({
+                    "ok": true,
+                    "version": update::VERSION,
+                    "lists": lists,
+                    "journeys": journeys
+                })
+                .to_string()
+            }
+            BridgeOp::CreateList(name) => {
+                let name = name.trim();
+                if name.is_empty() {
+                    return serde_json::json!({"ok": false, "error": "A list needs a name"}).to_string();
+                }
+                match self.db.create_reading_list(account, name) {
+                    Ok(id) => {
+                        self.reload_reading();
+                        serde_json::json!({"ok": true, "id": id, "name": name}).to_string()
+                    }
+                    Err(err) => serde_json::json!({"ok": false, "error": err.to_string()}).to_string(),
+                }
+            }
+            BridgeOp::CreateJourney(name) => {
+                let name = name.trim();
+                if name.is_empty() {
+                    return serde_json::json!({"ok": false, "error": "A journey needs a name"}).to_string();
+                }
+                match self.db.create_journey(account, name, "") {
+                    Ok(id) => {
+                        self.reload_journeys();
+                        serde_json::json!({"ok": true, "id": id, "name": name}).to_string()
+                    }
+                    Err(err) => serde_json::json!({"ok": false, "error": err.to_string()}).to_string(),
+                }
+            }
+            BridgeOp::Save {
+                kind,
+                title,
+                url,
+                note,
+                day,
+                list_id,
+                list_name,
+                journey_id,
+                journey_name,
+            } => {
+                let title = title.trim();
+                if title.is_empty() {
+                    return serde_json::json!({"ok": false, "error": "A title is required"}).to_string();
+                }
+                if kind == "journey" {
+                    let journey = journey_id
+                        .or_else(|| {
+                            self.db
+                                .journeys(account)
+                                .unwrap_or_default()
+                                .into_iter()
+                                .find(|journey| journey.name.eq_ignore_ascii_case(journey_name.trim()))
+                                .map(|journey| journey.id)
+                        })
+                        .or_else(|| {
+                            if journey_name.trim().is_empty() {
+                                None
+                            } else {
+                                self.db
+                                    .create_journey(account, journey_name.trim(), "")
+                                    .ok()
+                            }
+                        })
+                        .or_else(|| self.journey)
+                        .or_else(|| self.journeys.first().map(|journey| journey.id));
+                    let Some(journey) = journey else {
+                        return serde_json::json!({"ok": false, "error": "Create a journey first"}).to_string();
+                    };
+                    let day = if day.trim().is_empty() {
+                        Local::now().format("%Y-%m-%d").to_string()
+                    } else {
+                        day.trim().to_string()
+                    };
+                    if NaiveDate::parse_from_str(&day, "%Y-%m-%d").is_err() {
+                        return serde_json::json!({"ok": false, "error": "Day should look like 2026-12-13"}).to_string();
+                    }
+                    return match self.db.add_journey_entry(
+                        account, journey, title, note.trim(), url.trim(), &day,
+                    ) {
+                        Ok(id) => {
+                            self.journey = Some(journey);
+                            self.reload_journeys();
+                            serde_json::json!({"ok": true, "id": id, "journey_id": journey}).to_string()
+                        }
+                        Err(err) => {
+                            serde_json::json!({"ok": false, "error": err.to_string()}).to_string()
+                        }
+                    };
+                }
+                let list = list_id
+                    .or_else(|| {
+                        self.db
+                            .reading_lists(account)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .find(|list| list.name.eq_ignore_ascii_case(list_name.trim()))
+                            .map(|list| list.id)
+                    })
+                    .or_else(|| {
+                        if list_name.trim().is_empty() {
+                            None
+                        } else {
+                            self.db
+                                .create_reading_list(account, list_name.trim())
+                                .ok()
+                        }
+                    })
+                    .or(self.reading_list)
+                    .or_else(|| self.db.ensure_reading_list(account).ok());
+                let list = match list {
+                    Some(list) => list,
+                    None => {
+                        return serde_json::json!({"ok": false, "error": "Create a reading list first"}).to_string();
+                    }
+                };
+                match self.db.add_reading_item(
+                    account,
+                    Some(list),
+                    title,
+                    url.trim(),
+                    note.trim(),
+                ) {
+                    Ok(id) => {
+                        self.reading_list = Some(list);
+                        self.reload_reading();
+                        serde_json::json!({"ok": true, "id": id, "list_id": list}).to_string()
+                    }
+                    Err(err) => serde_json::json!({"ok": false, "error": err.to_string()}).to_string(),
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    fn ensure_update_ticker(&mut self, cx: &mut Context<Self>) {
+        if self._update_task.is_some() {
+            return;
+        }
+        self._update_task = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(350))
+                .await;
+            let _ = this.update(cx, |state, cx| {
+                state.poll_update(cx);
+                state.poll_bridge(cx);
+            });
+        }));
+    }
+
+    pub(crate) fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        if self.update_busy {
+            return;
+        }
+        self.update_busy = true;
+        self.update_note = Some("Checking GitHub releases…".into());
+        let slot = self.update_result.clone();
+        std::thread::spawn(move || {
+            let result = update::check();
+            if let Ok(mut slot) = slot.lock() {
+                *slot = Some(result);
+            }
+        });
+        self.ensure_update_ticker(cx);
+        cx.notify();
+    }
+
+    fn poll_update(&mut self, cx: &mut Context<Self>) {
+        let result = self
+            .update_result
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        let Some(result) = result else { return };
+        self.update_busy = false;
+        match result {
+            Ok(Some(update)) => {
+                self.update_note = Some(format!("v{} is ready to install", update.version));
+                self.available_update = Some(update);
+            }
+            Ok(None) => {
+                self.available_update = None;
+                self.update_note = Some(format!("Lattice v{} is up to date", update::VERSION));
+            }
+            Err(err) => {
+                self.update_note = Some(format!("Update check failed · {err}"));
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn install_update(&mut self, cx: &mut Context<Self>) {
+        let Some(update) = self.available_update.clone() else {
+            return;
+        };
+        if self.update_busy {
+            return;
+        }
+        self.update_busy = true;
+        self.update_note = Some(format!("Downloading v{}…", update.version));
+        let slot = self.update_result.clone();
+        std::thread::spawn(move || match update::install(&update) {
+            Ok(()) => {
+                std::thread::sleep(std::time::Duration::from_millis(350));
+                std::process::exit(0);
+            }
+            Err(err) => {
+                if let Ok(mut slot) = slot.lock() {
+                    *slot = Some(Err(format!("Install failed · {err}")));
+                }
+            }
+        });
+        self.ensure_update_ticker(cx);
         cx.notify();
     }
 

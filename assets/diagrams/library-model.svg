@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" role="img" aria-labelledby="library-title library-desc">
+  <title id="library-title">Reading, journeys and optional attachments in Lattice</title>
+  <desc id="library-desc">Reading lists hold reading items, journeys hold dated moments, and an optional attachment table points at a task, habit day or mood entry.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#6E5B4C"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="560" fill="#FBF3E9"/>
+
+  <text x="32" y="30" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" letter-spacing="0.18em">LIBRARY MODEL · LATTICE</text>
+  <text x="32" y="58" fill="#372A22" font-family="'Instrument Serif',Georgia,serif" font-size="28">The library, and the files that hang off a day.</text>
+  <text x="928" y="34" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" text-anchor="end">OPTIONAL · LOCAL · ONE FILE</text>
+
+  <!-- relationships -->
+  <g fill="none" stroke="#6E5B4C" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M260,188 H330"/>
+    <path d="M260,388 H330"/>
+    <path d="M770,244 V320"/>
+  </g>
+  <g fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">
+    <text x="270" y="181">1</text>
+    <text x="314" y="181">N</text>
+    <text x="270" y="381">1</text>
+    <text x="314" y="381">N</text>
+    <text x="780" y="256">1</text>
+    <text x="780" y="314">N</text>
+  </g>
+
+  <!-- reading list -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="50" y="140" width="210" height="96" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M56,140 H254 Q260,140 260,146 V180 H50 V146 Q50,140 56,140 Z" fill="#F6ECDF"/>
+    <line x1="50" y1="180" x2="260" y2="180" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="60" y="155" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">READING LIST</text>
+    <text x="60" y="172" fill="#372A22" font-size="12.5" font-weight="600">ReadingList</text>
+    <text x="60" y="196" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id · → account_id</text>
+    <text x="60" y="211" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">name · position</text>
+    <text x="60" y="226" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">created_at</text>
+  </g>
+
+  <!-- reading item -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="330" y="140" width="250" height="112" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M336,140 H574 Q580,140 580,146 V180 H330 V146 Q330,140 336,140 Z" fill="#F6ECDF"/>
+    <line x1="330" y1="180" x2="580" y2="180" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="340" y="155" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">READING ITEM</text>
+    <text x="340" y="172" fill="#372A22" font-size="12.5" font-weight="600">ReadingItem</text>
+    <text x="340" y="196" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id · → list_id</text>
+    <text x="340" y="211" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">title · url · note</text>
+    <text x="340" y="226" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">read · created_at</text>
+  </g>
+
+  <!-- journey -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="50" y="340" width="210" height="96" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M56,340 H254 Q260,340 260,346 V380 H50 V346 Q50,340 56,340 Z" fill="#F6ECDF"/>
+    <line x1="50" y1="380" x2="260" y2="380" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="60" y="355" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">JOURNEY</text>
+    <text x="60" y="372" fill="#372A22" font-size="12.5" font-weight="600">Journey</text>
+    <text x="60" y="396" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id · → account_id</text>
+    <text x="60" y="411" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">name · note · color</text>
+    <text x="60" y="426" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">created_at</text>
+  </g>
+
+  <!-- journey entry -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="330" y="340" width="250" height="120" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M336,340 H574 Q580,340 580,346 V380 H330 V346 Q330,340 336,340 Z" fill="#F6ECDF"/>
+    <line x1="330" y1="380" x2="580" y2="380" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="340" y="355" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">JOURNEY ENTRY</text>
+    <text x="340" y="372" fill="#372A22" font-size="12.5" font-weight="600">JourneyEntry</text>
+    <text x="340" y="396" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id · → journey_id</text>
+    <text x="340" y="411" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">title · note · url</text>
+    <text x="340" y="426" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">happened_on</text>
+    <text x="340" y="441" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">position · created_at</text>
+  </g>
+
+  <!-- owner -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="650" y="140" width="240" height="104" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M656,140 H884 Q890,140 890,146 V180 H650 V146 Q650,140 656,140 Z" fill="#F6ECDF"/>
+    <line x1="650" y1="180" x2="890" y2="180" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="660" y="155" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">OWNER</text>
+    <text x="660" y="172" fill="#372A22" font-size="12.5" font-weight="600">Task · Habit · Mood</text>
+    <text x="660" y="196" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">kind + owner_id</text>
+    <text x="660" y="211" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">habit and mood also carry</text>
+    <text x="660" y="226" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">the day being annotated</text>
+  </g>
+
+  <!-- attachment -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="650" y="320" width="240" height="140" rx="6" fill="rgba(168,82,51,0.08)" stroke="#A85233"/>
+    <path d="M656,320 H884 Q890,320 890,326 V360 H650 V326 Q650,320 656,320 Z" fill="rgba(168,82,51,0.10)"/>
+    <line x1="650" y1="360" x2="890" y2="360" stroke="#A85233" stroke-width="0.8"/>
+    <text x="660" y="335" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">ATTACHMENT</text>
+    <text x="660" y="352" fill="#372A22" font-size="12.5" font-weight="600">Attachment</text>
+    <text x="660" y="376" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5"># id · → account_id</text>
+    <text x="660" y="391" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">kind · owner_id · day</text>
+    <text x="660" y="406" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">name · file · size</text>
+    <text x="660" y="421" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">created_at</text>
+    <text x="660" y="440" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">file copied into attachments/</text>
+  </g>
+</svg>

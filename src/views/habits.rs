@@ -125,12 +125,17 @@ impl Lattice {
                     .items_center()
                     .text_size(px(if brass { 12. } else { 13. }))
                     .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
+                    .child(if empty && focused {
+                        div().w(px(1.2)).h(px(14.)).bg(accent).ml(px(1.))
+                    } else {
+                        div()
+                    })
                     .child(if empty {
                         "Read · pages · 50".into()
                     } else {
                         self.habit_form.clone()
                     })
-                    .child(if focused {
+                    .child(if !empty && focused {
                         div().w(px(1.2)).h(px(14.)).bg(accent).ml(px(1.))
                     } else {
                         div()

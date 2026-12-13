@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::model::{
-    Account, Habit, HabitLog, MoodEntry, Profile, Project, Snapshot, Status, TaskItem, TaskPriority,
-    TimeEntry, TrashItem, TrashKind, Workspace,
+    Account, Attachment, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, Profile, Project,
+    ReadingItem, ReadingList, Snapshot, Status, TaskItem, TaskPriority, TimeEntry, TrashItem,
+    TrashKind, Workspace,
 };
 
 const SCHEMA: &str = r#"
@@ -91,6 +92,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     time_label  TEXT NOT NULL DEFAULT '',
     note        TEXT NOT NULL DEFAULT '',
     position    INTEGER NOT NULL DEFAULT 0,
+    pinned      INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
     done_at     TEXT
@@ -176,6 +178,67 @@ CREATE TABLE IF NOT EXISTS task_time (
 );
 CREATE INDEX IF NOT EXISTS idx_task_time_account ON task_time(account_id);
 CREATE INDEX IF NOT EXISTS idx_task_time_task ON task_time(task_id);
+
+-- Saving things to read, grouped into lists that can also be created by the
+-- browser extension through the local bridge.
+CREATE TABLE IF NOT EXISTS reading_lists (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    name        TEXT NOT NULL,
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reading_items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    list_id     INTEGER REFERENCES reading_lists(id) ON DELETE SET NULL,
+    title       TEXT NOT NULL,
+    url         TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    read        INTEGER NOT NULL DEFAULT 0,
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    UNIQUE(account_id, list_id, url)
+);
+CREATE INDEX IF NOT EXISTS idx_reading_items_list ON reading_items(list_id);
+
+-- Journeys are timelines of things done: a collection with dated entries.
+CREATE TABLE IF NOT EXISTS journeys (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    name        TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    color       TEXT NOT NULL DEFAULT 'accent',
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS journey_entries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    journey_id  INTEGER NOT NULL REFERENCES journeys(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    url         TEXT NOT NULL DEFAULT '',
+    happened_on TEXT NOT NULL,
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_journey_entries ON journey_entries(journey_id, happened_on);
+
+-- Optional files. Tasks attach generally; habits attach to one day; moods
+-- attach to the entry (which already has a day).
+CREATE TABLE IF NOT EXISTS attachments (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    kind        TEXT NOT NULL,
+    owner_id    INTEGER NOT NULL,
+    day         TEXT NOT NULL DEFAULT '',
+    name        TEXT NOT NULL,
+    file        TEXT NOT NULL,
+    size        INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_owner ON attachments(kind, owner_id, day);
 "#;
 
 pub struct Database {
@@ -270,7 +333,7 @@ impl Database {
     /// losing data. The link tables become the truth; the old *_id columns are
     /// kept as a mirror so nothing that reads them breaks.
     fn migrate(&mut self) -> Result<()> {
-        let columns: [(&str, &str); 17] = [
+        let columns: [(&str, &str); 18] = [
             ("tasks", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("profiles", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("workspaces", "account_id INTEGER NOT NULL DEFAULT 1"),
@@ -288,6 +351,7 @@ impl Database {
             ("habits", "reminder TEXT NOT NULL DEFAULT ''"),
             ("habits", "reminder_days INTEGER NOT NULL DEFAULT 127"),
             ("habits", "last_notified TEXT NOT NULL DEFAULT ''"),
+            ("tasks", "pinned INTEGER NOT NULL DEFAULT 0"),
         ];
         for (table, decl) in columns {
             let mut present = false;
@@ -1254,13 +1318,22 @@ impl Database {
             }
         }
 
-        let mut stmt = self.conn.prepare(
+        let pinned_first = self
+            .get_setting("pinned_first")
+            .map(|value| value != "0")
+            .unwrap_or(true);
+        let order = if pinned_first {
+            "t.pinned DESC, t.position, t.id"
+        } else {
+            "t.position, t.id"
+        };
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT t.id,t.parent_id,t.title,t.description,t.status,t.priority,t.time_label,t.note,
-                    t.position,t.created_at,t.updated_at,t.done_at
+                    t.position,t.created_at,t.updated_at,t.done_at,t.pinned
              FROM tasks t
              WHERE t.account_id = ?1
-             ORDER BY t.position, t.id",
-        )?;
+             ORDER BY {order}",
+        ))?;
         let rows = stmt.query_map(params![account], |r| {
             let id: i64 = r.get(0)?;
             let projects: Vec<String> = project_names.get(&id).cloned().unwrap_or_default();
@@ -1277,6 +1350,7 @@ impl Database {
                 time_label: r.get(6)?,
                 note: r.get(7)?,
                 position: r.get(8)?,
+                pinned: r.get::<_, i64>(12)? != 0,
                 created_at: r.get(9)?,
                 updated_at: r.get(10)?,
                 done_at: r.get(11)?,
@@ -1501,6 +1575,389 @@ impl Database {
     }
 
     // ---------------------------------------------------------------- create
+
+    // ------------------------------------------------------------ reading list
+
+    pub fn reading_lists(&self, account: i64) -> Result<Vec<ReadingList>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, position, created_at FROM reading_lists
+             WHERE account_id = ?1 ORDER BY position, id",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(ReadingList {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                position: r.get(2)?,
+                created_at: r.get(3)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn ensure_reading_list(&self, account: i64) -> Result<i64> {
+        if let Some(list) = self.reading_lists(account)?.first() {
+            return Ok(list.id);
+        }
+        self.create_reading_list(account, "Inbox")
+    }
+
+    pub fn create_reading_list(&self, account: i64, name: &str) -> Result<i64> {
+        let position = self.next_position("reading_lists", account)?;
+        self.conn.execute(
+            "INSERT INTO reading_lists (account_id, name, position, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![account, name.trim(), position, now_stamp()],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn rename_reading_list(&self, id: i64, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE reading_lists SET name=?1 WHERE id=?2",
+            params![name.trim(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_reading_list(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM reading_lists WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn reading_items(&self, account: i64, list: Option<i64>) -> Result<Vec<ReadingItem>> {
+        let sql = if list.is_some() {
+            "SELECT id, list_id, title, url, note, read, created_at FROM reading_items
+             WHERE account_id=?1 AND list_id=?2 ORDER BY read, created_at DESC, id DESC"
+        } else {
+            "SELECT id, list_id, title, url, note, read, created_at FROM reading_items
+             WHERE account_id=?1 ORDER BY read, created_at DESC, id DESC"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let collect = |row: &rusqlite::Row| -> rusqlite::Result<ReadingItem> {
+            Ok(ReadingItem {
+                id: row.get(0)?,
+                list_id: row.get(1)?,
+                title: row.get(2)?,
+                url: row.get(3)?,
+                note: row.get(4)?,
+                read: row.get::<_, i64>(5)? != 0,
+                created_at: row.get(6)?,
+            })
+        };
+        let mut out = Vec::new();
+        match list {
+            Some(list) => {
+                let rows = stmt.query_map(params![account, list], |r| collect(r))?;
+                out.extend(rows.flatten());
+            }
+            None => {
+                let rows = stmt.query_map(params![account], |r| collect(r))?;
+                out.extend(rows.flatten());
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn add_reading_item(
+        &self,
+        account: i64,
+        list: Option<i64>,
+        title: &str,
+        url: &str,
+        note: &str,
+    ) -> Result<i64> {
+        let position = self.next_position("reading_items", account)?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO reading_items
+                (account_id, list_id, title, url, note, read, position, created_at)
+             VALUES (?1,?2,?3,?4,?5,0,?6,?7)",
+            params![
+                account,
+                list,
+                title.trim(),
+                url.trim(),
+                note.trim(),
+                position,
+                now_stamp()
+            ],
+        )?;
+        let id: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM reading_items WHERE account_id=?1 AND list_id IS ?2 AND url=?3",
+                params![account, list, url.trim()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(id.unwrap_or(0))
+    }
+
+    pub fn set_reading_read(&self, id: i64, read: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE reading_items SET read=?1 WHERE id=?2",
+            params![if read { 1 } else { 0 }, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_reading_item(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM reading_items WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- journeys
+
+    pub fn journeys(&self, account: i64) -> Result<Vec<Journey>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, note, color, created_at FROM journeys
+             WHERE account_id=?1 ORDER BY position, id",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(Journey {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                note: r.get(2)?,
+                color: r.get(3)?,
+                created_at: r.get(4)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn create_journey(&self, account: i64, name: &str, note: &str) -> Result<i64> {
+        let position = self.next_position("journeys", account)?;
+        self.conn.execute(
+            "INSERT INTO journeys (account_id, name, note, color, position, created_at)
+             VALUES (?1,?2,?3,'accent',?4,?5)",
+            params![account, name.trim(), note.trim(), position, now_stamp()],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_journey(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM journeys WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn journey_entries(&self, account: i64, journey: Option<i64>) -> Result<Vec<JourneyEntry>> {
+        let sql = if journey.is_some() {
+            "SELECT id, journey_id, title, note, url, happened_on, created_at
+             FROM journey_entries WHERE account_id=?1 AND journey_id=?2
+             ORDER BY happened_on DESC, id DESC"
+        } else {
+            "SELECT id, journey_id, title, note, url, happened_on, created_at
+             FROM journey_entries WHERE account_id=?1
+             ORDER BY happened_on DESC, id DESC"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let collect = |row: &rusqlite::Row| -> rusqlite::Result<JourneyEntry> {
+            Ok(JourneyEntry {
+                id: row.get(0)?,
+                journey_id: row.get(1)?,
+                title: row.get(2)?,
+                note: row.get(3)?,
+                url: row.get(4)?,
+                happened_on: row.get(5)?,
+                created_at: row.get(6)?,
+            })
+        };
+        let mut out = Vec::new();
+        match journey {
+            Some(id) => {
+                let rows = stmt.query_map(params![account, id], |r| collect(r))?;
+                out.extend(rows.flatten());
+            }
+            None => {
+                let rows = stmt.query_map(params![account], |r| collect(r))?;
+                out.extend(rows.flatten());
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn add_journey_entry(
+        &self,
+        account: i64,
+        journey: i64,
+        title: &str,
+        note: &str,
+        url: &str,
+        day: &str,
+    ) -> Result<i64> {
+        let position = self.next_position("journey_entries", account)?;
+        self.conn.execute(
+            "INSERT INTO journey_entries
+                (account_id, journey_id, title, note, url, happened_on, position, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![
+                account,
+                journey,
+                title.trim(),
+                note.trim(),
+                url.trim(),
+                day,
+                position,
+                now_stamp()
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_journey_entry(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM journey_entries WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    // -------------------------------------------------------------- attachments
+
+    pub fn attachments_dir(&self) -> PathBuf {
+        self.path
+            .parent()
+            .map(|p| p.join("attachments"))
+            .unwrap_or_else(|| PathBuf::from("attachments"))
+    }
+
+    pub fn add_attachment(
+        &self,
+        account: i64,
+        kind: &str,
+        owner: i64,
+        day: &str,
+        source: &Path,
+    ) -> Result<Attachment> {
+        let dir = self.attachments_dir();
+        std::fs::create_dir_all(&dir)?;
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "attachment".into());
+        let safe: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let stamp = Local::now().timestamp_nanos_opt().unwrap_or(0);
+        let file = format!("{stamp}-{safe}");
+        let target = dir.join(&file);
+        std::fs::copy(source, &target)?;
+        let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+        self.conn.execute(
+            "INSERT INTO attachments
+                (account_id, kind, owner_id, day, name, file, size, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![account, kind, owner, day, name, file, size as i64, now_stamp()],
+        )?;
+        Ok(Attachment {
+            id: self.conn.last_insert_rowid(),
+            kind: kind.into(),
+            owner_id: owner,
+            day: day.into(),
+            name,
+            file,
+            size,
+            created_at: now_stamp(),
+        })
+    }
+
+    pub fn attachments(
+        &self,
+        account: i64,
+        kind: &str,
+        owner: i64,
+        day: Option<&str>,
+    ) -> Result<Vec<Attachment>> {
+        let sql = if day.is_some() {
+            "SELECT id, kind, owner_id, day, name, file, size, created_at
+             FROM attachments WHERE account_id=?1 AND kind=?2 AND owner_id=?3 AND day=?4
+             ORDER BY id"
+        } else {
+            "SELECT id, kind, owner_id, day, name, file, size, created_at
+             FROM attachments WHERE account_id=?1 AND kind=?2 AND owner_id=?3
+             ORDER BY id"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let collect = |row: &rusqlite::Row| -> rusqlite::Result<Attachment> {
+            Ok(Attachment {
+                id: row.get(0)?,
+                kind: row.get(1)?,
+                owner_id: row.get(2)?,
+                day: row.get(3)?,
+                name: row.get(4)?,
+                file: row.get(5)?,
+                size: row.get::<_, i64>(6)? as u64,
+                created_at: row.get(7)?,
+            })
+        };
+        let mut out = Vec::new();
+        match day {
+            Some(day) => {
+                let rows = stmt.query_map(params![account, kind, owner, day], |r| collect(r))?;
+                out.extend(rows.flatten());
+            }
+            None => {
+                let rows = stmt.query_map(params![account, kind, owner], |r| collect(r))?;
+                out.extend(rows.flatten());
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn attachment_path(&self, attachment: &Attachment) -> PathBuf {
+        self.attachments_dir().join(&attachment.file)
+    }
+
+    pub fn delete_attachment(&self, id: i64) -> Result<()> {
+        let file: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT file FROM attachments WHERE id=?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(file) = file {
+            let _ = std::fs::remove_file(self.attachments_dir().join(file));
+        }
+        self.conn
+            .execute("DELETE FROM attachments WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    // -------------------------------------------------------------- pins/bridge
+
+    pub fn set_task_pinned(&self, id: i64, pinned: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET pinned=?1, updated_at=?2 WHERE id=?3",
+            params![if pinned { 1 } else { 0 }, now_stamp(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn pinned_first(&self) -> bool {
+        self.get_setting("pinned_first")
+            .map(|value| value != "0")
+            .unwrap_or(true)
+    }
+
+    pub fn bridge_token(&self) -> String {
+        if let Some(token) = self.get_setting("bridge_token") {
+            if !token.is_empty() {
+                return token;
+            }
+        }
+        let token = random_salt();
+        self.set_setting("bridge_token", &token);
+        token
+    }
 
     fn next_position(&self, table: &str, account: i64) -> Result<i64> {
         let sql = format!(

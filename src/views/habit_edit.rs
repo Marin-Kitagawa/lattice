@@ -319,6 +319,21 @@ impl Lattice {
                 )),
         );
 
+        let attachment_day = self
+            .habit_editor
+            .as_ref()
+            .and_then(|editor| editor.editing_day.clone())
+            .unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
+        if let Some(habit_id) = id_opt {
+            body = body.child(self.attachment_section(
+                "habit",
+                habit_id,
+                Some(&attachment_day),
+                window,
+                cx,
+            ));
+        }
+
         let footer = div()
             .flex()
             .items_center()
@@ -891,13 +906,21 @@ impl Lattice {
         let focused = handle.is_focused(window);
         let empty = value.trim().is_empty();
 
+        let caret = || div().w(px(1.2)).h(px(size)).bg(c(pal.accent));
         let mut text_col = div().flex().flex_col();
         for line in value.split('\n') {
             text_col = text_col.child(
                 div()
+                    .flex()
+                    .items_center()
                     .min_h(px(size * 1.45))
                     .text_size(px(size))
                     .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
+                    .child(if empty && focused && line.is_empty() {
+                        caret()
+                    } else {
+                        div()
+                    })
                     .child(if line.is_empty() && value.is_empty() {
                         placeholder.to_string()
                     } else if line.is_empty() {
@@ -907,8 +930,8 @@ impl Lattice {
                     }),
             );
         }
-        if focused {
-            text_col = text_col.child(div().w(px(1.2)).h(px(size)).bg(c(pal.accent)));
+        if focused && !empty {
+            text_col = text_col.child(caret());
         }
 
         let mut boxed = div()

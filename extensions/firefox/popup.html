@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Save to Lattice</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon48.png" alt="" />
+      <div>
+        <h1>Lattice</h1>
+        <p>save this page</p>
+      </div>
+    </header>
+    <main>
+      <div class="page">
+        <div class="title" id="pageTitle">Loading…</div>
+        <div class="url" id="pageUrl"></div>
+      </div>
+
+      <div class="modes">
+        <button id="modeReading" class="active" type="button">Reading list</button>
+        <button id="modeJourney" type="button">Journey</button>
+      </div>
+
+      <div>
+        <label id="targetLabel">Reading list</label>
+        <select id="target"></select>
+        <input id="newName" type="text" placeholder="or type a new name…" hidden />
+      </div>
+
+      <div>
+        <label for="note">Note · optional</label>
+        <textarea id="note" placeholder="Why it is worth keeping"></textarea>
+      </div>
+
+      <div class="actions">
+        <button id="save" type="button">Save to Lattice</button>
+      </div>
+      <div id="status"></div>
+
+      <details id="settingsBox">
+        <summary>Bridge settings</summary>
+        <div class="settings">
+          <div>
+            <label for="base">Bridge URL</label>
+            <input id="base" type="text" value="http://127.0.0.1:47822" />
+          </div>
+          <div>
+            <label for="token">Extension token</label>
+            <input id="token" type="text" placeholder="copy it from Reading → Browser extension" />
+          </div>
+          <div class="row">
+            <button id="saveSettings" type="button">Save settings</button>
+          </div>
+          <p class="hint">Lattice must be running. The token is under Reading → Browser extension.</p>
+        </div>
+      </details>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

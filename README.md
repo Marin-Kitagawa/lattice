@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.6.2-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.7.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -31,15 +31,21 @@
 - [The shape of the app](#the-shape-of-the-app)
 - [One ledger, many memberships](#one-ledger-many-memberships)
 - [Quick start](#quick-start)
-- [The nine pages](#the-nine-pages)
+- [The eleven pages](#the-eleven-pages)
 - [Tasks, in full](#tasks-in-full)
 - [The board](#the-board)
 - [Habits](#habits)
 - [Mood](#mood)
+- [Reading list](#reading-list)
+- [Journeys](#journeys)
+- [Browser extension](#browser-extension)
+- [Pins and preferences](#pins-and-preferences)
+- [Attachments](#attachments)
 - [Insights](#insights)
 - [Structure and Trash](#structure-and-trash)
 - [Accounts, security and the Profile page](#accounts-security-and-the-profile-page)
 - [Backups and direct cloud sync](#backups-and-direct-cloud-sync)
+- [Automatic updates](#automatic-updates)
 - [Two skins](#two-skins)
 - [Build, release and Android](#build-release-and-android)
 - [Where the data lives](#where-the-data-lives)
@@ -60,17 +66,20 @@ draft, filter and timer; one `Database` owns SQLite.
   <img src="assets/diagrams/architecture.svg" alt="Architecture diagram: GPUI window, state, SQLite, snapshots and cloud APIs" width="100%">
 </p>
 
-- **Shell → nine views.** A sidebar (profiles, workspaces, projects, navigation, counts), a top bar
+- **Shell → eleven views.** A sidebar (profiles, workspaces, projects, navigation, counts), a top bar
   (search, page-aware *New* button), a main column, and a right rail (mood, habit ledger, rhythm,
   status mix).
 - **One in-memory state.** Editing drafts, the tag picker, kanban drag state, time timers,
   reminders and every mutation live in `Lattice`. Views read it; they never own it.
-- **One SQLite file.** Tasks, tags, projects, habits, habit logs, moods, time entries, settings and
-  trash all live in `lattice.db`, with foreign keys and transactions on.
+- **One SQLite file.** Tasks, tags, projects, habits, habit logs, moods, reading lists, journeys,
+  attachments, time entries, settings and trash all live in `lattice.db`, with foreign keys and
+  transactions on.
 - **Snapshots.** `VACUUM INTO` writes a consistent copy into `backups/` while the app keeps
   running. A restore always takes a fresh safety snapshot first.
 - **Optional cloud.** Google Drive, OneDrive and Dropbox are reached directly through their REST
   APIs with `curl`; WebDAV and plain folders remain available as a no-account fallback.
+- **Self-updating.** Lattice checks GitHub releases once a day and can download, replace and
+  restart itself from the Profile page.
 
 ---
 
@@ -97,6 +106,14 @@ the database keeps the joins in explicit tables.
 
 Each account keeps a default profile (**Personal**), default workspace (**Everyday**) and default
 project, so the first thing you write never asks you to configure an org chart first.
+
+<p align="center">
+  <img src="assets/diagrams/library-model.svg" alt="Reading lists, journeys and optional attachments data model" width="100%">
+</p>
+
+The library is deliberately separate from the task tree: reading lists and journeys are calm
+collections with their own dated rows, while attachments are optional files that point at a task,
+a habit day or a mood entry.
 
 ### Deleting is reversible
 
@@ -137,7 +154,7 @@ The window opens at 1464 × 944 logical pixels and is usable from 1380 × 880. L
 
 ---
 
-## The nine pages
+## The eleven pages
 
 Every page shares the shell: navigation and org chips on the left, search and a page-aware action
 on top, the right rail for mood/habits/status, and a bottom status line (`saved locally · version ·
@@ -189,6 +206,22 @@ A single feeling, timestamped, with an optional sentence and an optional SVG mar
 holds six core moods; **ALL 78 MOODS** opens the searchable picker. The month's weather line,
 distribution bars, and recent entries (each with a pencil to re-open it) sit below.
 
+### Reading list
+
+<p align="center"><img src="assets/screenshots/reading.png" alt="Reading list page" width="100%"></p>
+
+A queue of pages worth coming back to. Lists sit on the left (Inbox by default), saved links on
+the right; each row can be marked read, opened in the browser, or removed. The page also holds the
+extension bridge token and the `New link` composer.
+
+### Journeys
+
+<p align="center"><img src="assets/screenshots/journeys.png" alt="Journeys page with dated moments" width="100%"></p>
+
+A journey is a collection with a timeline: a name, a start date, and moments with a day, a note
+and an optional link. Days sort newest first; each moment can be opened or removed. Use journeys
+for trips, projects, seasons of a life — anything that reads as a sequence rather than a checklist.
+
 ### Insights
 
 <p align="center"><img src="assets/screenshots/insights.png" alt="Insights page with all 22 status counts" width="100%"></p>
@@ -222,6 +255,46 @@ and sign out. The lower half of the same page:
 <p align="center"><img src="assets/screenshots/profile-backups.png" alt="Profile page showing cloud, backup list and folder sync" width="100%"></p>
 
 ---
+
+## Browser extension
+
+<p align="center"><img src="assets/diagrams/browser-bridge.svg" alt="Chrome and Firefox talk to a localhost bridge that writes into Lattice's SQLite file" width="100%"></p>
+
+The `extensions/` folder contains a **Manifest V3 Chrome/Edge/Brave** popup and a **Manifest V2
+Firefox** popup. Save the current page to a reading list or a journey, or create a new list or
+journey from the popup.
+
+1. Open **Reading** in Lattice and copy the token from **Browser extension**. The bridge listens on
+   `127.0.0.1:47822`.
+2. Load `extensions/chrome` unpacked at `chrome://extensions` (Developer mode), or load
+   `extensions/firefox/manifest.json` as a temporary add-on at `about:debugging`.
+3. Paste the token into the popup's **Bridge settings** and save.
+
+The bridge is a small local HTTP server owned by the app. It accepts `GET /state`, `POST /save`,
+`POST /list` and `POST /journey`, allows only the configured token header, answers CORS preflights,
+and binds to loopback only. Full install notes live in [`extensions/README.md`](extensions/README.md).
+
+## Pins and preferences
+
+- A pin toggle sits on every task row and in the task editor footer.
+- **Profile → Preferences → PINNED FIRST** sorts pinned tasks above the rest in Tasks, Today and the
+  board. Turn it off to keep manual positions.
+- Pinning is stored on the task row (`pinned`), not in a separate list, so it survives snapshots,
+  restores and account moves.
+
+## Attachments
+
+Attachments are optional local files:
+
+- **Tasks** attach files to the task itself.
+- **Habits** attach files to the selected day in the habit editor's month calendar.
+- **Moods** attach files to that mood entry.
+
+`ADD FILE` opens the native picker, copies the file into `attachments/` beside the database, and
+stores name, size, relative file, kind, owner and day. Files can be opened with the OS handler or
+removed from the row. Nothing is uploaded anywhere.
+
+<p align="center"><img src="assets/screenshots/task-attachments.png" alt="Task editor attachments section" width="100%"></p>
 
 ## Tasks, in full
 
@@ -474,6 +547,22 @@ The **Folder sync** card remains for a cloud client you already run or a WebDAV 
 
 ---
 
+## Automatic updates
+
+Once a day, Lattice asks the GitHub Releases API for the newest tag and compares it with its own
+version. **Profile → Updates** shows the current version, the newest release, its notes and asset
+size. `INSTALL UPDATE` downloads the platform asset, unpacks it, and hands the swap to a tiny
+restart helper:
+
+- Windows: a detached `restart.cmd` waits for the process to exit, moves the new `lattice.exe`
+  over the old one, and starts it again.
+- Linux/macOS: the new binary is staged beside the old one, permissions are set, the old path is
+  atomically replaced, and the app relaunches.
+
+Nothing is installed silently: the check is automatic, the install is one deliberate click. The
+executable must live in a writable folder (a portable folder, not Program Files). `CHECK AGAIN`
+and automatic checks share the same code path.
+
 ## Two skins
 
 Both skins are complete palettes, not filters. Switch with the pill at the bottom of the sidebar;
@@ -560,6 +649,10 @@ full steps (F-Droid packages, libraries, `/sdcard` binding, Vulkan notes) are in
 | Skin | `settings.skin` |
 | Cloud tokens | `settings.cloud` |
 | Folder/WebDAV config | `settings.sync` |
+| Extension token | `settings.bridge_token` |
+| Pinned-first preference | `settings.pinned_first` |
+| Last update check | `settings.update_checked` |
+| Attachments | `attachments/` beside the database (rows in `attachments`) |
 | Board columns | `settings.board_all_v2_<account>` (one-time migration to all 22) |
 
 The database is a normal SQLite file: back it up by copying it, inspect it with any SQLite tool,
@@ -578,13 +671,19 @@ clean move.
 | `src/db.rs` | schema, migrations, seeds, M:N helpers, trash, snapshots |
 | `src/model.rs` | domain types: statuses, tasks, habits, moods |
 | `src/cloud.rs` | direct Drive / Graph / Dropbox REST calls and token renewal |
+| `src/bridge.rs` | token-guarded localhost bridge for the browser extensions |
+| `src/files.rs` | native file picker, opener and size formatting |
+| `src/update.rs` | GitHub release check, download, unpack and self-replace |
 | `src/theme.rs` | both palettes and semantic roles |
 | `src/charts.rs` | canvas charts |
 | `src/icons.rs` | inline SVG icons |
-| `src/views/` | today, tasks, board, habits, mood, insights, structure, trash, profile, auth, editors |
-| `assets/diagrams/` | the two SVG diagrams above |
+| `src/views/` | today, tasks, board, habits, mood, reading, journeys, insights, structure, trash, profile, auth, editors |
+| `assets/diagrams/` | the four SVG diagrams above |
 | `assets/brand/` | the Lattice mark (PNG + Windows ICO) |
 | `assets/screenshots/` | every screenshot in this README |
+| `extensions/chrome/` | Manifest V3 popup |
+| `extensions/firefox/` | Manifest V2 popup |
+| `extensions/README.md` | install and token instructions |
 | `mockups/` | the HTML design studies the two skins came from |
 | `tools/` | PowerShell screenshot/click/type helpers and `dbq.py` |
 | `.github/workflows/` | Windows, Linux, macOS and Android release pipelines |

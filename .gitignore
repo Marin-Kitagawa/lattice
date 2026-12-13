@@ -7,6 +7,10 @@
 *.db-wal
 .lattice-write-probe
 
+# Local attachment and snapshot folders when running beside the source
+/attachments/
+/backups/
+
 # Local QA screenshots and logs
 /shots/
 *.log

@@ -3,14 +3,17 @@
 #![allow(dead_code)]
 
 mod app;
+mod bridge;
 mod charts;
 mod cloud;
 mod db;
+mod files;
 mod fonts;
 mod icons;
 mod model;
 mod state;
 mod theme;
+mod update;
 mod views;
 
 use gpui_kit::*;

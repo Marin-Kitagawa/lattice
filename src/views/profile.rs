@@ -4,6 +4,7 @@ use crate::cloud;
 use crate::icons;
 use crate::state::*;
 use crate::theme::{a, c};
+use crate::update;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -186,6 +187,175 @@ impl Lattice {
             );
         }
         col = col.child(stat_row);
+
+        // preferences
+        col = col.child(
+            self.panel()
+                .p(px(if brass { 16. } else { 18. }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(self.t("Preferences", 14.0, c(pal.text)))
+                                .child(self.mono(
+                                    "PINNED TASKS RISE TO THE TOP OF LISTS",
+                                    if brass { 6.5 } else { 7.5 },
+                                    c(pal.text_3),
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .px(px(10.))
+                                .py(px(6.))
+                                .rounded(px(if brass { 0. } else { 999. }))
+                                .border_1()
+                                .border_color(if self.pinned_first {
+                                    c(pal.accent)
+                                } else {
+                                    c(pal.line_2)
+                                })
+                                .bg(if self.pinned_first {
+                                    a(pal.accent, 0.08)
+                                } else {
+                                    a(0x000000, 0.0)
+                                })
+                                .cursor_pointer()
+                                .child(icons::icon("pin", 10.0, if self.pinned_first {
+                                    c(pal.accent)
+                                } else {
+                                    c(pal.text_3)
+                                }))
+                                .child(self.mono(
+                                    if self.pinned_first { "PINNED FIRST · ON" } else { "PINNED FIRST · OFF" },
+                                    if brass { 6.5 } else { 7.5 },
+                                    if self.pinned_first {
+                                        c(pal.accent)
+                                    } else {
+                                        c(pal.text_2)
+                                    },
+                                ))
+                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                    this.set_pinned_first(!this.pinned_first, cx)
+                                })),
+                        ),
+                ),
+        );
+
+        // updates
+        let mut update_body = div().flex().flex_col().gap(px(8.));
+        if let Some(update) = self.available_update.clone() {
+            let notes = update
+                .notes
+                .replace(['\r', '\n'], " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let notes = if notes.chars().count() > 260 {
+                format!("{}…", notes.chars().take(260).collect::<String>())
+            } else {
+                notes
+            };
+            update_body = update_body
+                .child(self.t(
+                    format!("v{} is available", update.version),
+                    15.0,
+                    c(pal.text),
+                ))
+                .child(self.mono(
+                    format!(
+                        "{} · {}",
+                        update.asset,
+                        fmt_bytes(update.size)
+                    ),
+                    if brass { 6.5 } else { 7.5 },
+                    c(pal.text_3),
+                ));
+            if !notes.is_empty() {
+                update_body = update_body.child(self.t(notes, 10.5, c(pal.text_2)));
+            }
+            update_body = update_body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(self.profile_action(
+                        if self.update_busy {
+                            "DOWNLOADING…"
+                        } else {
+                            "INSTALL UPDATE"
+                        },
+                        true,
+                        {
+                            move |this: &mut Self, cx: &mut Context<Self>| this.install_update(cx)
+                        },
+                        cx,
+                    ))
+                    .child(self.profile_action("CHECK AGAIN", false, {
+                        move |this: &mut Self, cx: &mut Context<Self>| {
+                            this.check_for_updates(cx)
+                        }
+                    }, cx)),
+            );
+        } else {
+            update_body = update_body
+                .child(self.t(
+                    format!("Lattice v{}", update::VERSION),
+                    15.0,
+                    c(pal.text),
+                ))
+                .child(self.mono(
+                    "STABLE RELEASES · GITHUB.COM/MARIN-KITAGAWA/LATTICE",
+                    if brass { 6.5 } else { 7.5 },
+                    c(pal.text_3),
+                ))
+                .child(
+                    div().flex().child(self.profile_action(
+                        if self.update_busy {
+                            "CHECKING…"
+                        } else {
+                            "CHECK FOR UPDATES"
+                        },
+                        true,
+                        {
+                            move |this: &mut Self, cx: &mut Context<Self>| {
+                                this.check_for_updates(cx)
+                            }
+                        },
+                        cx,
+                    )),
+                )
+        }
+        if let Some(note) = &self.update_note {
+            update_body = update_body.child(self.mono(
+                note.clone(),
+                if brass { 6.5 } else { 7.5 },
+                c(pal.text_3),
+            ));
+        }
+        col = col.child(
+            self.panel()
+                .p(px(if brass { 18. } else { 20. }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(self.t("Updates", 15.0, c(pal.text)))
+                        .child(self.mono(
+                            "FROM GITHUB RELEASES · CHECKS ONCE A DAY",
+                            if brass { 6.5 } else { 7.5 },
+                            c(pal.text_3),
+                        )),
+                )
+                .child(div().pt(px(10.)).child(update_body)),
+        );
 
         // direct cloud
         let mut providers = div().flex().flex_wrap().gap(px(5.));

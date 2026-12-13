@@ -545,12 +545,17 @@ impl Lattice {
                     .items_center()
                     .text_size(px(if brass { 11. } else { 12. }))
                     .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
+                    .child(if empty && focused {
+                        div().w(px(1.2)).h(px(13.)).bg(accent).ml(px(1.))
+                    } else {
+                        div()
+                    })
                     .child(if empty {
                         placeholder.into()
                     } else {
                         value
                     })
-                    .child(if focused {
+                    .child(if !empty && focused {
                         div().w(px(1.2)).h(px(13.)).bg(accent).ml(px(1.))
                     } else {
                         div()

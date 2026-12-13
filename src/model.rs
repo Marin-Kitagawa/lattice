@@ -402,6 +402,7 @@ pub struct TaskItem {
     pub time_label: String,
     pub note: String,
     pub position: i64,
+    pub pinned: bool,
     pub created_at: String,
     pub updated_at: String,
     pub done_at: Option<String>,
@@ -732,6 +733,57 @@ pub const MOODS: [MoodDef; 78] = [
     MoodDef { key: "vulnerable", emoji: "🫂", label: "vulnerable", score: 3.0, line: "Open.", category: "Complex" },
     MoodDef { key: "surprised", emoji: "😲", label: "surprised", score: 4.0, line: "Didn't see that.", category: "Complex" },
 ];
+
+#[derive(Clone, Debug)]
+pub struct ReadingList {
+    pub id: i64,
+    pub name: String,
+    pub position: i64,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReadingItem {
+    pub id: i64,
+    pub list_id: Option<i64>,
+    pub title: String,
+    pub url: String,
+    pub note: String,
+    pub read: bool,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Journey {
+    pub id: i64,
+    pub name: String,
+    pub note: String,
+    pub color: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct JourneyEntry {
+    pub id: i64,
+    pub journey_id: i64,
+    pub title: String,
+    pub note: String,
+    pub url: String,
+    pub happened_on: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Attachment {
+    pub id: i64,
+    pub kind: String,
+    pub owner_id: i64,
+    pub day: String,
+    pub name: String,
+    pub file: String,
+    pub size: u64,
+    pub created_at: String,
+}
 
 pub fn mood_def(key: &str) -> MoodDef {
     MOODS

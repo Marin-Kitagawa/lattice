@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="bridge-title bridge-desc">
+  <title id="bridge-title">The browser extension writes into the same local ledger</title>
+  <desc id="bridge-desc">Chrome and Firefox popups call a token-guarded localhost bridge, which inserts reading items and journey entries into the same SQLite file the app reads.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#6E5B4C"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#A85233"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="540" fill="#FBF3E9"/>
+
+  <text x="32" y="30" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" letter-spacing="0.18em">BROWSER BRIDGE · LATTICE</text>
+  <text x="32" y="58" fill="#372A22" font-family="'Instrument Serif',Georgia,serif" font-size="28">The browser writes into the same ledger.</text>
+  <text x="928" y="34" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" text-anchor="end">LOCALHOST ONLY · TOKEN GUARDED</text>
+
+  <!-- zones -->
+  <g>
+    <rect x="32" y="112" width="252" height="300" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
+    <rect x="40" y="116" width="64" height="13" rx="2" fill="#FBF3E9"/>
+    <text x="43" y="126" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">BROWSER</text>
+
+    <rect x="332" y="178" width="286" height="184" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
+    <rect x="340" y="182" width="54" height="13" rx="2" fill="#FBF3E9"/>
+    <text x="343" y="192" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">LOCALHOST</text>
+
+    <rect x="662" y="100" width="266" height="336" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
+    <rect x="670" y="104" width="46" height="13" rx="2" fill="#FBF3E9"/>
+    <text x="673" y="114" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">LATTICE</text>
+  </g>
+
+  <!-- connectors -->
+  <g fill="none" stroke="#6E5B4C" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M256,204 H306 Q314,204 314,212 V242 Q314,250 322,250 H356" marker-end="url(#arrow)"/>
+    <path d="M256,344 H306 Q314,344 314,336 V308 Q314,300 322,300 H356" marker-end="url(#arrow)"/>
+    <path d="M586,270 H630 Q638,270 638,262 V213 Q638,205 646,205 H686" stroke="#A85233" marker-end="url(#arrow-accent)"/>
+    <path d="M795,260 V320" marker-end="url(#arrow)"/>
+  </g>
+
+  <!-- labels -->
+  <g>
+    <rect x="260" y="214" width="44" height="14" rx="2" fill="#FBF3E9"/>
+    <text x="264" y="225" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5" letter-spacing="0.06em">FETCH</text>
+
+    <rect x="590" y="232" width="64" height="14" rx="2" fill="#FBF3E9"/>
+    <text x="594" y="243" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5" letter-spacing="0.06em">INSERT</text>
+
+    <rect x="803" y="278" width="38" height="14" rx="2" fill="#FBF3E9"/>
+    <text x="807" y="289" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5" letter-spacing="0.06em">READ</text>
+  </g>
+
+  <!-- nodes -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="56" y="160" width="200" height="88" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <rect x="66" y="170" width="50" height="12" rx="2" fill="#F6ECDF"/>
+    <text x="70" y="179" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">CHROME</text>
+    <text x="66" y="198" fill="#372A22" font-size="12.5" font-weight="600">Chrome popup</text>
+    <text x="66" y="214" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">current tab · list · journey</text>
+    <text x="66" y="228" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">Manifest V3</text>
+
+    <rect x="56" y="300" width="200" height="88" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <rect x="66" y="310" width="50" height="12" rx="2" fill="#F6ECDF"/>
+    <text x="70" y="319" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">FIREFOX</text>
+    <text x="66" y="338" fill="#372A22" font-size="12.5" font-weight="600">Firefox popup</text>
+    <text x="66" y="354" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">current tab · list · journey</text>
+    <text x="66" y="368" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">Manifest V2</text>
+
+    <rect x="356" y="220" width="230" height="100" rx="6" fill="rgba(168,82,51,0.08)" stroke="#A85233"/>
+    <rect x="366" y="230" width="52" height="12" rx="2" fill="#FBF3E9"/>
+    <text x="370" y="239" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">BRIDGE</text>
+    <text x="366" y="258" fill="#372A22" font-size="12.5" font-weight="600">Local HTTP bridge</text>
+    <text x="366" y="274" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">127.0.0.1:47822 · token</text>
+    <text x="366" y="288" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">/state · /save · /list · /journey</text>
+
+    <rect x="686" y="150" width="218" height="110" rx="6" fill="rgba(168,82,51,0.08)" stroke="#A85233"/>
+    <rect x="696" y="160" width="50" height="12" rx="2" fill="#FBF3E9"/>
+    <text x="700" y="169" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">SQLITE</text>
+    <text x="696" y="188" fill="#372A22" font-size="12.5" font-weight="600">lattice.db</text>
+    <text x="696" y="204" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">reading_lists · reading_items</text>
+    <text x="696" y="218" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">journeys · journey_entries</text>
+    <text x="696" y="232" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">attachments · tasks · habits</text>
+
+    <rect x="686" y="320" width="218" height="90" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <rect x="696" y="330" width="50" height="12" rx="2" fill="#F6ECDF"/>
+    <text x="700" y="339" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">VIEWS</text>
+    <text x="696" y="358" fill="#372A22" font-size="12.5" font-weight="600">Reading + Journeys</text>
+    <text x="696" y="374" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">the same rows, painted</text>
+    <text x="696" y="388" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">without a refresh</text>
+  </g>
+</svg>

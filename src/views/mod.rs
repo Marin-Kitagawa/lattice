@@ -7,10 +7,12 @@ pub(crate) mod editor;
 pub(crate) mod habit_edit;
 pub(crate) mod habits;
 pub(crate) mod insights;
+pub(crate) mod journeys;
 pub(crate) mod markdown;
 pub(crate) mod mood;
 pub(crate) mod mood_edit;
 pub(crate) mod profile;
+pub(crate) mod reading;
 pub(crate) mod structure;
 pub(crate) mod tasks;
 pub(crate) mod today;
@@ -26,6 +28,115 @@ use gpui_kit::*;
 
 impl Lattice {
     // ------------------------------------------------------------- TaskItem rows
+
+    pub(crate) fn attachment_section(
+        &mut self,
+        kind: &str,
+        owner: i64,
+        day: Option<&str>,
+        _window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return div().into_any_element();
+        };
+        let day_key = day.unwrap_or("").to_string();
+        let rows = self
+            .db
+            .attachments(account, kind, owner, day.map(|_| day_key.as_str()))
+            .unwrap_or_default();
+        let count = rows.len();
+        let mut list = div().flex().flex_col().gap(px(4.));
+        for attachment in rows {
+            let path = self.db.attachment_path(&attachment);
+            let open = path.clone();
+            let id = attachment.id;
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded(px(if brass { 0. } else { 7. }))
+                    .border_1()
+                    .border_color(a(pal.line, 0.75))
+                    .child(icons::icon("paperclip", 10.0, c(pal.text_3)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .overflow_hidden()
+                            .text_size(px(10.5))
+                            .text_color(c(pal.text))
+                            .child(attachment.name.clone()),
+                    )
+                    .child(self.mono(
+                        crate::files::fmt_size(attachment.size),
+                        if brass { 6. } else { 7. },
+                        c(pal.text_3),
+                    ))
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .child(self.mono("OPEN", if brass { 6. } else { 7. }, c(pal.teal)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, _| {
+                                crate::files::open_path(&open)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .p(px(2.))
+                            .child(icons::icon("x", 8.0, c(pal.text_3)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                this.remove_attachment_now(id, cx)
+                            })),
+                    ),
+            );
+        }
+        if count == 0 {
+            list = list.child(self.mono(
+                "NO FILES ATTACHED · OPTIONAL",
+                if brass { 6. } else { 7. },
+                c(pal.text_3),
+            ));
+        }
+        let kind_key = kind.to_string();
+        list = list.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(6.))
+                .py(px(4.))
+                .rounded(px(if brass { 0. } else { 6. }))
+                .cursor_pointer()
+                .hover(move |s| s.bg(a(pal.accent, 0.06)))
+                .child(icons::icon("plus", 8.0, c(pal.accent)))
+                .child(self.mono(
+                    "ADD FILE",
+                    if brass { 6.5 } else { 7.5 },
+                    c(pal.accent),
+                ))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    this.add_attachment_picked(kind_key.clone(), owner, day_key.clone(), cx)
+                })),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .child(self.mono(
+                "ATTACHMENTS · OPTIONAL",
+                if brass { 6.5 } else { 7.5 },
+                c(pal.text_3),
+            ))
+            .child(list)
+            .into_any_element()
+    }
 
     pub(crate) fn task_row(
         &mut self,
@@ -141,6 +252,30 @@ impl Lattice {
             .flex()
             .items_center()
             .gap(px(4.))
+            .child(
+                div()
+                    .id(("pin", id as usize))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(22.))
+                    .h(px(22.))
+                    .rounded(px(if brass { 1. } else { 8. }))
+                    .cursor_pointer()
+                    .child(icons::icon(
+                        "pin",
+                        10.0,
+                        if task.pinned {
+                            c(pal.accent)
+                        } else {
+                            c(pal.text_3)
+                        },
+                    ))
+                    .hover(move |s| s.bg(a(pal.accent, 0.08)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        this.toggle_task_pin(id, cx)
+                    })),
+            )
             .child(self.task_time_chip(id, cx))
             .child(priority_chip.on_mouse_down(MouseButton::Left, cx.listener(
                 move |this, _, _, cx| this.cycle_priority(id, cx),
@@ -460,12 +595,17 @@ impl Lattice {
                     .items_center()
                     .text_size(px(if brass { 12. } else { 13. }))
                     .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
+                    .child(if empty && focused {
+                        div().w(px(1.2)).h(px(14.)).bg(accent).ml(px(1.))
+                    } else {
+                        div()
+                    })
                     .child(if empty {
                         "Write the next thing…".into()
                     } else {
                         self.composer.clone()
                     })
-                    .child(if focused {
+                    .child(if !empty && focused {
                         div().w(px(1.2)).h(px(14.)).bg(accent).ml(px(1.))
                     } else {
                         div()

@@ -15,7 +15,7 @@ impl Lattice {
             return div().into_any_element();
         }
 
-        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, preview, subtask, minutes, error) = {
+        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, preview, pinned, subtask, minutes, error) = {
             let e = self.editor.as_ref().unwrap();
             (
                 e.id,
@@ -29,6 +29,7 @@ impl Lattice {
                 e.new_tags.clone(),
                 e.tags_open,
                 e.preview,
+                e.pinned,
                 e.subtask.clone(),
                 e.minutes.clone(),
                 e.error.clone(),
@@ -448,6 +449,10 @@ impl Lattice {
             );
         }
 
+        if let Some(task_id) = id_opt {
+            body = body.child(self.attachment_section("task", task_id, None, window, cx));
+        }
+
         let footer = div()
             .flex()
             .items_center()
@@ -455,13 +460,52 @@ impl Lattice {
             .pt(px(12.))
             .border_t_1()
             .border_color(a(pal.line, 0.8))
-            .child(self.mono(
-                id_opt
-                    .map(|id| format!("EDITING · #{id}"))
-                    .unwrap_or_else(|| "NEW TASK".to_string()),
-                if brass { 7. } else { 8. },
-                c(pal.text_3),
-            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .px(px(9.))
+                            .py(px(5.))
+                            .rounded(px(if brass { 1. } else { 999. }))
+                            .border_1()
+                            .border_color(if pinned { c(pal.accent) } else { c(pal.line_2) })
+                            .bg(if pinned {
+                                a(pal.accent, 0.08)
+                            } else {
+                                a(0x000000, 0.0)
+                            })
+                            .cursor_pointer()
+                            .child(icons::icon("pin", 9.0, if pinned {
+                                c(pal.accent)
+                            } else {
+                                c(pal.text_3)
+                            }))
+                            .child(self.mono(
+                                if pinned { "PINNED" } else { "PIN" },
+                                if brass { 6.5 } else { 7.5 },
+                                if pinned { c(pal.accent) } else { c(pal.text_3) },
+                            ))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                if let Some(editor) = this.editor.as_mut() {
+                                    editor.pinned = !editor.pinned;
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(self.mono(
+                        id_opt
+                            .map(|id| format!("EDITING · #{id}"))
+                            .unwrap_or_else(|| "NEW TASK".to_string()),
+                        if brass { 7. } else { 8. },
+                        c(pal.text_3),
+                    )),
+            )
             .child(
                 div()
                     .flex()
@@ -596,13 +640,21 @@ impl Lattice {
         let focused = handle.is_focused(window);
         let empty = value.trim().is_empty();
 
+        let caret = || div().w(px(1.2)).h(px(size)).bg(c(pal.accent));
         let mut text_col = div().flex().flex_col();
         for line in value.split('\n') {
             text_col = text_col.child(
                 div()
+                    .flex()
+                    .items_center()
                     .min_h(px(size * 1.45))
                     .text_size(px(size))
                     .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
+                    .child(if empty && focused && line.is_empty() {
+                        caret()
+                    } else {
+                        div()
+                    })
                     .child(if line.is_empty() && value.is_empty() {
                         placeholder.to_string()
                     } else if line.is_empty() {
@@ -612,8 +664,8 @@ impl Lattice {
                     }),
             );
         }
-        if focused {
-            text_col = text_col.child(div().w(px(1.2)).h(px(size)).bg(c(pal.accent)));
+        if focused && !empty {
+            text_col = text_col.child(caret());
         }
 
         let mut boxed = div()

@@ -477,18 +477,15 @@ impl Lattice {
                 .child(shown_value(&masked, field == AuthField::Password))
         };
 
-        let mut row = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(shown);
-        if focused {
-            row = row.child(
-                div()
-                    .w(px(1.))
-                    .h(px(14.))
-                    .bg(c(pal.accent)),
-            );
+        let empty = masked.is_empty();
+        let caret = || div().w(px(1.)).h(px(14.)).bg(c(pal.accent));
+        let mut row = div().flex().items_center().gap(px(8.));
+        if focused && empty {
+            row = row.child(caret());
+        }
+        row = row.child(shown);
+        if focused && !empty {
+            row = row.child(caret());
         }
 
         div()

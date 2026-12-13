@@ -1,0 +1,481 @@
+//! The reading list: a quiet queue of pages worth coming back to.
+
+use crate::icons;
+use crate::state::*;
+use crate::theme::{a, c};
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+impl Lattice {
+    pub(crate) fn view_reading(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let selected = self.reading_list;
+        let unread = self.reading_items.iter().filter(|item| !item.read).count();
+
+        let mut col = div().flex().flex_col().gap(px(16.));
+        col = col.child(self.section_title(
+            "the reading list",
+            "Keep what deserves a second look.",
+            format!(
+                "{} saved · {} unread · {} lists",
+                self.reading_items.len(),
+                unread,
+                self.reading_lists.len()
+            ),
+        ));
+
+        if self.reading_open {
+            col = col.child(self.reading_composer(window, cx));
+        }
+
+        let mut lists = div().flex().flex_col().gap(px(4.)).w(px(210.));
+        for list in self.reading_lists.clone() {
+            let active = selected == Some(list.id);
+            let id = list.id;
+            lists = lists.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .px(px(9.))
+                    .py(px(7.))
+                    .rounded(px(if brass { 0. } else { 9. }))
+                    .bg(if active {
+                        if brass {
+                            a(pal.accent, 0.10)
+                        } else {
+                            c(pal.accent_bg)
+                        }
+                    } else {
+                        a(0x000000, 0.0)
+                    })
+                    .border_1()
+                    .border_color(if active { c(pal.accent) } else { a(pal.line, 0.75) })
+                    .cursor_pointer()
+                    .child(icons::icon("book", 11.0, if active {
+                        c(pal.accent)
+                    } else {
+                        c(pal.text_3)
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(if brass { 10.5 } else { 11.5 }))
+                            .text_color(if active { c(pal.text) } else { c(pal.text_2) })
+                            .child(list.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .p(px(2.))
+                            .child(icons::icon("x", 8.0, c(pal.text_3)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                this.remove_reading_list(id, cx)
+                            })),
+                    )
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        this.select_reading_list(id, cx)
+                    })),
+            );
+        }
+        lists = lists.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(9.))
+                .py(px(6.))
+                .cursor_pointer()
+                .child(icons::icon("plus", 9.0, c(pal.accent)))
+                .child(self.mono("NEW LIST", if brass { 6.5 } else { 7.5 }, c(pal.accent)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                    this.open_reading_list_form(window, cx)
+                })),
+        );
+        if let Some(form) = &self.reading_list_form {
+            let focused = self.reading_list_focus.is_focused(window);
+            lists = lists.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .px(px(8.))
+                    .py(px(5.))
+                    .border_1()
+                    .border_color(if focused { c(pal.accent) } else { c(pal.line) })
+                    .rounded(px(if brass { 0. } else { 8. }))
+                    .track_focus(&self.reading_list_focus)
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(10.5))
+                            .text_color(if form.is_empty() {
+                                c(pal.text_3)
+                            } else {
+                                c(pal.text)
+                            })
+                            .child(if form.is_empty() {
+                                "list name".to_string()
+                            } else {
+                                form.clone()
+                            }),
+                    )
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        this.reading_list_focus.clone().focus(window, cx);
+                        cx.notify();
+                    }))
+                    .on_key_down(cx.listener(|this, ev, window, cx| {
+                        this.reading_list_key(ev, window, cx)
+                    })),
+            );
+        }
+
+        let mut items = div().flex().flex_col().gap(px(6.));
+        if self.reading_items.is_empty() {
+            let mut empty = div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .py(px(44.))
+                .child(icons::icon("book", 20.0, c(pal.text_3)))
+                .child(self.t("Nothing queued here yet.", 13.0, c(pal.text_2)))
+                .child(self.mono(
+                    "SAVE A PAGE FROM THE APP OR THE BROWSER EXTENSION",
+                    if brass { 6.5 } else { 7.5 },
+                    c(pal.text_3),
+                ));
+            if !self.reading_open {
+                empty = empty.child(
+                    div()
+                        .mt(px(6.))
+                        .px(px(12.))
+                        .py(px(6.))
+                        .rounded(px(if brass { 0. } else { 999. }))
+                        .bg(c(pal.accent))
+                        .cursor_pointer()
+                        .child(self.mono(
+                            "SAVE THE FIRST LINK",
+                            if brass { 6.5 } else { 7.5 },
+                            c(pal.on_accent),
+                        ))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                            this.open_reading_form(window, cx)
+                        })),
+                );
+            }
+            items = items.child(empty);
+        }
+        for item in self.reading_items.clone() {
+            let id = item.id;
+            let url = item.url.clone();
+            let read = item.read;
+            let host = item
+                .url
+                .split("://")
+                .nth(1)
+                .unwrap_or(&item.url)
+                .split('/')
+                .next()
+                .unwrap_or("")
+                .to_string();
+            items = items.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(if brass { 10. } else { 12. }))
+                    .py(px(9.))
+                    .rounded(px(if brass { 0. } else { 10. }))
+                    .border_1()
+                    .border_color(a(pal.line, 0.8))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(20.))
+                            .h(px(20.))
+                            .rounded(px(if brass { 0. } else { 10. }))
+                            .border_1()
+                            .border_color(if read { c(pal.olive) } else { c(pal.line_2) })
+                            .cursor_pointer()
+                            .child(if read {
+                                icons::icon("check", 10.0, c(pal.olive))
+                            } else {
+                                icons::icon("book", 9.0, c(pal.text_3))
+                            })
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                this.toggle_reading_read(id, !read, cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(if brass { 12. } else { 13. }))
+                                    .text_color(if read { c(pal.text_3) } else { c(pal.text) })
+                                    .child(item.title.clone()),
+                            )
+                            .child(self.mono(
+                                if host.is_empty() {
+                                    item.url.clone()
+                                } else {
+                                    host
+                                },
+                                if brass { 6.5 } else { 7.5 },
+                                c(pal.text_3),
+                            )),
+                    )
+                    .child(self.mono(
+                        item.created_at.get(0..10).unwrap_or(""),
+                        if brass { 6.5 } else { 7.5 },
+                        c(pal.text_3),
+                    ))
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .child(self.mono("OPEN", if brass { 6.5 } else { 7.5 }, c(pal.teal)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, _| {
+                                crate::files::open_url(&url)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .p(px(3.))
+                            .child(icons::icon("x", 9.0, c(pal.text_3)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                this.remove_reading_item(id, cx)
+                            })),
+                    ),
+            );
+        }
+
+        let main = self
+            .panel()
+            .p(px(if brass { 14. } else { 16. }))
+            .child(items);
+
+        col = col.child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(14.))
+                .child(lists)
+                .child(div().flex_1().min_w(px(0.)).child(main)),
+        );
+
+        let token = self.bridge_token.clone();
+        let port = self
+            .bridge_port
+            .map(|port| port.to_string())
+            .unwrap_or_else(|| "offline".into());
+        let mut bridge_body = div()
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .child(self.mono(
+                format!("LOCAL BRIDGE · 127.0.0.1:{port}"),
+                if brass { 7. } else { 8. },
+                if self.bridge_port.is_some() {
+                    c(pal.teal)
+                } else {
+                    c(pal.plum)
+                },
+            ))
+            .child(self.mono(
+                "THE CHROME / FIREFOX EXTENSIONS LIVE IN extensions/ · PASTE THIS TOKEN IN THEIR OPTIONS",
+                if brass { 6. } else { 7. },
+                c(pal.text_3),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .px(px(8.))
+                            .py(px(5.))
+                            .rounded(px(if brass { 0. } else { 7. }))
+                            .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
+                            .child(self.mono(
+                                token.chars().take(18).collect::<String>() + "…",
+                                if brass { 6.5 } else { 7.5 },
+                                c(pal.text_2),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .child(self.mono("COPY TOKEN", if brass { 6.5 } else { 7.5 }, c(pal.accent)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(token.clone()));
+                            })),
+                    ),
+            );
+        if let Some(note) = &self.bridge_note {
+            bridge_body = bridge_body.child(self.mono(
+                note.clone(),
+                if brass { 6. } else { 7. },
+                c(pal.text_3),
+            ));
+        }
+        col = col.child(
+            self.panel()
+                .p(px(if brass { 14. } else { 16. }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(self.t("Browser extension", 13.0, c(pal.text)))
+                        .child(bridge_body),
+                ),
+        );
+        col.into_any_element()
+    }
+
+    fn reading_composer(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let mut row = div()
+            .flex()
+            .flex_col()
+            .gap(px(7.))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(7.))
+                    .child(div().flex_1().child(self.reading_input(
+                        ReadingField::Title,
+                        "TITLE",
+                        &self.reading_title.clone(),
+                        "What did you save?",
+                        window,
+                        cx,
+                    )))
+                    .child(div().flex_1().child(self.reading_input(
+                        ReadingField::Url,
+                        "URL",
+                        &self.reading_url.clone(),
+                        "https://…",
+                        window,
+                        cx,
+                    ))),
+            )
+            .child(self.reading_input(
+                ReadingField::Note,
+                "NOTE · OPTIONAL",
+                &self.reading_note.clone(),
+                "Why it is worth keeping",
+                window,
+                cx,
+            ));
+        row = row.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .child(
+                    div()
+                        .px(px(12.))
+                        .py(px(6.))
+                        .rounded(px(if brass { 0. } else { 999. }))
+                        .bg(c(pal.accent))
+                        .cursor_pointer()
+                        .child(self.mono(
+                            "SAVE LINK",
+                            if brass { 6.5 } else { 7.5 },
+                            c(pal.on_accent),
+                        ))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.submit_reading(cx)
+                        })),
+                )
+                .child(
+                    div()
+                        .cursor_pointer()
+                        .child(self.mono("CANCEL", if brass { 6.5 } else { 7.5 }, c(pal.text_3)))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.reading_open = false;
+                            cx.notify();
+                        })),
+                )
+                .child(self.mono(
+                    "ENTER MOVES THROUGH THE FIELDS",
+                    if brass { 6. } else { 7. },
+                    c(pal.text_3),
+                )),
+        );
+        self.panel()
+            .p(px(if brass { 14. } else { 16. }))
+            .child(row)
+            .into_any_element()
+    }
+
+    fn reading_input(
+        &self,
+        field: ReadingField,
+        label: &str,
+        value: &str,
+        placeholder: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let handle = self.reading_focus(field).clone();
+        let focused = handle.is_focused(window);
+        let caret = || div().w(px(1.2)).h(px(12.)).bg(c(pal.accent));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .child(self.mono(label, if brass { 6. } else { 7. }, c(pal.text_3)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(if brass { 34. } else { 38. }))
+                    .px(px(10.))
+                    .rounded(px(if brass { 0. } else { 9. }))
+                    .border_1()
+                    .border_color(if focused { c(pal.accent) } else { c(pal.line) })
+                    .bg(if brass { a(0xFFFFFF, 0.015) } else { c(pal.bg_soft) })
+                    .track_focus(&handle)
+                    .child(if value.is_empty() && focused { caret() } else { div() })
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .text_size(px(if brass { 10.5 } else { 11.5 }))
+                            .text_color(if value.is_empty() { c(pal.text_3) } else { c(pal.text) })
+                            .child(if value.is_empty() {
+                                placeholder.to_string()
+                            } else {
+                                value.to_string()
+                            }),
+                    )
+                    .child(if !value.is_empty() && focused { caret() } else { div() })
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                        this.reading_goto(field, window, cx)
+                    }))
+                    .on_key_down(cx.listener(move |this, ev, window, cx| {
+                        this.reading_key(field, ev, window, cx)
+                    })),
+            )
+            .into_any_element()
+    }
+}

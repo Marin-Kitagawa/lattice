@@ -523,6 +523,8 @@ impl Lattice {
             Page::Board => self.scope_count(),
             Page::Habits => self.habits.len(),
             Page::Mood => self.moods.len(),
+            Page::Reading => self.reading_items.len(),
+            Page::Journeys => self.journeys.len(),
             Page::Insights => 0,
             Page::Structure => self.profiles.len() + self.workspaces.len() + self.projects.len(),
             Page::Trash => self.trash.len(),
@@ -1140,6 +1142,8 @@ impl Lattice {
             Page::Board => self.view_board(window, cx),
             Page::Habits => self.view_habits(window, cx),
             Page::Mood => self.view_mood(window, cx),
+            Page::Reading => self.view_reading(window, cx),
+            Page::Journeys => self.view_journeys(window, cx),
             Page::Insights => self.view_insights(window, cx),
             Page::Structure => self.view_structure(window, cx),
             Page::Trash => self.view_trash(cx),
@@ -1274,6 +1278,8 @@ impl Lattice {
                         match self.view {
                             Page::Habits => "New habit",
                             Page::Mood => "New mood",
+                            Page::Reading => "New link",
+                            Page::Journeys => "New journey",
                             _ => "New entry",
                         },
                         11.5,
@@ -1299,6 +1305,8 @@ impl Lattice {
                     match this.view {
                         Page::Habits => this.open_new_habit(window, cx),
                         Page::Mood => this.open_new_mood_editor(window, cx),
+                        Page::Reading => this.open_reading_form(window, cx),
+                        Page::Journeys => this.open_journey_form(window, cx),
                         _ => this.open_new_task(window, cx),
                     }
                 }))
@@ -1325,6 +1333,8 @@ impl Lattice {
                         match self.view {
                             Page::Habits => "New habit",
                             Page::Mood => "New mood",
+                            Page::Reading => "New link",
+                            Page::Journeys => "New journey",
                             _ => "New task",
                         },
                         12.5,
@@ -1337,6 +1347,8 @@ impl Lattice {
                     match this.view {
                         Page::Habits => this.open_new_habit(window, cx),
                         Page::Mood => this.open_new_mood_editor(window, cx),
+                        Page::Reading => this.open_reading_form(window, cx),
+                        Page::Journeys => this.open_journey_form(window, cx),
                         _ => this.open_new_task(window, cx),
                     }
                 }))
@@ -1357,6 +1369,7 @@ impl Lattice {
         let value = self.search.clone();
         let empty = value.is_empty();
         let accent = c(pal.accent);
+        let caret = || div().w(px(1.)).h(px(12.)).bg(accent).ml(px(1.));
         div()
             .flex()
             .items_center()
@@ -1382,16 +1395,13 @@ impl Lattice {
                     .items_center()
                     .text_size(px(11.5))
                     .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
+                    .child(if empty && focused { caret() } else { div() })
                     .child(if empty {
                         "Find a task…".into()
                     } else {
                         value
                     })
-                    .child(if focused {
-                        div().w(px(1.)).h(px(12.)).bg(accent).ml(px(1.))
-                    } else {
-                        div()
-                    }),
+                    .child(if !empty && focused { caret() } else { div() }),
             )
             .on_key_down(cx.listener(
                 |this, ev: &KeyDownEvent, _window, cx| {
@@ -1492,7 +1502,7 @@ impl Lattice {
                     if brass { c(pal.teal) } else { c(pal.text_3) },
                 ))
                 .child(self.mono(
-                    format!("v0.1 · {}", self.today_clock()),
+                    format!("v{} · {}", crate::update::VERSION, self.today_clock()),
                     if brass { 7.5 } else { 8.0 },
                     c(pal.text_3),
                 )),
