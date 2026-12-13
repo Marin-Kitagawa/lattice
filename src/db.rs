@@ -230,7 +230,7 @@ CREATE INDEX IF NOT EXISTS idx_journey_entries ON journey_entries(journey_id, ha
 CREATE TABLE IF NOT EXISTS attachments (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id  INTEGER NOT NULL,
-    kind        TEXT NOT NULL,
+    kind        TEXT NOT NULL CHECK(kind IN ('task','habit','mood')),
     owner_id    INTEGER NOT NULL,
     day         TEXT NOT NULL DEFAULT '',
     name        TEXT NOT NULL,
