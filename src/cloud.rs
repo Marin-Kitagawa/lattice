@@ -10,6 +10,7 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use crate::files::quiet;
 use std::process::Command;
 
 pub(crate) const PROVIDERS: [&str; 3] = ["Google Drive", "OneDrive", "Dropbox"];
@@ -481,7 +482,7 @@ fn post_empty(url: &str, token: &str) -> Result<(u16, Vec<u8>), String> {
 fn run(mut args: Vec<String>) -> Result<Vec<u8>, String> {
     args.push("--write-out".into());
     args.push("\n__LATTICE_STATUS__%{http_code}".into());
-    let output = Command::new("curl")
+    let output = quiet(Command::new("curl"))
         .args([
             "--silent",
             "--show-error",

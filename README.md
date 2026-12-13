@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.7.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.7.1-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -563,7 +563,8 @@ restart helper:
 
 Nothing is installed silently: the check is automatic, the install is one deliberate click. The
 executable must live in a writable folder (a portable folder, not Program Files). `CHECK AGAIN`
-and automatic checks share the same code path.
+and automatic checks share the same code path. All helper processes run without a console window,
+so the update never flashes a terminal over the app.
 
 ## Two skins
 

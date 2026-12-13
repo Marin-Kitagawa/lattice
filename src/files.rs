@@ -3,6 +3,18 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Windows console children (`curl`, `tar`, PowerShell) would otherwise flash a
+/// terminal window every time an update check or cloud call runs.
+pub(crate) fn quiet(mut command: Command) -> Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 pub(crate) fn pick_file() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -46,7 +58,7 @@ pub(crate) fn pick_file() -> Option<PathBuf> {
 pub(crate) fn open_path(path: &Path) {
     #[cfg(windows)]
     {
-        let _ = Command::new("rundll32")
+        let _ = quiet(Command::new("rundll32"))
             .arg("url.dll,FileProtocolHandler")
             .arg(path)
             .spawn();
@@ -67,7 +79,7 @@ pub(crate) fn open_url(url: &str) {
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("rundll32")
+        let _ = quiet(Command::new("rundll32"))
             .arg("url.dll,FileProtocolHandler")
             .arg(url)
             .spawn();

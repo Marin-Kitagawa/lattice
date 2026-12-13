@@ -4863,7 +4863,7 @@ fn run_curl(config: &str) -> Result<String, String> {
         .unwrap_or(0);
     let path = std::env::temp_dir().join(format!("lattice-curl-{stamp}.cfg"));
     std::fs::write(&path, config).map_err(|e| format!("{e}"))?;
-    let output = Command::new("curl")
+    let output = crate::files::quiet(Command::new("curl"))
         .args([
             "--silent",
             "--show-error",

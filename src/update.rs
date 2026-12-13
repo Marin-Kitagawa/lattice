@@ -4,6 +4,8 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::files::quiet;
+
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPO: &str = "Marin-Kitagawa/lattice";
 
@@ -18,7 +20,7 @@ pub(crate) struct Update {
 
 pub(crate) fn check() -> Result<Option<Update>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let output = Command::new("curl")
+    let output = quiet(Command::new("curl"))
         .args([
             "--silent",
             "--show-error",
@@ -103,7 +105,7 @@ pub(crate) fn install(update: &Update) -> Result<(), String> {
     let work = std::env::temp_dir().join(format!("lattice-update-{stamp}"));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let archive = work.join(&update.asset);
-    let downloaded = Command::new("curl")
+    let downloaded = quiet(Command::new("curl"))
         .args([
             "--silent",
             "--show-error",
@@ -197,13 +199,13 @@ pub(crate) fn install(update: &Update) -> Result<(), String> {
 fn extract(archive: &Path, dir: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let tar = Command::new("tar")
+        let tar = quiet(Command::new("tar"))
             .args(["-xf", &archive.to_string_lossy(), "-C", &dir.to_string_lossy()])
             .status();
         if matches!(tar, Ok(status) if status.success()) {
             return Ok(());
         }
-        let status = Command::new("powershell")
+        let status = quiet(Command::new("powershell"))
             .args([
                 "-NoProfile",
                 "-Command",
@@ -223,7 +225,7 @@ fn extract(archive: &Path, dir: &Path) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     {
-        let status = Command::new("unzip")
+        let status = quiet(Command::new("unzip"))
             .args(["-q", "-o", &archive.to_string_lossy(), "-d", &dir.to_string_lossy()])
             .status()
             .map_err(|e| e.to_string())?;
@@ -235,7 +237,7 @@ fn extract(archive: &Path, dir: &Path) -> Result<(), String> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let status = Command::new("tar")
+        let status = quiet(Command::new("tar"))
             .args(["-xzf", &archive.to_string_lossy(), "-C", &dir.to_string_lossy()])
             .status()
             .map_err(|e| e.to_string())?;
