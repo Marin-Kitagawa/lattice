@@ -90,6 +90,8 @@ first launch creates `lattice.db` beside the binary.
   DeX-style display is much more comfortable than a phone.
 - Snapshots and cloud-folder sync work unchanged (the Profile page is reachable from the
   sidebar). WebDAV additionally needs `curl`, installed above.
+- **Profile → Updates** also works in Termux: when `TERMUX_VERSION` is present, the updater picks
+  the `android-arm64-termux` asset, replaces the binary in place and relaunches it.
 - This asset is **not** an APK and cannot be installed by tapping it. It is a tarball for the
   Termux route described here.
 
