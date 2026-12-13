@@ -149,7 +149,9 @@ A fresh database seeds one demo ledger:
 Create more ledgers from **Begin a ledger** on the sign-in card. The session is remembered in
 `settings.session`.
 
-The window opens at 1464 × 944 logical pixels and is usable from 1380 × 880. Long pages scroll;
+The window opens at 1464 × 944 logical pixels and is usable from 1380 × 880. Lattice lands on
+**Overview**; the left sidebar is navigation only, the right rail holds the account and org map.
+Long pages scroll;
 `Esc` closes any modal; `Ctrl/Cmd + V` pastes into token fields.
 
 ---
