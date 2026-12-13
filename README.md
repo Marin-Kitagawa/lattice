@@ -502,7 +502,8 @@ if the original id has been taken.
 ### Local snapshots
 
 - `SNAPSHOT NOW` writes `backups/lattice-YYYYMMDD-HHMMSS.db` with `VACUUM INTO` — consistent while
-  the app is running.
+  the app is running. Attachment files are not inside SQLite; copy `attachments/` with the
+  snapshot if you need the files on another machine.
 - Each row has **RESTORE** and **×**. Restore copies every table back and intersects column sets,
   so a snapshot taken by an older build still restores.
 - A fresh safety snapshot is taken automatically before every restore.
@@ -527,7 +528,8 @@ The card accepts:
 
 **BACK UP TO CLOUD** creates a local snapshot, then uploads a timestamped `lattice-YYYYMMDD-HHMMSS.db`
 to the provider's app folder (OneDrive/Dropbox) or to the files area created by Lattice (Google
-Drive, `drive.file` scope).
+Drive, `drive.file` scope). Attachment files stay local; upload `attachments/` separately if you
+need them elsewhere.
 
 **RESTORE FROM CLOUD** finds the newest remote snapshot (Drive `createdTime`, OneDrive
 `lastModifiedDateTime`, Dropbox `server_modified`), downloads it into `backups/`, takes a safety

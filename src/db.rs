@@ -1620,6 +1620,26 @@ impl Database {
     }
 
     pub fn delete_reading_list(&self, id: i64) -> Result<()> {
+        let fallback: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM reading_lists WHERE id<>?1 ORDER BY position, id LIMIT 1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match fallback {
+            Some(other) => {
+                self.conn.execute(
+                    "UPDATE reading_items SET list_id=?1 WHERE list_id=?2",
+                    params![other, id],
+                )?;
+            }
+            None => {
+                self.conn
+                    .execute("DELETE FROM reading_items WHERE list_id=?1", params![id])?;
+            }
+        }
         self.conn
             .execute("DELETE FROM reading_lists WHERE id=?1", params![id])?;
         Ok(())
