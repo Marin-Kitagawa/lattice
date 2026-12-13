@@ -103,12 +103,18 @@ async function save() {
       $("target").value = id;
     }
     if (!id) throw new Error(mode === "reading" ? "Choose a reading list" : "Choose a journey");
+    const today = new Date();
+    const localDay = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0"),
+    ].join("-");
     const payload = {
       kind: mode,
       title: tab.title || tab.url || "Untitled page",
       url: tab.url || "",
       note: $("note").value,
-      day: new Date().toISOString().slice(0, 10),
+      day: localDay,
     };
     if (mode === "reading") payload.list_id = Number(id);
     else payload.journey_id = Number(id);
