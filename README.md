@@ -11,13 +11,13 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.7.1-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.8.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/today.png" alt="Lattice Today page in the Organico skin" width="100%">
+  <img src="assets/screenshots/overview.png" alt="Lattice Overview dashboard in the Organico skin" width="100%">
   <br>
-  <sub><em>Today — the day in tasks, a mood check-in, the habit ledger, and the week's rhythm.</em></sub>
+  <sub><em>Overview — mood, habits, focus and the month's status mix in one calm instrument panel.</em></sub>
 </p>
 
 > **The whole idea.** One account. One SQLite file. Two skins. No browser engine, no telemetry, no
@@ -31,7 +31,7 @@
 - [The shape of the app](#the-shape-of-the-app)
 - [One ledger, many memberships](#one-ledger-many-memberships)
 - [Quick start](#quick-start)
-- [The eleven pages](#the-eleven-pages)
+- [The fifteen pages](#the-fifteen-pages)
 - [Tasks, in full](#tasks-in-full)
 - [The board](#the-board)
 - [Habits](#habits)
@@ -39,7 +39,7 @@
 - [Reading list](#reading-list)
 - [Journeys](#journeys)
 - [Browser extension](#browser-extension)
-- [Pins and preferences](#pins-and-preferences)
+- [Pins and Settings](#pins-and-settings)
 - [Attachments](#attachments)
 - [Insights](#insights)
 - [Structure and Trash](#structure-and-trash)
@@ -66,9 +66,9 @@ draft, filter and timer; one `Database` owns SQLite.
   <img src="assets/diagrams/architecture.svg" alt="Architecture diagram: GPUI window, state, SQLite, snapshots and cloud APIs" width="100%">
 </p>
 
-- **Shell → eleven views.** A sidebar (profiles, workspaces, projects, navigation, counts), a top bar
-  (search, page-aware *New* button), a main column, and a right rail (mood, habit ledger, rhythm,
-  status mix).
+- **Shell → fifteen views.** The left sidebar is only navigation and counts; the right rail carries
+  the account, profiles, workspaces, projects and the skin switch; the top bar holds search and a
+  page-aware *New* button. **Overview** is the landing page, with mood, habits, focus and status mix.
 - **One in-memory state.** Editing drafts, the tag picker, kanban drag state, time timers,
   reminders and every mutation live in `Lattice`. Views read it; they never own it.
 - **One SQLite file.** Tasks, tags, projects, habits, habit logs, moods, reading lists, journeys,
@@ -79,7 +79,7 @@ draft, filter and timer; one `Database` owns SQLite.
 - **Optional cloud.** Google Drive, OneDrive and Dropbox are reached directly through their REST
   APIs with `curl`; WebDAV and plain folders remain available as a no-account fallback.
 - **Self-updating.** Lattice checks GitHub releases once a day and can download, replace and
-  restart itself from the Profile page.
+  restart itself from the About page.
 
 ---
 
@@ -154,11 +154,19 @@ The window opens at 1464 × 944 logical pixels and is usable from 1380 × 880. L
 
 ---
 
-## The eleven pages
+## The fifteen pages
 
-Every page shares the shell: navigation and org chips on the left, search and a page-aware action
-on top, the right rail for mood/habits/status, and a bottom status line (`saved locally · version ·
-clock`).
+Every page shares the shell: navigation on the left, the account and org rail on the right, search
+and a page-aware action on top, and a bottom status line. **Overview** carries the mood, habit,
+focus and status widgets; the other pages keep the full working surface.
+
+### Overview
+
+<p align="center"><img src="assets/screenshots/overview.png" alt="Overview dashboard" width="100%"></p>
+
+The landing page, and the new home of the old right rail. Mood today, the habit ledger, focus for
+the week and the month's status mix sit in a calm two-column grid. Nothing here is a second
+dashboard: the widgets are the same rows every other page writes.
 
 ### Today
 
@@ -168,9 +176,7 @@ A calm slice of the day, not the whole database:
 
 - Open / settled counts and the week's rhythm.
 - The top of the task tree, capped so the page stays a page.
-- One mood check-in and the quick six-mood row.
-- A habit ledger with today's progress.
-- The month's status mix, a seven-day feeling line, and a small rhythm ring.
+- The seven-day feeling line and a small rhythm ring.
 
 ### Tasks
 
@@ -247,12 +253,33 @@ moves the subtree here. Restore is exact; permanent delete is explicit.
 
 ### Profile
 
-<p align="center"><img src="assets/screenshots/profile.png" alt="Profile page with identity, password and direct cloud sync" width="100%"></p>
+<p align="center"><img src="assets/screenshots/profile.png" alt="Profile page with photo, accent and account details" width="100%"></p>
 
-Identity, password change, ledger totals, snapshots, direct cloud tokens, folder/WebDAV fallback,
-and sign out. The lower half of the same page:
+The account itself: a photo (cropped square or circle before it is saved), name and email,
+password change, ledger totals, the accent colour swatches, and sign out. Avatars live in
+`avatars/`; the accent is applied across both skins.
 
-<p align="center"><img src="assets/screenshots/profile-backups.png" alt="Profile page showing cloud, backup list and folder sync" width="100%"></p>
+### Sync
+
+<p align="center"><img src="assets/screenshots/sync.png" alt="Sync page with cloud, backups and folder sync" width="100%"></p>
+
+Everything that leaves the local ledger: direct Google Drive / OneDrive / Dropbox sync, local
+snapshots with restore, and the no-account folder or WebDAV fallback. The page is now separate from
+Profile, so account identity and data movement do not compete for attention.
+
+### Settings
+
+<p align="center"><img src="assets/screenshots/settings.png" alt="Settings page" width="100%"></p>
+
+App-level behaviour. Today that is **PINNED FIRST**, which moves pinned tasks to the top of Tasks,
+Today and the board. It is intentionally separate from the account and from Sync.
+
+### About
+
+<p align="center"><img src="assets/screenshots/about.png" alt="About page with updates and project links" width="100%"></p>
+
+The mark, the current version, GitHub release checks and install, plus the project and extension
+links. This is the only place the updater lives now.
 
 ---
 
@@ -274,10 +301,10 @@ The bridge is a small local HTTP server owned by the app. It accepts `GET /state
 `POST /list` and `POST /journey`, allows only the configured token header, answers CORS preflights,
 and binds to loopback only. Full install notes live in [`extensions/README.md`](extensions/README.md).
 
-## Pins and preferences
+## Pins and Settings
 
 - A pin toggle sits on every task row and in the task editor footer.
-- **Profile → Preferences → PINNED FIRST** sorts pinned tasks above the rest in Tasks, Today and the
+- **Settings → PINNED FIRST** sorts pinned tasks above the rest in Tasks, Today and the
   board. Turn it off to keep manual positions.
 - Pinning is stored on the task row (`pinned`), not in a separate list, so it survives snapshots,
   restores and account moves.
@@ -490,14 +517,17 @@ if the original id has been taken.
   time and trash.
 - Passwords are salted and stretched with 20 000 rounds of SHA-256 in `src/db.rs`.
 - Sessions persist in `settings.session`; sign out from Profile or the account card.
-- Profile edits the account name and email (duplicate emails are rejected) and changes the
-  password only after verifying the current one.
+- Profile edits the account name and email (duplicate emails are rejected), crops a new photo
+  into a square or circle, applies one of nine accent colours, and changes the password only after
+  verifying the current one.
 - Ledger totals: profiles, workspaces, projects, tasks, habits, moods.
 - The database size and every snapshot's size/date are shown in the page.
 
 ---
 
 ## Backups and direct cloud sync
+
+Everything here lives on the **Sync** page, separate from the account Profile.
 
 ### Local snapshots
 
@@ -552,11 +582,11 @@ The **Folder sync** card remains for a cloud client you already run or a WebDAV 
 ## Automatic updates
 
 Once a day, Lattice asks the GitHub Releases API for the newest tag and compares it with its own
-version. **Profile → Updates** shows the current version, the newest release, its notes and asset
+version. **About → Updates** shows the current version, the newest release, its notes and asset
 size. `INSTALL UPDATE` downloads the platform asset, unpacks it, and hands the swap to a tiny
 restart helper:
 
-- Windows: a detached `restart.cmd` waits for the process to exit, moves the new `lattice.exe`
+- Windows: a hidden `restart.cmd` waits for the process to exit, moves the new `lattice.exe`
   over the old one, and starts it again.
 - Linux/macOS: the new binary is staged beside the old one, permissions are set, the old path is
   atomically replaced, and the app relaunches.
@@ -568,8 +598,8 @@ so the update never flashes a terminal over the app.
 
 ## Two skins
 
-Both skins are complete palettes, not filters. Switch with the pill at the bottom of the sidebar;
-the choice persists in `settings.skin`.
+Both skins are complete palettes, not filters. Switch with the pill at the bottom of the right
+rail; the choice persists in `settings.skin`.
 
 <p align="center"><img src="assets/screenshots/today-brass.png" alt="Midnight Brass skin" width="100%"></p>
 
@@ -585,6 +615,11 @@ the choice persists in `settings.skin`.
 The palette is defined once in `src/theme.rs`; every view reads semantic roles (`bg`, `surface`,
 `text`, `accent`, `line`, `olive`, `blue`, `plum`, `teal`, `rose`), so a new skin is a data change,
 not a layout rewrite.
+
+**Accent swatches:** Skin, Clay, Olive, Plum, Rose, Pink, Magenta, Coral, Lavender. The blue and
+teal entries were removed from the accent rainbow; the new pink family (including rose, magenta,
+coral and lavender) is available in both skins. An accent chosen in Profile applies immediately to
+buttons, the app wash, mood selection and the update/notification accents.
 
 ---
 
@@ -650,12 +685,14 @@ full steps (F-Droid packages, libraries, `/sdcard` binding, Vulkan notes) are in
 | Snapshots | `backups/` beside the database |
 | Session | `settings.session` |
 | Skin | `settings.skin` |
+| Accent | `settings.accent_<account>` |
 | Cloud tokens | `settings.cloud` |
 | Folder/WebDAV config | `settings.sync` |
 | Extension token | `settings.bridge_token` |
 | Pinned-first preference | `settings.pinned_first` |
 | Last update check | `settings.update_checked` |
 | Attachments | `attachments/` beside the database (rows in `attachments`) |
+| Avatars | `avatars/` beside the database (filename in `settings.avatar_<account>`) |
 | Board columns | `settings.board_all_v2_<account>` (one-time migration to all 22) |
 
 The database is a normal SQLite file: back it up by copying it, inspect it with any SQLite tool,
@@ -680,7 +717,7 @@ clean move.
 | `src/theme.rs` | both palettes and semantic roles |
 | `src/charts.rs` | canvas charts |
 | `src/icons.rs` | inline SVG icons |
-| `src/views/` | today, tasks, board, habits, mood, reading, journeys, insights, structure, trash, profile, auth, editors |
+| `src/views/` | overview, today, tasks, board, habits, mood, reading, journeys, insights, structure, trash, profile, sync, settings, about, avatar crop, auth, editors |
 | `assets/diagrams/` | the four SVG diagrams above |
 | `assets/brand/` | the Lattice mark (PNG + Windows ICO) |
 | `assets/screenshots/` | every screenshot in this README |

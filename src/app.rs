@@ -268,6 +268,9 @@ impl Lattice {
         if self.habit_editor.is_some() {
             root = root.child(self.habit_editor_modal(window, cx));
         }
+        if self.avatar_crop.is_some() {
+            root = root.child(self.avatar_crop_modal(window, cx));
+        }
         if self.mood_editor.is_some() {
             root = root.child(self.mood_editor_modal(window, cx));
         }
@@ -437,23 +440,6 @@ impl Lattice {
             nav = nav.child(self.nav_item(view, cx));
         }
         col = col.child(nav);
-
-        // the account shape: profiles > workspaces > projects
-        let org_scroll = self.org_scroll.clone();
-        col = col.child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h(px(0.))
-                .id("org-scroll")
-                .track_scroll(&org_scroll)
-                .overflow_y_scroll()
-                .child(self.org_block(cx)),
-        );
-
-        // footer
-        col = col.child(self.sidebar_footer(cx));
         col.into_any_element()
     }
 
@@ -518,6 +504,7 @@ impl Lattice {
         let brass = pal.diamond;
         let active = self.view == view;
         let count = match view {
+            Page::Overview => self.open_count(),
             Page::Today => self.open_count(),
             Page::Tasks => self.scope_count(),
             Page::Board => self.scope_count(),
@@ -529,6 +516,9 @@ impl Lattice {
             Page::Structure => self.profiles.len() + self.workspaces.len() + self.projects.len(),
             Page::Trash => self.trash.len(),
             Page::Profile => 0,
+            Page::Sync => 0,
+            Page::Settings => 0,
+            Page::About => 0,
         };
         let count_label = if count == 0 {
             "—".to_string()
@@ -1085,12 +1075,31 @@ impl Lattice {
                     .flex_shrink_0()
                     .w(px(26.))
                     .h(px(26.))
-                    .rounded(px(if brass { 0. } else { 9. }))
+                    .rounded(px(if self.avatar_shape == "circle" {
+                        13.
+                    } else if brass {
+                        0.
+                    } else {
+                        9.
+                    }))
+                    .overflow_hidden()
                     .bg(c(pal.accent))
                     .font_family(self.mono_font())
                     .text_size(px(10.5))
                     .text_color(c(pal.on_accent))
-                    .child(initial)
+                    .child(if let Some(path) = self.account_avatar.clone() {
+                        img(path)
+                            .w(px(26.))
+                            .h(px(26.))
+                            .rounded(px(if self.avatar_shape == "circle" {
+                                13.
+                            } else {
+                                9.
+                            }))
+                            .into_any_element()
+                    } else {
+                        div().child(initial).into_any_element()
+                    })
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                         this.open_profile(cx)
@@ -1137,6 +1146,7 @@ impl Lattice {
         let brass = pal.diamond;
         let pad_x = 34.0;
         let body = match self.view {
+            Page::Overview => self.view_overview(window, cx),
             Page::Today => self.view_today(window, cx),
             Page::Tasks => self.view_tasks(window, cx),
             Page::Board => self.view_board(window, cx),
@@ -1148,6 +1158,9 @@ impl Lattice {
             Page::Structure => self.view_structure(window, cx),
             Page::Trash => self.view_trash(cx),
             Page::Profile => self.view_profile(window, cx),
+            Page::Sync => self.view_sync(window, cx),
+            Page::Settings => self.view_settings(window, cx),
+            Page::About => self.view_about(window, cx),
         };
 
         let scroll = div()
@@ -1262,7 +1275,9 @@ impl Lattice {
                 cx.notify();
             }));
 
-        let new_btn = if brass {
+        let new_btn = if matches!(self.view, Page::Sync | Page::Settings | Page::About) {
+            div()
+        } else if brass {
             div()
                 .relative()
                 .flex()
@@ -1441,16 +1456,15 @@ impl Lattice {
     pub(crate) fn rail(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
-        let gap = if brass { 15.0 } else { 13.0 };
+        let gap = if brass { 12.0 } else { 10.0 };
 
         let mut col = div()
             .flex()
             .flex_col()
             .gap(px(gap))
             .size_full()
-            .px(px(if brass { 20. } else { 22. }))
-            .pt(px(if brass { 22. } else { 26. }))
-            .pb(px(22.))
+            .pt(px(if brass { 16. } else { 18. }))
+            .pb(px(16.))
             .id("scroll-rail")
             .overflow_y_scroll()
             .bg(if brass {
@@ -1463,52 +1477,77 @@ impl Lattice {
             col = col.border_l_1().border_color(c(pal.line));
         }
 
-        // mood
-        col = col.child(self.rail_header(
-            &if brass {
-                format!("Mood · {}", self.today_clock())
-            } else {
-                "Mood · today".to_string()
-            },
-            if brass { "archive" } else { "history" },
-            cx,
-        ));
-        col = col.child(self.rail_mood_card(cx));
+        col = col.child(self.account_card(cx));
 
-        // habits
-        let done = self.habits_done_today();
-        col = col.child(self.rail_header(
-            if brass { "Habit ledger" } else { "Habits" },
-            &format!("{done} today"),
-            cx,
-        ));
-        col = col.child(self.rail_habits_card(cx));
-
-        // week rhythm
-        col = col.child(self.rail_focus_card());
-        // status mix
-        col = col.child(self.rail_status_card());
-
+        // the account shape: profiles > workspaces > projects
+        let org_scroll = self.org_scroll.clone();
         col = col.child(
             div()
                 .flex()
-                .items_center()
-                .justify_between()
-                .pt(px(2.))
-                .px(px(4.))
-                .child(self.mono(
-                    if brass { "● SAVED LOCALLY" } else { "saved locally" },
-                    if brass { 7.5 } else { 8.0 },
-                    if brass { c(pal.teal) } else { c(pal.text_3) },
-                ))
-                .child(self.mono(
-                    format!("v{} · {}", crate::update::VERSION, self.today_clock()),
-                    if brass { 7.5 } else { 8.0 },
-                    c(pal.text_3),
-                )),
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .id("org-scroll")
+                .track_scroll(&org_scroll)
+                .overflow_y_scroll()
+                .child(self.org_block(cx)),
         );
 
+        col = col.child(self.skin_switch(cx));
         col.into_any_element()
+    }
+
+    fn skin_switch(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let switch = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(8.))
+            .h(px(if brass { 32. } else { 34. }))
+            .rounded(px(if brass { 1. } else { 999. }))
+            .border_1()
+            .border_color(if brass {
+                c(pal.accent_dim)
+            } else {
+                c(pal.line_2)
+            })
+            .bg(if brass {
+                a(0x000000, 0.0)
+            } else {
+                a(pal.surface, 0.65)
+            })
+            .cursor_pointer()
+            .child(icons::icon(
+                if brass { "sun" } else { "moon" },
+                13.0,
+                if brass {
+                    c(pal.accent_2)
+                } else {
+                    c(pal.text_2)
+                },
+            ))
+            .child(
+                self.t(
+                    if brass { "Organico" } else { "Midnight Brass" },
+                    if brass { 10.0 } else { 11.0 },
+                    if brass {
+                        c(pal.accent_2)
+                    } else {
+                        c(pal.text_2)
+                    },
+                )
+                .font_weight(FontWeight::MEDIUM),
+            )
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.toggle_skin(cx)
+            }));
+        div()
+            .px(px(if brass { 22. } else { 20. }))
+            .pb(px(if brass { 18. } else { 14. }))
+            .child(switch)
+            .into_any_element()
     }
 
     fn rail_header(
@@ -1546,7 +1585,7 @@ impl Lattice {
             .into_any_element()
     }
 
-    fn rail_mood_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn rail_mood_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let today = self.mood_today().cloned();
@@ -1730,7 +1769,7 @@ impl Lattice {
         card.into_any_element()
     }
 
-    fn rail_habits_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn rail_habits_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let habits: Vec<Habit> = self.habits.iter().take(3).cloned().collect();
@@ -1797,7 +1836,7 @@ impl Lattice {
         card.into_any_element()
     }
 
-    fn rail_focus_card(&mut self) -> AnyElement {
+    pub(crate) fn rail_focus_card(&mut self) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let bars = self.week_bars();
@@ -1891,7 +1930,7 @@ impl Lattice {
             .into_any_element()
     }
 
-    fn rail_status_card(&mut self) -> AnyElement {
+    pub(crate) fn rail_status_card(&mut self) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let groups = self.group_counts();

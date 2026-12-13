@@ -3825,13 +3825,14 @@ dependencies = [
 
 [[package]]
 name = "lattice"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "chrono",
  "embed-resource",
  "gpui-kit",
  "gpui-pre-platform",
+ "image",
  "raw-window-handle",
  "rusqlite",
  "serde",

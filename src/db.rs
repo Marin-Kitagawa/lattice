@@ -3050,6 +3050,52 @@ impl Database {
         std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0)
     }
 
+    pub fn avatars_dir(&self) -> PathBuf {
+        self.path
+            .parent()
+            .map(|p| p.join("avatars"))
+            .unwrap_or_else(|| PathBuf::from("avatars"))
+    }
+
+    pub fn account_avatar(&self, account: i64) -> Option<PathBuf> {
+        let file = self.get_setting(&format!("avatar_{account}"))?;
+        if file.is_empty() {
+            return None;
+        }
+        let path = self.avatars_dir().join(file);
+        path.is_file().then_some(path)
+    }
+
+    pub fn set_account_avatar(&self, account: i64, source: &Path) -> Result<PathBuf> {
+        let dir = self.avatars_dir();
+        std::fs::create_dir_all(&dir)?;
+        let extension = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_else(|| "png".into());
+        let stamp = Local::now().timestamp_nanos_opt().unwrap_or(0);
+        let file = format!("avatar-{account}-{stamp}.{extension}");
+        let target = dir.join(&file);
+        std::fs::copy(source, &target)?;
+        if let Some(old) = self.get_setting(&format!("avatar_{account}")) {
+            if !old.is_empty() {
+                let _ = std::fs::remove_file(dir.join(old));
+            }
+        }
+        self.set_setting(&format!("avatar_{account}"), &file);
+        Ok(target)
+    }
+
+    pub fn remove_account_avatar(&self, account: i64) {
+        if let Some(file) = self.get_setting(&format!("avatar_{account}")) {
+            if !file.is_empty() {
+                let _ = std::fs::remove_file(self.avatars_dir().join(file));
+            }
+        }
+        self.set_setting(&format!("avatar_{account}"), "");
+    }
+
     // --------------------------------------------------------------- backups
 
     pub fn backup_dir(&self) -> PathBuf {

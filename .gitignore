@@ -10,6 +10,7 @@
 # Local attachment and snapshot folders when running beside the source
 /attachments/
 /backups/
+/avatars/
 
 # Local QA screenshots and logs
 /shots/

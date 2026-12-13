@@ -143,7 +143,7 @@ pub(crate) fn install(update: &Update) -> Result<(), String> {
         let script = format!(
             "@echo off\r\n\
              setlocal EnableDelayedExpansion\r\n\
-             timeout /t 3 /nobreak >nul\r\n\
+             ping 127.0.0.1 -n 4 >nul\r\n\
              set tries=0\r\n\
              :retry\r\n\
              taskkill /IM \"{image}\" /F >nul 2>&1\r\n\
@@ -151,7 +151,7 @@ pub(crate) fn install(update: &Update) -> Result<(), String> {
              if errorlevel 1 (\r\n\
                set /a tries+=1\r\n\
                if !tries! GEQ 30 goto giveup\r\n\
-               timeout /t 1 /nobreak >nul\r\n\
+               ping 127.0.0.1 -n 2 >nul\r\n\
                goto retry\r\n\
              )\r\n\
              start \"\" \"{}\"\r\n\
@@ -168,10 +168,9 @@ pub(crate) fn install(update: &Update) -> Result<(), String> {
         std::fs::write(&helper, script).map_err(|e| e.to_string())?;
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
         Command::new("cmd")
             .args(["/C", &helper.to_string_lossy()])
-            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| e.to_string())?;
         Ok(())

@@ -18,6 +18,7 @@ use crate::update::{self, Update};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Page {
+    Overview,
     Today,
     Tasks,
     Board,
@@ -29,10 +30,14 @@ pub(crate) enum Page {
     Structure,
     Trash,
     Profile,
+    Sync,
+    Settings,
+    About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 11] = [
+    pub(crate) const ALL: [Page; 15] = [
+        Page::Overview,
         Page::Today,
         Page::Tasks,
         Page::Board,
@@ -44,10 +49,14 @@ impl Page {
         Page::Structure,
         Page::Trash,
         Page::Profile,
+        Page::Sync,
+        Page::Settings,
+        Page::About,
     ];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Page::Overview => "Overview",
             Page::Today => "Today",
             Page::Tasks => "Tasks",
             Page::Board => "Board",
@@ -59,11 +68,15 @@ impl Page {
             Page::Structure => "Structure",
             Page::Trash => "Trash",
             Page::Profile => "Profile",
+            Page::Sync => "Sync",
+            Page::Settings => "Settings",
+            Page::About => "About",
         }
     }
 
     pub(crate) fn icon(self) -> &'static str {
         match self {
+            Page::Overview => "grid",
             Page::Today => "sun",
             Page::Tasks => "list",
             Page::Board => "board",
@@ -75,6 +88,9 @@ impl Page {
             Page::Structure => "layers",
             Page::Trash => "trash",
             Page::Profile => "user",
+            Page::Sync => "sync",
+            Page::Settings => "settings",
+            Page::About => "info",
         }
     }
 }
@@ -245,10 +261,25 @@ pub(crate) struct TaskEditor {
     pub error: Option<String>,
 }
 
+#[derive(Clone)]
+pub(crate) struct AvatarCrop {
+    pub source: std::path::PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub zoom: f32,
+    pub offset_x: f32,
+    pub offset_y: f32,
+    pub shape: String,
+}
+
 pub(crate) struct Lattice {
     pub(crate) db: Database,
     pub(crate) skin: Skin,
     pub(crate) logo: Arc<Image>,
+    pub(crate) accent_key: String,
+    pub(crate) account_avatar: Option<std::path::PathBuf>,
+    pub(crate) avatar_shape: String,
+    pub(crate) avatar_crop: Option<AvatarCrop>,
     pub(crate) view: Page,
 
     pub(crate) account: Option<Account>,
@@ -461,7 +492,11 @@ impl Lattice {
                 ImageFormat::Png,
                 include_bytes!("../assets/brand/logo_lattice.png").to_vec(),
             )),
-            view: Page::Today,
+            accent_key: "skin".into(),
+            account_avatar: None,
+            avatar_shape: "circle".into(),
+            avatar_crop: None,
+            view: Page::Overview,
             account,
             accounts,
             auth_mode: AuthMode::SignIn,
@@ -628,6 +663,39 @@ impl Lattice {
         this.ensure_reminder_ticker(cx);
         this.ensure_update_ticker(cx);
         this.ensure_bridge();
+        if let Ok(page) = std::env::var("LATTICE_PAGE") {
+            this.view = match page.as_str() {
+                "today" => Page::Today,
+                "tasks" => Page::Tasks,
+                "board" => Page::Board,
+                "habits" => Page::Habits,
+                "mood" => Page::Mood,
+                "reading" => Page::Reading,
+                "journeys" => Page::Journeys,
+                "insights" => Page::Insights,
+                "structure" => Page::Structure,
+                "trash" => Page::Trash,
+                "profile" => Page::Profile,
+                "sync" => Page::Sync,
+                "settings" => Page::Settings,
+                "about" => Page::About,
+                _ => Page::Overview,
+            };
+            if this.view == Page::Profile {
+                this.open_profile(cx);
+            }
+            if this.view == Page::Sync {
+                this.snapshots = this.db.list_snapshots();
+                this.sync_folder = if this.sync.folder.is_empty() {
+                    this.sync.default_folder().unwrap_or_default()
+                } else {
+                    this.sync.folder.clone()
+                };
+                this.sync_url = this.sync.dav_url.clone();
+                this.sync_user = this.sync.dav_user.clone();
+                this.sync_pass = this.sync.dav_pass.clone();
+            }
+        }
         let today = Local::now().format("%Y-%m-%d").to_string();
         if this.db.get_setting("update_checked").as_deref() != Some(today.as_str()) {
             this.db.set_setting("update_checked", &today);
@@ -661,6 +729,15 @@ impl Lattice {
         self.board_columns = self.db.load_board_columns(account).unwrap_or_default();
         self.time = self.db.load_time(account).unwrap_or_default();
         self.pinned_first = self.db.pinned_first();
+        self.accent_key = self
+            .db
+            .get_setting(&format!("accent_{account}"))
+            .unwrap_or_else(|| "skin".into());
+        self.account_avatar = self.db.account_avatar(account);
+        self.avatar_shape = self
+            .db
+            .get_setting(&format!("avatar_shape_{account}"))
+            .unwrap_or_else(|| "circle".into());
         self.reading_lists = self.db.reading_lists(account).unwrap_or_default();
         if self.reading_lists.is_empty() {
             let _ = self.db.ensure_reading_list(account);
@@ -724,7 +801,21 @@ impl Lattice {
     }
 
     pub(crate) fn pal(&self) -> crate::theme::Palette {
-        self.skin.pal()
+        let mut palette = self.skin.pal();
+        if let Some((light, dark)) = crate::theme::accent_colors(&self.accent_key) {
+            let base = if palette.diamond { dark } else { light };
+            palette.accent = base;
+            palette.accent_2 = crate::theme::mix(base, palette.text, 0.18);
+            palette.accent_dim = crate::theme::mix(base, palette.bg, 0.42);
+            palette.accent_soft = crate::theme::mix(base, palette.bg, 0.62);
+            palette.accent_bg = crate::theme::mix(base, palette.bg, 0.90);
+            palette.on_accent = if palette.diamond {
+                palette.bg
+            } else {
+                0xFFF7F0
+            };
+        }
+        palette
     }
 
     pub(crate) fn flash(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
@@ -767,6 +858,17 @@ impl Lattice {
         if view == Page::Profile {
             self.open_profile(cx);
             return;
+        }
+        if view == Page::Sync {
+            self.snapshots = self.db.list_snapshots();
+            self.sync_folder = if self.sync.folder.is_empty() {
+                self.sync.default_folder().unwrap_or_default()
+            } else {
+                self.sync.folder.clone()
+            };
+            self.sync_url = self.sync.dav_url.clone();
+            self.sync_user = self.sync.dav_user.clone();
+            self.sync_pass = self.sync.dav_pass.clone();
         }
         cx.notify();
     }
@@ -903,7 +1005,7 @@ impl Lattice {
         self.priority_filter = None;
         self.tag_filter.clear();
         self.filter = TaskFilter::All;
-        self.view = Page::Today;
+        self.view = Page::Overview;
         self.org_scroll.set_offset(point(px(0.), px(0.)));
         self.reload();
         cx.notify();
@@ -4263,6 +4365,149 @@ impl Lattice {
             .set_setting("pinned_first", if value { "1" } else { "0" });
         self.reload();
         cx.notify();
+    }
+
+    pub(crate) fn set_accent(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.accent_key = key.to_string();
+        if let Some(account) = self.account.as_ref().map(|account| account.id) {
+            self.db
+                .set_setting(&format!("accent_{account}"), self.accent_key.as_str());
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn pick_account_avatar(&mut self, cx: &mut Context<Self>) {
+        let Some(source) = crate::files::pick_file() else {
+            return;
+        };
+        let Some((width, height)) = image::image_dimensions(&source).ok().filter(|(w, h)| *w > 0 && *h > 0) else {
+            self.flash("That file is not a readable image", cx);
+            cx.notify();
+            return;
+        };
+        let preview = 280.0;
+        let scale = (preview / width as f32).max(preview / height as f32);
+        let scaled_w = width as f32 * scale;
+        let scaled_h = height as f32 * scale;
+        self.avatar_crop = Some(AvatarCrop {
+            source,
+            width,
+            height,
+            zoom: 1.0,
+            offset_x: (preview - scaled_w) / 2.0,
+            offset_y: (preview - scaled_h) / 2.0,
+            shape: self.avatar_shape.clone(),
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn nudge_avatar(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        let Some(crop) = self.avatar_crop.as_mut() else {
+            return;
+        };
+        let preview = 280.0;
+        let scale = (preview / crop.width as f32).max(preview / crop.height as f32) * crop.zoom;
+        let scaled_w = crop.width as f32 * scale;
+        let scaled_h = crop.height as f32 * scale;
+        crop.offset_x = (crop.offset_x + dx).clamp(preview - scaled_w, 0.0);
+        crop.offset_y = (crop.offset_y + dy).clamp(preview - scaled_h, 0.0);
+        cx.notify();
+    }
+
+    pub(crate) fn zoom_avatar(&mut self, delta: f32, cx: &mut Context<Self>) {
+        let Some(crop) = self.avatar_crop.as_mut() else {
+            return;
+        };
+        let preview = 280.0;
+        let old_scale = (preview / crop.width as f32).max(preview / crop.height as f32) * crop.zoom;
+        let old_w = crop.width as f32 * old_scale;
+        let old_h = crop.height as f32 * old_scale;
+        let zoom = (crop.zoom + delta).clamp(1.0, 3.0);
+        let new_scale = (preview / crop.width as f32).max(preview / crop.height as f32) * zoom;
+        let new_w = crop.width as f32 * new_scale;
+        let new_h = crop.height as f32 * new_scale;
+        crop.offset_x = (crop.offset_x - (new_w - old_w) / 2.0).clamp(preview - new_w, 0.0);
+        crop.offset_y = (crop.offset_y - (new_h - old_h) / 2.0).clamp(preview - new_h, 0.0);
+        crop.zoom = zoom;
+        cx.notify();
+    }
+
+    pub(crate) fn set_avatar_shape(&mut self, shape: &str, cx: &mut Context<Self>) {
+        self.avatar_shape = shape.to_string();
+        if let Some(crop) = self.avatar_crop.as_mut() {
+            crop.shape = shape.to_string();
+        }
+        if let Some(account) = self.account.as_ref().map(|account| account.id) {
+            self.db
+                .set_setting(&format!("avatar_shape_{account}"), shape);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_avatar_crop(&mut self, cx: &mut Context<Self>) {
+        self.avatar_crop = None;
+        cx.notify();
+    }
+
+    pub(crate) fn apply_avatar_crop(&mut self, cx: &mut Context<Self>) {
+        let Some(crop) = self.avatar_crop.clone() else {
+            return;
+        };
+        let Some(account) = self.account.as_ref().map(|account| account.id) else {
+            return;
+        };
+        let preview = 280.0;
+        let scale = (preview / crop.width as f32).max(preview / crop.height as f32) * crop.zoom;
+        let side = (preview / scale).clamp(1.0, crop.width.min(crop.height) as f32);
+        let x = ((-crop.offset_x) / scale).clamp(0.0, crop.width as f32 - side);
+        let y = ((-crop.offset_y) / scale).clamp(0.0, crop.height as f32 - side);
+        let result = (|| -> Result<std::path::PathBuf, String> {
+            let image = image::open(&crop.source).map_err(|e| e.to_string())?.to_rgba8();
+            let square = image::imageops::crop_imm(
+                &image,
+                x.round() as u32,
+                y.round() as u32,
+                side.round() as u32,
+                side.round() as u32,
+            )
+            .to_image();
+            let resized = image::imageops::resize(
+                &square,
+                512,
+                512,
+                image::imageops::FilterType::Lanczos3,
+            );
+            let stamp = Local::now().timestamp_nanos_opt().unwrap_or(0);
+            let temp = std::env::temp_dir().join(format!("lattice-avatar-{stamp}.png"));
+            resized.save(&temp).map_err(|e| e.to_string())?;
+            let path = self
+                .db
+                .set_account_avatar(account, &temp)
+                .map_err(|e| e.to_string())?;
+            let _ = std::fs::remove_file(temp);
+            Ok(path)
+        })();
+        match result {
+            Ok(path) => {
+                self.account_avatar = Some(path);
+                self.avatar_shape = crop.shape.clone();
+                self.db
+                    .set_setting(&format!("avatar_shape_{account}"), &crop.shape);
+                self.avatar_crop = None;
+                self.flash("Profile photo updated", cx);
+            }
+            Err(err) => self.flash(format!("Could not crop that image: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn remove_account_avatar(&mut self, cx: &mut Context<Self>) {
+        if let Some(account) = self.account.as_ref().map(|account| account.id) {
+            self.db.remove_account_avatar(account);
+            self.account_avatar = None;
+            self.flash("Profile photo removed", cx);
+            cx.notify();
+        }
     }
 
     // ------------------------------------------------------------- attachments

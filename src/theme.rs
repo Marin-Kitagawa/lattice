@@ -156,6 +156,42 @@ pub fn c(hex: u32) -> Hsla {
     rgb(hex).into()
 }
 
+pub(crate) struct AccentChoice {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub light: u32,
+    pub dark: u32,
+}
+
+pub(crate) const ACCENTS: [AccentChoice; 9] = [
+    AccentChoice { key: "skin", label: "Skin", light: 0xC4643F, dark: 0xC9A961 },
+    AccentChoice { key: "clay", label: "Clay", light: 0xB85B35, dark: 0xE3CB91 },
+    AccentChoice { key: "olive", label: "Olive", light: 0x6F7A45, dark: 0x9DA86A },
+    AccentChoice { key: "plum", label: "Plum", light: 0x80546B, dark: 0xB07A7A },
+    AccentChoice { key: "rose", label: "Rose", light: 0x9C5A64, dark: 0xD19A9A },
+    AccentChoice { key: "pink", label: "Pink", light: 0xB9607F, dark: 0xE0A1B6 },
+    AccentChoice { key: "magenta", label: "Magenta", light: 0x9C4168, dark: 0xD27AA4 },
+    AccentChoice { key: "coral", label: "Coral", light: 0xB65E4E, dark: 0xE59A86 },
+    AccentChoice { key: "lavender", label: "Lavender", light: 0x776184, dark: 0xB5A2C4 },
+];
+
+pub(crate) fn accent_colors(key: &str) -> Option<(u32, u32)> {
+    ACCENTS
+        .iter()
+        .find(|choice| choice.key == key && key != "skin")
+        .map(|choice| (choice.light, choice.dark))
+}
+
+pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let t = t.clamp(0.0, 1.0);
+    let blend = |shift: u32| {
+        let ca = ((a >> shift) & 0xFF) as f32;
+        let cb = ((b >> shift) & 0xFF) as f32;
+        ((ca + (cb - ca) * t).round() as u32) << shift
+    };
+    blend(16) | blend(8) | blend(0)
+}
+
 pub fn a(hex: u32, alpha: f32) -> Hsla {
     let mut color: Hsla = rgb(hex).into();
     color.a = alpha;

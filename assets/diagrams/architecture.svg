@@ -67,11 +67,12 @@
     <rect x="56" y="288" width="180" height="96" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
     <rect x="66" y="298" width="38" height="12" rx="2" fill="#F6ECDF"/>
     <text x="70" y="307" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">VIEWS</text>
-    <text x="66" y="326" fill="#372A22" font-size="12.5" font-weight="600">Eleven pages</text>
-    <text x="66" y="342" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5">Today · Tasks · Board</text>
-    <text x="66" y="353" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5">Habits · Mood · Reading</text>
-    <text x="66" y="364" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5">Journeys · Insights</text>
-    <text x="66" y="375" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5">Structure · Trash · Profile</text>
+    <text x="66" y="326" fill="#372A22" font-size="12.5" font-weight="600">Fifteen pages</text>
+    <text x="66" y="340" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Overview · Today · Tasks</text>
+    <text x="66" y="350" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Board · Habits · Mood · Reading</text>
+    <text x="66" y="360" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Journeys · Insights · Structure</text>
+    <text x="66" y="370" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Trash · Profile · Sync</text>
+    <text x="66" y="380" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Settings · About</text>
 
     <!-- state -->
     <rect x="360" y="200" width="190" height="80" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>

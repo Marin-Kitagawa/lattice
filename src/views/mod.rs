@@ -1,6 +1,8 @@
 //! Everything that draws inside the main column.
 
 pub(crate) mod auth;
+pub(crate) mod avatar_crop;
+pub(crate) mod about;
 pub(crate) mod board;
 pub(crate) mod column;
 pub(crate) mod editor;
@@ -11,9 +13,12 @@ pub(crate) mod journeys;
 pub(crate) mod markdown;
 pub(crate) mod mood;
 pub(crate) mod mood_edit;
+pub(crate) mod overview;
 pub(crate) mod profile;
 pub(crate) mod reading;
 pub(crate) mod structure;
+pub(crate) mod sync;
+pub(crate) mod settings;
 pub(crate) mod tasks;
 pub(crate) mod today;
 pub(crate) mod trash;
