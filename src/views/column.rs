@@ -176,34 +176,12 @@ impl Lattice {
                     .gap(px(4.))
                     .child(self.t("This column is empty.", 12.5, c(pal.text_2)))
                     .child(self.mono(
-                        "DROP A TASK HERE OR WRITE ONE BELOW",
+                        "DROP A TASK HERE · USE + NEW TASK IN THE TOP BAR TO ADD ONE",
                         if brass { 7. } else { 8. },
                         c(pal.text_3),
                     )),
             );
         }
-
-        let add = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .px(px(11.))
-            .py(px(6.))
-            .rounded(px(if brass { 1. } else { 999. }))
-            .border_1()
-            .border_color(c(pal.accent))
-            .cursor_pointer()
-            .hover(move |s| s.bg(a(pal.accent, 0.08)))
-            .child(icons::icon("plus", 10.0, c(pal.accent)))
-            .child(self.mono(
-                "ADD TASK TO THIS COLUMN",
-                if brass { 7. } else { 8. },
-                c(pal.accent),
-            ))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                this.close_column_editor(cx);
-                this.begin_kanban_add(status, window, cx);
-            }));
 
         let card = div()
             .flex()
@@ -281,7 +259,6 @@ impl Lattice {
                     .pt(px(10.))
                     .border_t_1()
                     .border_color(a(pal.line, 0.8))
-                    .child(add)
                     .child(self.mono(
                         "EDIT OR MOVE EACH TASK",
                         if brass { 6.5 } else { 7.5 },

@@ -83,92 +83,13 @@ impl Lattice {
         for pair in habits.chunks(2) {
             let mut row = div().flex().gap(px(if brass { 12. } else { 14. }));
             for habit in pair {
-                row = row.child(self.habit_card(habit, cx));
+                row = row.child(self.habit_card(habit, window, cx));
             }
             if pair.len() == 1 {
                 row = row.child(div().flex_1());
             }
             grid = grid.child(row);
         }
-
-        // new habit
-        let focused = self.habit_focus.is_focused(window);
-        let accent = c(pal.accent);
-
-        let form_input = TextField::new(
-            "habits.quick",
-            self.habit_form.clone(),
-            "Read · pages · 50",
-            self.habit_focus.clone(),
-            focused,
-            self.sans(),
-            if brass { 12. } else { 13. },
-            c(pal.text),
-            c(pal.text_3),
-            accent,
-            a(pal.accent, 0.22),
-        );
-        let form = div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .h(px(if brass { 40. } else { 44. }))
-            .px(px(if brass { 12. } else { 14. }))
-            .rounded(px(if brass { 1. } else { 14. }))
-            .border_1()
-            .border_color(if focused { accent } else { c(pal.line_2) })
-            .bg(if brass {
-                a(0xFFFFFF, 0.015)
-            } else {
-                c(pal.surface)
-            })
-            .cursor_text()
-            .child(icons::icon("chart", 14.0, c(pal.text_3)))
-            .child(
-                div().flex_1().min_w(px(0.)).child(self.text_input(
-                    form_input,
-                    TextCallbacks::change(|this, text| {
-                        this.habit_form = text;
-                    })
-                    .on_enter(|this, _, cx| this.submit_habit(cx))
-                    .on_escape(|this, _, cx| {
-                        this.habit_form_open = false;
-                        this.habit_form.clear();
-                        cx.notify();
-                    }),
-                    cx,
-                )),
-            )
-            .child(self.mono(
-                "NAME · UNIT · GOAL",
-                if brass { 7. } else { 8. },
-                c(pal.text_3),
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h(px(26.))
-                    .px(px(if brass { 10. } else { 12. }))
-                    .rounded(px(if brass { 1. } else { 999. }))
-                    .bg(c(pal.accent))
-                    .cursor_pointer()
-                    .child(
-                        self.t(
-                            "Add habit",
-                            if brass { 9.5 } else { 10.5 },
-                            c(pal.on_accent),
-                        )
-                        .font_weight(FontWeight::MEDIUM),
-                    )
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.submit_habit(cx))),
-            );
-
-        let form_card = self
-            .card()
-            .p(px(if brass { 14. } else { 15. }))
-            .child(form);
 
         div()
             .flex()
@@ -178,7 +99,6 @@ impl Lattice {
             .child(self.habit_week_calendar())
             .child(grid)
             .child(self.habit_month_card())
-            .child(form_card)
             .into_any_element()
     }
 
@@ -462,7 +382,7 @@ impl Lattice {
             .into_any_element()
     }
 
-    fn habit_card(&mut self, habit: &Habit, cx: &mut Context<Self>) -> AnyElement {
+    fn habit_card(&mut self, habit: &Habit, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let id = habit.id;
@@ -702,26 +622,97 @@ impl Lattice {
                             ),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(6.))
-                    .child(
+            .child({
+                let mut amount_row = div().flex().items_center().gap(px(6.));
+                if is_checklist {
+                    amount_row = amount_row.child(
                         self.t(trim_num(amount), if brass { 19. } else { 17. }, c(pal.text))
                             .font_family(self.mono_font())
                             .line_height(px(20.)),
-                    )
-                    .child(self.mono(
-                        if is_checklist {
-                            format!("/ {} items", trim_num(day_goal))
-                        } else {
-                            format!("/ {} {}", trim_num(day_goal), habit.unit)
-                        },
-                        if brass { 8.5 } else { 9.5 },
+                    );
+                } else {
+                    let value_focus = if let Some(focus) = self.habit_value_focuses.get(&id).cloned() {
+                        focus
+                    } else {
+                        let focus = cx.focus_handle();
+                        let sub = cx.on_focus_out(&focus, window, move |this: &mut Self, _, _, cx| {
+                            if this.habit_value_draft.contains_key(&id) {
+                                this.commit_habit_value(id, cx);
+                            }
+                        });
+                        self.habit_value_focuses.insert(id, focus.clone());
+                        self.habit_value_subs.insert(id, sub);
+                        focus
+                    };
+                    let value_focused = value_focus.is_focused(window);
+                    let draft = self
+                        .habit_value_draft
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| trim_num(amount));
+                    let value_input = TextField::new(
+                        format!("habit.value.{id}"),
+                        draft,
+                        "0",
+                        value_focus,
+                        value_focused,
+                        self.mono_font(),
+                        if brass { 17. } else { 18. },
+                        c(pal.text),
                         c(pal.text_3),
-                    )),
-            );
+                        c(pal.accent),
+                        a(pal.accent, 0.22),
+                    )
+                    .weight(FontWeight::MEDIUM)
+                    .filter(|ch| ch.is_ascii_digit() || ch == '.' || ch == ',')
+                    .max_chars(12);
+                    let callbacks = TextCallbacks::change(move |this, text| {
+                        this.habit_value_draft.insert(id, text);
+                    })
+                    .on_enter(move |this, _, cx| this.commit_habit_value(id, cx))
+                    .on_escape(move |this, _, cx| this.cancel_habit_value(id, cx))
+                    .on_blur(move |this, _, cx| this.commit_habit_value(id, cx))
+                    .on_tab(move |this, backward, window, cx| {
+                        this.commit_habit_value(id, cx);
+                        if backward {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                    });
+                    amount_row = amount_row.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .w(px(if brass { 78. } else { 84. }))
+                            .px(px(7.))
+                            .py(px(2.))
+                            .rounded(px(if brass { 1. } else { 8. }))
+                            .border_1()
+                            .border_color(if value_focused {
+                                c(pal.accent)
+                            } else {
+                                a(pal.line, 0.85)
+                            })
+                            .bg(if brass {
+                                a(0xFFFFFF, 0.02)
+                            } else {
+                                c(pal.bg_soft)
+                            })
+                            .cursor_text()
+                            .child(self.text_input(value_input, callbacks, cx)),
+                    );
+                }
+                amount_row.child(self.mono(
+                    if is_checklist {
+                        format!("/ {} items", trim_num(day_goal))
+                    } else {
+                        format!("/ {} {}", trim_num(day_goal), habit.unit)
+                    },
+                    if brass { 8.5 } else { 9.5 },
+                    c(pal.text_3),
+                ))
+            });
 
         if is_checklist {
             if children.is_empty() {

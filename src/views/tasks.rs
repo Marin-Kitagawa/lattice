@@ -249,7 +249,6 @@ impl Lattice {
 
         // tree
         let tree = self.task_tree(window, cx);
-        let composer = self.composer(window, cx);
 
         // project time strip, only while a project is settled on
         let mut tracker = div().flex().flex_col().gap(px(6.));
@@ -361,14 +360,7 @@ impl Lattice {
                     .border_color(a(pal.line, 0.7))
                     .child(tree),
             )
-            .child(
-                div()
-                    .mt(px(if brass { 12. } else { 14. }))
-                    .pt(px(if brass { 12. } else { 14. }))
-                    .border_t_1()
-                    .border_color(a(pal.line, 0.8))
-                    .child(composer),
-            );
+;
 
         let palette = self.status_panel(None, cx);
 

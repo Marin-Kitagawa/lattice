@@ -6,14 +6,13 @@ use crate::icons;
 use crate::model::*;
 use crate::state::*;
 use crate::text_input::{TextCallbacks, TextField};
-use crate::views::short;
 use crate::theme::{a, c};
 use gpui_kit::*;
 
 impl Lattice {
     pub(crate) fn view_mood(
         &mut self,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pal = self.pal();
@@ -156,66 +155,6 @@ impl Lattice {
             )));
         }
 
-        // note + svg fields
-        let mood_note_text = self.mood_note.clone();
-        let note_field = self.text_field(
-            "note",
-            "mood-note",
-            &mood_note_text,
-            "A sentence you'd want to remember…",
-            &self.mood_focus.clone(),
-            window,
-            cx,
-        );
-        let mood_svg_text = self.mood_svg.clone();
-        let svg_field = self.text_field(
-            "svg",
-            "mood-svg",
-            &mood_svg_text,
-            "SVG mark · path or file:///C:/marks/sun.svg",
-            &self.svg_focus.clone(),
-            window,
-            cx,
-        );
-
-        let mut note_row = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .mt(px(if brass { 12. } else { 13. }))
-            .child(div().flex_1().child(note_field))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h(px(if brass { 36. } else { 40. }))
-                    .px(px(if brass { 12. } else { 14. }))
-                    .rounded(px(if brass { 1. } else { 12. }))
-                    .border_1()
-                    .border_color(c(pal.accent))
-                    .cursor_pointer()
-                    .child(
-                        self.t("Attach mark", if brass { 9.5 } else { 10.5 }, c(pal.accent))
-                            .font_weight(FontWeight::MEDIUM),
-                    )
-                    .hover(move |s| s.bg(a(pal.accent, 0.08)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.apply_svg(cx))),
-            );
-
-        if today.as_ref().and_then(|m| m.svg.clone()).is_some() {
-            let name = today
-                .as_ref()
-                .and_then(|m| m.svg.clone())
-                .map(|s| short(&s, 28))
-                .unwrap_or_default();
-            note_row = note_row.child(self.mono(
-                format!("mark attached · {name}"),
-                if brass { 7. } else { 8. },
-                c(pal.teal),
-            ));
-        }
-
         let picker_card = self
             .panel()
             .p(px(if brass { 18. } else { 20. }))
@@ -285,9 +224,7 @@ impl Lattice {
                             ),
                     ),
             )
-            .child(picker)
-            .child(note_row)
-            .child(div().mt(px(8.)).w_full().child(svg_field));
+            .child(picker);
 
         // 30-day curve
         let curve_card = self

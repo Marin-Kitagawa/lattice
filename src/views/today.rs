@@ -4,7 +4,7 @@ use gpui_kit::prelude::*;
 use crate::charts;
 use crate::icons;
 use crate::state::*;
-use crate::theme::{a, c};
+use crate::theme::c;
 use gpui_kit::*;
 
 impl Lattice {
@@ -223,11 +223,10 @@ impl Lattice {
                     .flex_col()
                     .items_center()
                     .child(self.t("A quiet page.", 13.0, c(pal.text_2)))
-                    .child(self.mono("write the first thing below", 8.0, c(pal.text_3))),
+                    .child(self.mono("use + New task above to add the first one", 8.0, c(pal.text_3))),
             );
         }
 
-        let composer = self.composer(window, cx);
         let header = self.section_title(
             if brass { "Today's entries" } else { "Today" },
             if brass { "What is kept" } else { "The day, in tasks" },
@@ -258,15 +257,7 @@ impl Lattice {
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.go(Page::Tasks, cx))),
                     ),
             )
-            .child(div().mt(px(if brass { 12. } else { 14. })).child(list))
-            .child(
-                div()
-                    .mt(px(if brass { 12. } else { 14. }))
-                    .pt(px(if brass { 12. } else { 13. }))
-                    .border_t_1()
-                    .border_color(a(pal.line, 0.8))
-                    .child(composer),
-            );
+            .child(div().mt(px(if brass { 12. } else { 14. })).child(list));
 
         // footnote strip
         let strip = self.card().p(px(if brass { 14. } else { 16. })).child(

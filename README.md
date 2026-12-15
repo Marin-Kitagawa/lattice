@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.9.1-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.9.3-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -185,17 +185,18 @@ A calm slice of the day, not the whole database:
 <p align="center"><img src="assets/screenshots/tasks.png" alt="Tasks page" width="100%"></p>
 
 The full lattice. Search, status filters, priority filters, tag chips with counts, nested rows,
-inline actions (time, priority, edit, add subtask, trash), and a composer at the bottom. Chosen
-tags stack at the front; `#travel #savings` means **both**. A `clear tags` chip appears while a
-filter is active.
+inline actions (pin, time, priority, edit, add subtask, trash). The top-bar **New task** button is
+the single creation entry; there is no bottom quick-add composer. Chosen tags stack at the front;
+`#travel #savings` means **both**. A `clear tags` chip appears while a filter is active.
 
 ### Board
 
 <p align="center"><img src="assets/screenshots/board.png" alt="Board page with 22 status columns" width="100%"></p>
 
 Every one of the 22 statuses is a column. Cards are top-level tasks only; nested work is shown as
-an `N nested` count. Columns wrap, each column has its own composer, and drag-and-drop changes the
-status. Click a column title to open its editor.
+an `N nested` count. Columns wrap and drag-and-drop changes the status. Click a column title to
+open its editor. New tasks come from the top-bar **New task** button, not from inline column
+composers.
 
 ### Habits
 
@@ -203,16 +204,18 @@ status. Click a column title to open its editor.
 
 The first card is **this week in cells**: a sliding seven-day window, one row per habit, a full
 tone for a met goal, a wash for partial progress, and an empty cell for a missed day. Today is
-outlined. Below it: per-habit rings, seven-day bars, 30-day consistency, the reminder time, and
-`EDIT`.
+outlined. Below it: per-habit rings, seven-day bars, 30-day consistency, the reminder times, and
+`EDIT`. The bottom quick-add habit form is gone; **New habit** in the top bar opens the full editor.
 
 ### Mood
 
 <p align="center"><img src="assets/screenshots/mood.png" alt="Mood page with quick moods and the month's weather" width="100%"></p>
 
-A single feeling, timestamped, with an optional sentence and an optional SVG mark. The quick row
-holds six core moods; **ALL 78 MOODS** opens the searchable picker. The month's weather line,
-distribution bars, and recent entries (each with a pencil to re-open it) sit below.
+A single feeling, timestamped. The quick row holds six core moods and tapping one logs it at once;
+the top-bar **New mood** button opens the editor where a note and an optional SVG mark can be
+attached. **ALL 78 MOODS** opens the searchable picker. The month's weather line, distribution
+bars, and recent entries (each with a pencil to re-open it) sit below. The old inline note/SVG
+fields under the quick row are gone.
 
 ### Reading list
 
@@ -388,19 +391,11 @@ the board, filters, counts, and charts all read the same enum.
 | `P4` | someday |
 | `P5` | unset |
 
-The inline composer accepts `!p0` … `!p5` as well as words like `!critical`.
+### Nesting
 
-### Nesting and the composer
-
-The bottom composer understands a tiny grammar:
-
-```text
-Buy ink #studio #supplies !p2
-```
-
-`#tags` create or attach tags (including nested `parent/child` names) and `!pN` sets priority.
-Nesting is unbounded. A task row shows its parent/child relationship, and deleting a parent sends
-the whole subtree to Trash.
+Nesting is unbounded. Add a nested task from the task editor or with the row's `+` action;
+the editor lists children and lets you nest under any task. A task row shows its
+parent/child relationship, and deleting a parent sends the whole subtree to Trash.
 
 ### Tags
 
@@ -469,7 +464,6 @@ The column editor exposes:
 - **EDIT** — the full task modal for that card.
 - **MOVE** — a status picker that moves the task to another column.
 - **REMOVE** — sends the task to Trash.
-- **ADD TASK TO THIS COLUMN** — opens that column's composer.
 - The column header's pencil opens the same editor; the `x` removes a column; `+ COLUMN` restores
   a missing one (the button only appears while a status is missing).
 
@@ -525,8 +519,10 @@ The Habits page opens with a sliding seven-day window:
 - today outlined; weekday initials and day numbers on top; the amount inside each cell.
 
 Below it, every habit has a ring, seven-day bars, a 30-day kept strip, its reminder times and
-`EDIT`. Every habit can carry a shared category chip; the category icon and colour appear on its
-card and in the habit editor.
+`EDIT`. The progress number on a Quantity card is editable: type a value such as `24` and press
+`Enter`, `Tab` or click away to set today's progress directly; `-` and `+` still step it by the
+habit's configured step (for example 5 pages at a time). Every habit can carry a shared category
+chip; the category icon and colour appear on its card and in the habit editor.
 
 ### The month calendar and arbitrary history
 
@@ -894,6 +890,8 @@ Every text field in Lattice uses the same custom editor so typing behaves the wa
 ---
 
 <p align="center"><sub>Built with Rust, GPUI and a certain amount of affection for paper.</sub></p>
+
+
 
 
 

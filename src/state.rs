@@ -389,6 +389,9 @@ pub(crate) struct Lattice {
     pub(crate) category_icon_focus: FocusHandle,
     pub(crate) edits: HashMap<String, EditState>,
     pub(crate) drag_edit: Option<String>,
+    pub(crate) habit_value_draft: HashMap<i64, String>,
+    pub(crate) habit_value_focuses: HashMap<i64, FocusHandle>,
+    pub(crate) habit_value_subs: HashMap<i64, Subscription>,
     pub(crate) reading_list: Option<i64>,
     pub(crate) reading_list_form: Option<String>,
     pub(crate) reading_list_focus: FocusHandle,
@@ -606,6 +609,9 @@ impl Lattice {
             category_icon_focus: cx.focus_handle(),
             edits: HashMap::new(),
             drag_edit: None,
+            habit_value_draft: HashMap::new(),
+            habit_value_focuses: HashMap::new(),
+            habit_value_subs: HashMap::new(),
             reading_list: None,
             reading_list_form: None,
             reading_list_focus: cx.focus_handle(),
@@ -3301,7 +3307,49 @@ impl Lattice {
         }));
     }
 
+    pub(crate) fn commit_habit_value(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(raw) = self.habit_value_draft.remove(&id) else {
+            return;
+        };
+        let mut text = raw.trim().replace(',', ".").to_string();
+        if text.ends_with('.') {
+            text.pop();
+        }
+        let value = if text.is_empty() {
+            Some(0.0)
+        } else {
+            text.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0)
+        };
+        let Some(value) = value else {
+            self.flash("Progress wants a number like 24 or 1.5", cx);
+            cx.notify();
+            return;
+        };
+        let name = self
+            .habits
+            .iter()
+            .find(|h| h.id == id)
+            .map(|h| h.name.clone())
+            .unwrap_or_default();
+        match self.db.set_habit_log(id, &day_of(0), value) {
+            Ok(_) => {
+                self.reload();
+                self.flash(format!("{} — {}", name, trim_num(value)), cx);
+            }
+            Err(err) => self.flash(format!("Could not save progress: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_habit_value(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.habit_value_draft.remove(&id);
+        cx.notify();
+    }
+
     pub(crate) fn bump_habit(&mut self, id: i64, delta: f64, cx: &mut Context<Self>) {
+        if self.habit_value_draft.contains_key(&id) {
+            self.commit_habit_value(id, cx);
+        }
         let habit = self.habits.iter().find(|h| h.id == id).cloned();
         let Some(habit) = habit else { return };
         if habit.mode == "checklist" {

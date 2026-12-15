@@ -3,7 +3,6 @@
 use crate::icons;
 use crate::model::*;
 use crate::state::*;
-use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -206,81 +205,6 @@ impl Lattice {
             );
         }
 
-        // add-task area
-        let adding = self.kanban_add == Some(status);
-        let mut add_area = div().flex().flex_col();
-        if adding {
-            let focused = self.kanban_focus.is_focused(window);
-            let kanban_input = TextField::new(
-                format!("board.add.{}", status.key()),
-                self.kanban_composer.clone(),
-                "Write a task.",
-                self.kanban_focus.clone(),
-                focused,
-                self.sans(),
-                if brass { 10.5 } else { 11.5 },
-                c(pal.text),
-                c(pal.text_3),
-                c(pal.accent),
-                a(pal.accent, 0.22),
-            );
-            let field = div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(9.))
-                .py(px(6.))
-                .rounded(px(if brass { 1. } else { 10. }))
-                .border_1()
-                .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
-                .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.surface) })
-                .cursor_text()
-                .child(
-                    div().flex_1().min_w(px(0.)).child(self.text_input(
-                        kanban_input,
-                        TextCallbacks::change(|this, text| {
-                            this.kanban_composer = text;
-                        })
-                        .on_enter(|this, _, cx| this.submit_kanban(cx))
-                        .on_escape(|this, _, cx| this.cancel_kanban_add(cx)),
-                        cx,
-                    )),
-                )
-                .child(
-                    div()
-                        .cursor_pointer()
-                        .child(self.mono("ADD", if brass { 7. } else { 8. }, c(pal.accent)))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            this.submit_kanban(cx)
-                        })),
-                )
-                .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
-                    cx.stop_propagation();
-                }));
-            add_area = add_area.child(field);
-        } else {
-            add_area = add_area.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .px(px(4.))
-                    .py(px(5.))
-                    .rounded(px(if brass { 0. } else { 8. }))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(a(pal.accent, 0.06)))
-                    .child(icons::icon("plus", 10.0, c(pal.text_3)))
-                    .child(self.mono(
-                        "ADD TASK",
-                        if brass { 7. } else { 8. },
-                        c(pal.text_3),
-                    ))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                        this.begin_kanban_add(status, window, cx)
-                    })),
-            );
-        }
-
         let drop_bg = if dragging {
             a(pal.accent, if brass { 0.05 } else { 0.04 })
         } else if brass {
@@ -374,7 +298,6 @@ impl Lattice {
                     ),
             )
             .child(cards)
-            .child(add_area)
             .on_mouse_up(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                 if let Some(task) = this.drag_task.take() {
                     this.drop_on_column(task, status, cx);

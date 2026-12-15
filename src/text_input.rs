@@ -337,6 +337,7 @@ pub(crate) struct TextCallbacks {
     enter: Option<Box<dyn Fn(&mut Lattice, &mut Window, &mut Context<Lattice>)>>,
     escape: Option<Box<dyn Fn(&mut Lattice, &mut Window, &mut Context<Lattice>)>>,
     tab: Option<Box<dyn Fn(&mut Lattice, bool, &mut Window, &mut Context<Lattice>)>>,
+    blur: Option<Box<dyn Fn(&mut Lattice, &mut Window, &mut Context<Lattice>)>>,
 }
 
 impl TextCallbacks {
@@ -346,6 +347,7 @@ impl TextCallbacks {
             enter: None,
             escape: None,
             tab: None,
+            blur: None,
         }
     }
 
@@ -370,6 +372,14 @@ impl TextCallbacks {
         f: impl Fn(&mut Lattice, bool, &mut Window, &mut Context<Lattice>) + 'static,
     ) -> Self {
         self.tab = Some(Box::new(f));
+        self
+    }
+
+    pub(crate) fn on_blur(
+        mut self,
+        f: impl Fn(&mut Lattice, &mut Window, &mut Context<Lattice>) + 'static,
+    ) -> Self {
+        self.blur = Some(Box::new(f));
         self
     }
 }
@@ -872,6 +882,7 @@ impl Lattice {
 
         let callbacks = Rc::new(callbacks);
         let callbacks_key = callbacks.clone();
+        let callbacks_blur = callbacks.clone();
 
         div()
             .flex()
@@ -886,6 +897,7 @@ impl Lattice {
                 let handle = handle_click.clone();
                 let text_rc = text_for_mouse.clone();
                 move |this, ev: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
                     handle.focus(window, cx);
                     let m = metrics.borrow().clone();
                     if let Some(bounds) = m.bounds {
@@ -934,6 +946,11 @@ impl Lattice {
             .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, _, _, _| {
                 if this.drag_edit.as_deref() == Some(key_up.as_str()) {
                     this.drag_edit = None;
+                }
+            }))
+            .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
+                if let Some(handler) = &callbacks_blur.blur {
+                    handler(this, window, cx);
                 }
             }))
             .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
