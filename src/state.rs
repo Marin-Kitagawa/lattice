@@ -29,6 +29,7 @@ pub(crate) enum Page {
     Journeys,
     Insights,
     Categories,
+    Statuses,
     Structure,
     Trash,
     Profile,
@@ -38,7 +39,7 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 16] = [
+    pub(crate) const ALL: [Page; 17] = [
         Page::Overview,
         Page::Today,
         Page::Tasks,
@@ -49,6 +50,7 @@ impl Page {
         Page::Journeys,
         Page::Insights,
         Page::Categories,
+        Page::Statuses,
         Page::Structure,
         Page::Trash,
         Page::Profile,
@@ -69,6 +71,7 @@ impl Page {
             Page::Journeys => "Journeys",
             Page::Insights => "Insights",
             Page::Categories => "Categories",
+            Page::Statuses => "Statuses",
             Page::Structure => "Structure",
             Page::Trash => "Trash",
             Page::Profile => "Profile",
@@ -90,6 +93,7 @@ impl Page {
             Page::Journeys => "route",
             Page::Insights => "trend",
             Page::Categories => "shapes",
+            Page::Statuses => "flag",
             Page::Structure => "layers",
             Page::Trash => "trash",
             Page::Profile => "user",
@@ -339,6 +343,8 @@ pub(crate) struct Lattice {
     pub(crate) account_avatar: Option<std::path::PathBuf>,
     pub(crate) avatar_shape: String,
     pub(crate) avatar_crop: Option<AvatarCrop>,
+    pub(crate) avatar_pick_rx: Option<Receiver<Option<std::path::PathBuf>>>,
+    pub(crate) _avatar_pick_task: Option<Task<()>>,
     pub(crate) view: Page,
 
     pub(crate) account: Option<Account>,
@@ -501,6 +507,7 @@ pub(crate) struct Lattice {
 
     pub(crate) picker: Option<i64>,
     pub(crate) expanded_tasks: HashSet<i64>,
+    pub(crate) board_new_open: bool,
     pub(crate) toast: Option<String>,
     pub(crate) toast_gen: u64,
     pub(crate) org_scroll: ScrollHandle,
@@ -569,6 +576,8 @@ impl Lattice {
             account_avatar: None,
             avatar_shape: "circle".into(),
             avatar_crop: None,
+            avatar_pick_rx: None,
+            _avatar_pick_task: None,
             view: Page::Overview,
             account,
             accounts,
@@ -716,6 +725,7 @@ impl Lattice {
             mood_editor_focus: cx.focus_handle(),
             picker: None,
             expanded_tasks: HashSet::new(),
+            board_new_open: false,
             toast: None,
             toast_gen: 0,
             org_scroll: ScrollHandle::new(),
@@ -760,6 +770,7 @@ impl Lattice {
                 "reading" => Page::Reading,
                 "journeys" => Page::Journeys,
                 "insights" => Page::Insights,
+                "statuses" => Page::Statuses,
                 "structure" => Page::Structure,
                 "trash" => Page::Trash,
                 "profile" => Page::Profile,
@@ -941,6 +952,7 @@ impl Lattice {
     pub(crate) fn go(&mut self, view: Page, cx: &mut Context<Self>) {
         self.view = view;
         self.picker = None;
+        self.board_new_open = false;
         self.kanban_add = None;
         self.drag_task = None;
         self.time_edit = None;
@@ -5280,11 +5292,83 @@ impl Lattice {
         cx.notify();
     }
 
-    pub(crate) fn pick_account_avatar(&mut self, cx: &mut Context<Self>) {
-        let Some(source) = crate::files::pick_file() else {
+    /// Open the photo picker off the UI thread so the window keeps painting
+    /// and responding while the native file dialog is open.
+    pub(crate) fn pick_account_avatar(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.avatar_pick_rx.is_some() {
+            self.flash("Choose a photo in the open file dialog", cx);
+            cx.notify();
+            return;
+        }
+        #[cfg(windows)]
+        let owner = {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            match HasWindowHandle::window_handle(window) {
+                Ok(handle) => match handle.as_raw() {
+                    RawWindowHandle::Win32(win32) => win32.hwnd.get(),
+                    _ => 0,
+                },
+                Err(_) => 0,
+            }
+        };
+        #[cfg(not(windows))]
+        let owner = {
+            let _ = window;
+            0isize
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.avatar_pick_rx = Some(rx);
+        self.flash("Opening photo picker…", cx);
+        cx.notify();
+        std::thread::spawn(move || {
+            let picked = crate::files::pick_file_owned(owner);
+            let _ = tx.send(picked);
+        });
+        self._avatar_pick_task = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(150))
+                .await;
+            let done = this
+                .update(cx, |state, cx| state.poll_avatar_pick(cx))
+                .unwrap_or(true);
+            if done {
+                break;
+            }
+        }));
+    }
+
+    /// Returns true once the background picker thread has answered.
+    fn poll_avatar_pick(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(rx) = self.avatar_pick_rx.as_ref() else {
+            return true;
+        };
+        match rx.try_recv() {
+            Ok(result) => {
+                self.avatar_pick_rx = None;
+                self.finish_avatar_pick(result, cx);
+                true
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.avatar_pick_rx = None;
+                self.flash("Photo picker closed", cx);
+                cx.notify();
+                true
+            }
+        }
+    }
+
+    fn finish_avatar_pick(&mut self, picked: Option<std::path::PathBuf>, cx: &mut Context<Self>) {
+        let Some(source) = picked else {
+            cx.notify();
             return;
         };
-        let Some((width, height)) = image::image_dimensions(&source).ok().filter(|(w, h)| *w > 0 && *h > 0) else {
+        let dims = image::ImageReader::open(&source)
+            .ok()
+            .and_then(|reader| reader.with_guessed_format().ok())
+            .and_then(|reader| reader.into_dimensions().ok())
+            .or_else(|| image::image_dimensions(&source).ok());
+        let Some((width, height)) = dims.filter(|(w, h)| *w > 0 && *h > 0) else {
             self.flash("That file is not a readable image", cx);
             cx.notify();
             return;

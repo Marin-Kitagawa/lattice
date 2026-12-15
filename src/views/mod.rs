@@ -23,6 +23,7 @@ pub(crate) mod sync;
 pub(crate) mod settings;
 pub(crate) mod syntax;
 pub(crate) mod status_modal;
+pub(crate) mod statuses;
 pub(crate) mod task_details;
 pub(crate) mod tasks;
 pub(crate) mod today;
@@ -193,24 +194,28 @@ impl Lattice {
                 cx.notify();
             }));
 
-        let mut title = self
-            .t(
-                task.title.clone(),
-                if brass { 12.5 } else { 13.5 },
-                if settled {
-                    c(pal.text_3)
-                } else {
-                    c(pal.text)
-                },
-            )
-            .font_weight(if brass {
-                FontWeight::NORMAL
-            } else {
-                FontWeight::MEDIUM
-            })
+        let title_size = if brass { 12.5 } else { 13.5 };
+        let title_color = if settled { c(pal.text_3) } else { c(pal.text) };
+        let title_weight = if brass {
+            FontWeight::NORMAL
+        } else {
+            FontWeight::MEDIUM
+        };
+        let rendered_title = self.markdown_title(
+            &task.title,
+            title_size,
+            title_color,
+            title_weight,
+            window,
+            cx,
+        );
+        let mut title = div()
+            .flex()
+            .items_center()
             .max_w(px(if brass { 430. } else { 400. }))
-            .text_ellipsis()
+            .min_w(px(0.))
             .cursor_pointer()
+            .child(rendered_title)
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                 this.open_editor(id, window, cx)
             }));

@@ -53,7 +53,10 @@ impl Lattice {
             _ => return None,
         };
         let raw_label = match kind {
-            "task" => self.tasks.iter().find(|t| t.id == id)?.title.clone(),
+            "task" => {
+                let title = &self.tasks.iter().find(|t| t.id == id)?.title;
+                crate::views::markdown::strip_markdown_inline(title)
+            }
             "habit" => self.habits.iter().find(|h| h.id == id)?.name.clone(),
             "journey" => self.journeys.iter().find(|j| j.id == id)?.name.clone(),
             "journey-entry" => {
@@ -127,19 +130,15 @@ impl Lattice {
             .py(px(3.))
             .rounded(px(if brass { 1. } else { 999. }))
             .border_1()
-            .border_color(a(pal.line, 0.85))
-            .bg(if brass {
-                a(0xFFFFFF, 0.015)
-            } else {
-                a(0xFFFFFF, 0.45)
-            })
+            .border_color(a(pal.accent, 0.34))
+            .bg(a(pal.accent, if brass { 0.10 } else { 0.07 }))
             .cursor_pointer()
-            .hover(move |s| s.bg(a(pal.accent, 0.09)).border_color(a(pal.accent, 0.45)))
-            .child(icons::icon("copy", 9.0, c(pal.text_3)))
+            .hover(move |s| s.bg(a(pal.accent, 0.18)).border_color(a(pal.accent, 0.7)))
+            .child(icons::icon("copy", 9.0, c(pal.accent)))
             .child(self.mono(
                 handle,
                 if brass { 7.2 } else { 8.0 },
-                c(pal.text_3),
+                c(pal.accent),
             ))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
@@ -168,10 +167,10 @@ impl Lattice {
             .py(px(2.))
             .rounded(px(if brass { 1. } else { 999. }))
             .border_1()
-            .border_color(a(pal.accent, 0.32))
-            .bg(a(pal.accent, if brass { 0.11 } else { 0.08 }))
+            .border_color(a(pal.accent, 0.42))
+            .bg(a(pal.accent, if brass { 0.13 } else { 0.10 }))
             .cursor_pointer()
-            .hover(move |s| s.bg(a(pal.accent, 0.18)).border_color(a(pal.accent, 0.7)))
+            .hover(move |s| s.bg(a(pal.accent, 0.20)).border_color(a(pal.accent, 0.8)))
             .child(icons::icon(info.icon, 9.0, c(pal.accent)))
             .child(self.mono(
                 info.handle.clone(),
@@ -183,7 +182,7 @@ impl Lattice {
                 self.t(
                     info.label.clone(),
                     if brass { 10.6 } else { 11.2 },
-                    c(pal.text_2),
+                    c(pal.accent),
                 )
                 .max_w(px(190.))
                 .text_ellipsis(),

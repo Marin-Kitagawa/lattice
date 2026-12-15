@@ -384,7 +384,8 @@ impl crate::state::Lattice {
                 let mut line = div()
                     .w_full()
                     .min_w(px(0.))
-                    .font_family(self.mono_font())
+                    .font_family(self.code_font())
+                    .font_features(code_features())
                     .text_size(px(mono_size))
                     .line_height(px(mono_height))
                     .text_color(c(pal.text));
@@ -403,7 +404,8 @@ impl crate::state::Lattice {
                 div()
                     .w_full()
                     .min_w(px(0.))
-                    .font_family(self.mono_font())
+                    .font_family(self.code_font())
+                    .font_features(code_features())
                     .text_size(px(mono_size))
                     .line_height(px(mono_height))
                     .text_color(c(pal.text))
@@ -518,7 +520,7 @@ impl crate::state::Lattice {
             if st.code {
                 hs.background_color = Some(a(pal.text_3, 0.12));
                 hs.color = Some(c(pal.text));
-                code_ranges.push((start..end, self.mono_font()));
+                code_ranges.push((start..end, self.code_font()));
                 styled = true;
             }
             if st.link {
@@ -542,10 +544,11 @@ impl crate::state::Lattice {
             }
         }
 
+        let has_code = !code_ranges.is_empty();
         let mut base = div()
-            .w_full()
             .min_w(px(0.))
             .font_family(family)
+            .when(has_code, |d| d.font_features(code_features()))
             .text_size(px(size))
             .line_height(px(size * 1.58))
             .font_weight(weight)
@@ -564,6 +567,29 @@ impl crate::state::Lattice {
             styled = styled.with_font_family_overrides(code_ranges);
         }
         base.child(styled).into_any_element()
+    }
+
+    /// Inline Markdown + mentions for a task title (no block layout).
+    pub(crate) fn markdown_title(
+        &mut self,
+        text: &str,
+        size: f32,
+        color: Hsla,
+        weight: FontWeight,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.md_inline(
+            text,
+            size,
+            self.sans(),
+            color,
+            weight,
+            false,
+            false,
+            window,
+            cx,
+        )
     }
 
     fn text_has_mentions(&self, text: &str) -> bool {
@@ -653,7 +679,6 @@ impl crate::state::Lattice {
             .flex()
             .flex_wrap()
             .items_center()
-            .w_full()
             .min_w(px(0.));
         let mut pending_space = false;
         for (chunk, st) in pieces {
@@ -770,7 +795,7 @@ impl crate::state::Lattice {
         let mut el = div()
             .flex_shrink_0()
             .font_family(if st.code {
-                self.mono_font()
+                self.code_font()
             } else {
                 family
             })
@@ -790,6 +815,7 @@ impl crate::state::Lattice {
         }
         if st.code {
             el = el
+                .font_features(code_features())
                 .px(px(4.))
                 .py(px(0.5))
                 .rounded(px(if brass { 1. } else { 4. }))
@@ -805,6 +831,13 @@ impl crate::state::Lattice {
 enum FlowSegment {
     Text(String),
     Mention(MentionInfo),
+}
+
+fn code_features() -> FontFeatures {
+    FontFeatures(std::sync::Arc::new(vec![
+        ("calt".to_string(), 1),
+        ("liga".to_string(), 1),
+    ]))
 }
 
 fn flow_spacer(size: f32) -> AnyElement {
@@ -865,6 +898,16 @@ fn code_style(kind: TokenKind, pal: &crate::theme::Palette, _brass: bool) -> Hig
         TokenKind::Plain => {}
     }
     hs
+}
+
+/// Inline Markdown stripped to plain text (used for mention labels and toasts).
+pub(crate) fn strip_markdown_inline(text: &str) -> String {
+    parse_inline(text)
+        .into_iter()
+        .map(|(chunk, _)| chunk)
+        .collect::<Vec<_>>()
+        .join("")
+        .replace('\n', " ")
 }
 
 fn parse_inline(line: &str) -> Vec<(String, InlineStyle)> {

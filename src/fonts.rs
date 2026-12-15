@@ -3,7 +3,7 @@
 use gpui_kit::*;
 use std::borrow::Cow;
 
-static FONTS: [&[u8]; 20] = [
+static FONTS: [&[u8]; 21] = [
     include_bytes!("../assets/fonts/Bricolage-Regular.ttf"),
     include_bytes!("../assets/fonts/Bricolage-Medium.ttf"),
     include_bytes!("../assets/fonts/Bricolage-SemiBold.ttf"),
@@ -24,6 +24,7 @@ static FONTS: [&[u8]; 20] = [
     include_bytes!("../assets/fonts/Outfit-SemiBold.ttf"),
     include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"),
     include_bytes!("../assets/fonts/IBMPlexMono-Medium.ttf"),
+    include_bytes!("../assets/fonts/FiraCodeNerdFont-Regular.ttf"),
 ];
 
 pub(crate) fn load(cx: &mut App) {

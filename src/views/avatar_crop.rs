@@ -239,6 +239,8 @@ impl Lattice {
 
         div()
             .absolute()
+            .top(px(0.))
+            .left(px(0.))
             .size_full()
             .flex()
             .items_center()

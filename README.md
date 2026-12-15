@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.10.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.11.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@
 - [The shape of the app](#the-shape-of-the-app)
 - [One ledger, many memberships](#one-ledger-many-memberships)
 - [Quick start](#quick-start)
-- [The sixteen pages](#the-sixteen-pages)
+- [The seventeen pages](#the-seventeen-pages)
 - [Tasks, in full](#tasks-in-full)
 - [The board](#the-board)
 - [Habits](#habits)
@@ -66,7 +66,7 @@ draft, filter and timer; one `Database` owns SQLite.
   <img src="assets/diagrams/architecture.svg" alt="Architecture diagram: GPUI window, state, SQLite, snapshots and cloud APIs" width="100%">
 </p>
 
-- **Shell → sixteen views.** The left sidebar is only navigation and counts; the right rail carries
+- **Shell → seventeen views.** The left sidebar is only navigation and counts; the right rail carries
   the account, profiles, workspaces, projects and the skin switch; the top bar holds search and a
   page-aware *New* button. **Overview** is the landing page, with mood, habits, focus and status mix.
 - **One in-memory state.** Editing drafts, the tag picker, kanban drag state, time timers,
@@ -156,7 +156,7 @@ Long pages scroll;
 
 ---
 
-## The sixteen pages
+## The seventeen pages
 
 Every page shares the shell: navigation on the left, the account and org rail on the right, search
 and a page-aware action on top, and a bottom status line. **Overview** carries the mood, habit,
@@ -200,9 +200,16 @@ turns down while open and right again when collapsed; **OPEN IN EDITOR** inside 
 full task modal. The chevron is not part of the edit/create modal - the modal only holds the
 Markdown source field.
 
+**Task titles are Markdown too.** Titles are rendered instead of shown raw, on task rows, subtask
+rows, board cards and column cards: **bold**, *italic*, ~~strike~~, `code`, [links](url) and live
+`@mentions` all work in a title. The editor's title field still edits the Markdown source.
+
 **Syntax highlighting.** When a fenced code block names a language, its tokens are coloured in the
 preview: keywords and control flow, types, strings, numbers, comments (italic), function names,
-macros/attributes and markup tags. Languages covered include Rust, Python, JavaScript, TypeScript,
+macros/attributes and markup tags. Every verbatim piece - fenced code blocks under triple
+backticks and inline `code` spans under single backticks - is set in the bundled **FiraCode Nerd
+Font** with OpenType ligatures (`calt` + `liga`) enabled, so `->`, `=>`, `>=`, `!=`, `::` and
+friends render as their ligature glyphs. Languages covered include Rust, Python, JavaScript, TypeScript,
 C, C++, Java, C#, Kotlin, Swift, Dart, Go, Zig, PHP, Ruby, Lua, Bash/Shell, PowerShell, SQL,
 JSON/JSONC, YAML/TOML/INI, HTML/XML/SVG, CSS/SCSS/LESS, Haskell, Elixir, Erlang, R, Julia, Scala,
 Dockerfile, Makefile, GraphQL, diff and Markdown. Unknown or unlabelled fences stay plain.
@@ -210,8 +217,9 @@ Dockerfile, Makefile, GraphQL, diff and Markdown. Unknown or unlabelled fences s
 **Mentions.** Write `@<kind>-<id>` anywhere in Markdown notes to mention an entity - for example
 `@task-44`, `@habit-10`, `@journey-2`, `@journey-entry-5`, `@reading-2`, `@reading-item-8`,
 `@mood-32`, `@category-17`, `@project-9`, `@profile-1` or `@workspace-1`. Handles that resolve in the
-current account render as clickable inline pills with the entity's icon, handle and title; clicking
-one jumps to the task editor, habit editor, journey, reading list, mood editor, or the matching page.
+current account render as clickable inline pills with the entity's icon, handle and title, all
+highlighted in the account's chosen accent colour; clicking one jumps to the task editor, habit
+editor, journey, reading list, mood editor, or the matching page.
 Unknown handles remain plain text. A copyable `@kind-id` chip sits next to the entity itself - in
 the task details header, task editor, habit cards and habit editor, journey and moment headers,
 reading-list panel and reading items, recent mood entries, category cards, and structure
@@ -224,9 +232,10 @@ toast.
 
 The 22 built-in statuses plus any custom statuses you add are columns. Cards are top-level tasks
 only; nested work is shown as an `N nested` count. Columns wrap and drag-and-drop changes the
-status. Click a column title to open its editor. The header's **+ NEW STATUS** button opens the
-status builder; saving a custom status automatically creates its new board column. New tasks come
-from the top-bar **New task** button, not from inline column composers.
+status. Click a column title to open its editor. On the board the top-bar button is **New** - a
+dropdown with two choices: **Task** (opens the task editor) and **Status** (opens the status
+builder; saving a custom status automatically creates its new board column). New tasks come from
+that dropdown, not from inline column composers.
 
 ### Habits
 
@@ -304,6 +313,17 @@ Finance, Health, Work, Nutrition, Home, Outdoor and Other.
 
 ---
 
+### Statuses
+
+The status manager. Every built-in and custom status is listed in its family card (Flow, Signal,
+Life, Motion) with its badge, bracket code, settled flag, task count and board-column state.
+**New status** in the top bar opens the status builder (name, glyph, colour, group, settled). Each
+row has **REMOVE COLUMN** / **ADD COLUMN** to toggle its board column; custom statuses also carry a
+delete button that moves their tasks back to to-do. Removing a custom status's column keeps the
+status available under `+ COLUMN` on the board.
+
+---
+
 ### Structure
 
 <p align="center"><img src="assets/screenshots/structure.png" alt="Structure page showing many-to-many chips" width="100%"></p>
@@ -323,8 +343,9 @@ moves the subtree here. Restore is exact; permanent delete is explicit.
 
 <p align="center"><img src="assets/screenshots/profile.png" alt="Profile page with photo, accent and account details" width="100%"></p>
 
-The account itself: a photo (cropped square or circle before it is saved), name and email,
-password change, ledger totals, the accent colour swatches, and sign out. Avatars live in
+The account itself: a photo (chosen from disk with a native picker running off the UI thread so
+the window stays responsive, then cropped square or circle in a centered dialog before it is
+saved), name and email, password change, ledger totals, the accent colour swatches, and sign out. Avatars live in
 `avatars/`; the accent is applied across both skins.
 
 ### Sync

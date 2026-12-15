@@ -98,7 +98,7 @@ impl Lattice {
                                                 c(pal.accent),
                                             ))
                                             .on_mouse_down(MouseButton::Left, cx.listener(
-                                                |this, _, _, cx| this.pick_account_avatar(cx),
+                                                |this, _, window, cx| this.pick_account_avatar(window, cx),
                                             )),
                                     )
                                     .child(if self.account_avatar.is_some() {

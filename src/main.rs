@@ -113,7 +113,7 @@ pub(crate) fn toggle_window_zoom(window: &Window) {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn IsZoomed(hwnd: isize) -> i32;
-        fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
+        fn ShowWindowAsync(hwnd: isize, cmd: i32) -> i32;
     }
 
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
@@ -127,8 +127,10 @@ pub(crate) fn toggle_window_zoom(window: &Window) {
     let hwnd = win32.hwnd.get();
     let zoomed = unsafe { IsZoomed(hwnd) != 0 };
     if zoomed {
+        // Restore asynchronously too, so GPUI receives WM_SIZE and reflows the
+        // whole shell (including the right rail and titlebar controls).
         unsafe {
-            ShowWindow(hwnd, SW_RESTORE);
+            ShowWindowAsync(hwnd, SW_RESTORE);
         }
     } else {
         // Use GPUI's asynchronous maximize so its layout receives the new bounds.

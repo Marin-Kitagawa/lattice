@@ -96,10 +96,17 @@ impl Lattice {
                                 .child(
                                     div()
                                         .cursor_pointer()
-                                        .child(self.t(
-                                            task.title.clone(),
+                                        .child(self.markdown_title(
+                                            &task.title,
                                             if brass { 11.5 } else { 12. },
                                             c(pal.text),
+                                            if brass {
+                                                FontWeight::NORMAL
+                                            } else {
+                                                FontWeight::MEDIUM
+                                            },
+                                            window,
+                                            cx,
                                         ))
                                         .on_mouse_down(MouseButton::Left, cx.listener(
                                             move |this, _, window, cx| {

@@ -31,6 +31,11 @@ impl Lattice {
         self.pal().mono.into()
     }
 
+    /// Ligature-rich code font used for fenced code blocks in notes.
+    pub(crate) fn code_font(&self) -> SharedString {
+        "FiraCode Nerd Font".into()
+    }
+
     pub(crate) fn t(&self, value: impl Into<SharedString>, size: f32, color: Hsla) -> Div {
         div()
             .text_size(px(size))
@@ -521,6 +526,7 @@ impl Lattice {
             Page::Journeys => self.journeys.len(),
             Page::Insights => 0,
             Page::Categories => self.categories.len(),
+            Page::Statuses => crate::model::Status::all_with_custom().len(),
             Page::Structure => self.profiles.len() + self.workspaces.len() + self.projects.len(),
             Page::Trash => self.trash.len(),
             Page::Profile => 0,
@@ -1164,6 +1170,7 @@ impl Lattice {
             Page::Journeys => self.view_journeys(window, cx),
             Page::Insights => self.view_insights(window, cx),
             Page::Categories => self.view_categories(window, cx),
+            Page::Statuses => self.view_statuses(window, cx),
             Page::Structure => self.view_structure(window, cx),
             Page::Trash => self.view_trash(cx),
             Page::Profile => self.view_profile(window, cx),
@@ -1260,11 +1267,18 @@ impl Lattice {
                 .into_any_element()
         };
 
+        let row_pb = if self.view == Page::Board && self.board_new_open {
+            if brass { 8. } else { 10. }
+        } else if brass {
+            15.
+        } else {
+            18.
+        };
         let mut row = div()
             .flex()
             .items_center()
             .gap(px(if brass { 12. } else { 10. }))
-            .pb(px(if brass { 15. } else { 18. }))
+            .pb(px(row_pb))
             .child(leading)
             .child(div().flex_1());
 
@@ -1286,6 +1300,8 @@ impl Lattice {
 
         let new_btn = if matches!(self.view, Page::Sync | Page::Settings | Page::About) {
             div()
+        } else if self.view == Page::Board {
+            self.board_new_button(cx)
         } else if brass {
             div()
                 .relative()
@@ -1305,6 +1321,7 @@ impl Lattice {
                             Page::Reading => "New link",
                             Page::Journeys => "New journey",
                             Page::Categories => "New category",
+                            Page::Statuses => "New status",
                             _ => "New entry",
                         },
                         11.5,
@@ -1333,6 +1350,7 @@ impl Lattice {
                         Page::Reading => this.open_reading_form(window, cx),
                         Page::Journeys => this.open_journey_form(window, cx),
                         Page::Categories => this.open_category_form(None, window, cx),
+                        Page::Statuses => this.open_status_form(window, cx),
                         _ => this.open_new_task(window, cx),
                     }
                 }))
@@ -1362,6 +1380,7 @@ impl Lattice {
                             Page::Reading => "New link",
                             Page::Journeys => "New journey",
                             Page::Categories => "New category",
+                            Page::Statuses => "New status",
                             _ => "New task",
                         },
                         12.5,
@@ -1377,13 +1396,185 @@ impl Lattice {
                         Page::Reading => this.open_reading_form(window, cx),
                         Page::Journeys => this.open_journey_form(window, cx),
                         Page::Categories => this.open_category_form(None, window, cx),
+                        Page::Statuses => this.open_status_form(window, cx),
                         _ => this.open_new_task(window, cx),
                     }
                 }))
         };
 
-        row.child(search)
-            .child(new_btn)
+        let row = row.child(search).child(new_btn);
+        if self.view == Page::Board && self.board_new_open {
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .child(row)
+                .child(self.board_new_options(cx))
+                .into_any_element()
+        } else {
+            row.into_any_element()
+        }
+    }
+
+    fn board_new_button(&mut self, cx: &mut Context<Self>) -> Div {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        if brass {
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(7.))
+                .h(px(34.))
+                .px(px(15.))
+                .border_1()
+                .border_color(c(pal.accent))
+                .cursor_pointer()
+                .child(
+                    self.t("New", 11.5, c(pal.accent_2))
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(icons::icon("chevron-down", 10.0, c(pal.accent_2)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.board_new_open = !this.board_new_open;
+                    cx.notify();
+                }))
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .h(px(37.))
+                .px(px(16.))
+                .rounded(px(999.))
+                .bg(c(pal.accent))
+                .cursor_pointer()
+                .shadow(vec![bs(
+                    px(0.),
+                    px(10.),
+                    px(22.),
+                    px(-12.),
+                    a(pal.accent, 0.9),
+                )])
+                .child(icons::icon("plus", 12.0, c(pal.on_accent)))
+                .child(
+                    self.t("New", 12.5, c(pal.on_accent))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(icons::icon("chevron-down", 10.0, c(pal.on_accent)))
+                .hover(move |s| s.bg(c(pal.accent_2)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.board_new_open = !this.board_new_open;
+                    cx.notify();
+                }))
+        }
+    }
+
+    fn board_new_options(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let task_option = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .w_full()
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(if brass { 1. } else { 10. }))
+            .cursor_pointer()
+            .hover(move |s| s.bg(a(pal.accent, 0.08)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(26.))
+                    .h(px(26.))
+                    .rounded(px(if brass { 1. } else { 8. }))
+                    .bg(a(pal.accent, 0.12))
+                    .child(icons::icon("list", 12.0, c(pal.accent))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .child(self.t("Task", if brass { 12. } else { 12.5 }, c(pal.text)))
+                    .child(self.mono(
+                        "CREATE A NEW TASK",
+                        if brass { 6.2 } else { 7.0 },
+                        c(pal.text_3),
+                    )),
+            )
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.board_new_open = false;
+                this.open_new_task(window, cx);
+            }));
+
+        let status_option = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .w_full()
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(if brass { 1. } else { 10. }))
+            .cursor_pointer()
+            .hover(move |s| s.bg(a(pal.accent, 0.08)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(26.))
+                    .h(px(26.))
+                    .rounded(px(if brass { 1. } else { 8. }))
+                    .bg(a(pal.accent, 0.12))
+                    .child(icons::icon("shapes", 12.0, c(pal.accent))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .child(self.t("Status", if brass { 12. } else { 12.5 }, c(pal.text)))
+                    .child(self.mono(
+                        "CUSTOM STATUS + BOARD COLUMN",
+                        if brass { 6.2 } else { 7.0 },
+                        c(pal.text_3),
+                    )),
+            )
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.board_new_open = false;
+                this.open_status_form(window, cx);
+            }));
+
+        let panel = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .w(px(268.))
+            .p(px(5.))
+            .rounded(px(if brass { 1. } else { 12. }))
+            .border_1()
+            .border_color(if brass { c(pal.line) } else { c(pal.line_2) })
+            .bg(c(pal.surface))
+            .shadow(vec![bs(
+                px(0.),
+                px(16.),
+                px(36.),
+                px(-18.),
+                a(pal.shadow, 0.35),
+            )])
+            .child(task_option)
+            .child(status_option);
+
+        div()
+            .flex()
+            .w_full()
+            .justify_end()
+            .mb(px(12.))
+            .child(panel)
             .into_any_element()
     }
 

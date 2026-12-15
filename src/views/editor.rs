@@ -823,10 +823,14 @@ impl Lattice {
                         div()
                             .flex_1()
                             .min_w(px(0.))
-                            .text_size(px(if brass { 11. } else { 11.5 }))
-                            .text_color(c(pal.text_2))
-                            .child(child.title.clone())
-                            .text_ellipsis(),
+                            .child(self.markdown_title(
+                                &child.title,
+                                if brass { 11. } else { 11.5 },
+                                c(pal.text_2),
+                                FontWeight::NORMAL,
+                                window,
+                                cx,
+                            )),
                     )
                     .child(self.mono(
                         format!("#{}", child.id),
