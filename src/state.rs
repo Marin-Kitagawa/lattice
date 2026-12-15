@@ -488,6 +488,7 @@ pub(crate) struct Lattice {
     pub(crate) mood_editor_focus: FocusHandle,
 
     pub(crate) picker: Option<i64>,
+    pub(crate) expanded_tasks: HashSet<i64>,
     pub(crate) toast: Option<String>,
     pub(crate) toast_gen: u64,
     pub(crate) org_scroll: ScrollHandle,
@@ -700,6 +701,7 @@ impl Lattice {
             mood_edit_svg_focus: cx.focus_handle(),
             mood_editor_focus: cx.focus_handle(),
             picker: None,
+            expanded_tasks: HashSet::new(),
             toast: None,
             toast_gen: 0,
             org_scroll: ScrollHandle::new(),
@@ -2827,6 +2829,7 @@ impl Lattice {
         };
         let id_opt = editor.id;
         let is_checklist = editor.mode == "checklist";
+        let is_boolean = editor.mode == "boolean";
         let pending = editor.pending.clone();
         let category_id = editor.category_id;
         let name = editor.name.trim().to_string();
@@ -2834,18 +2837,20 @@ impl Lattice {
             self.flash("A habit needs a name", cx);
             return;
         }
-        let goal = if is_checklist {
+        let goal = if is_checklist || is_boolean {
             1.0
         } else {
             editor.goal.parse::<f64>().unwrap_or(1.0).max(0.1)
         };
-        let step = if is_checklist {
+        let step = if is_checklist || is_boolean {
             1.0
         } else {
             editor.step.parse::<f64>().unwrap_or(1.0).max(0.1)
         };
         let unit = if is_checklist {
             String::new()
+        } else if is_boolean {
+            "done".to_string()
         } else {
             editor.unit.clone()
         };
@@ -3098,7 +3103,7 @@ impl Lattice {
             let Some(leaf_habit) = self.habits.iter().find(|h| h.id == *leaf).cloned() else {
                 continue;
             };
-            let target = if leaf_habit.mode == "checklist" {
+            let target = if leaf_habit.mode == "checklist" || leaf_habit.mode == "boolean" {
                 1.0
             } else {
                 leaf_habit.goal.max(0.1)
@@ -3221,6 +3226,16 @@ impl Lattice {
                 let message = if habit.note.trim().is_empty() {
                     if habit.mode == "checklist" {
                         format!("Reminder · {} - checklist", habit.name)
+                    } else if habit.mode == "boolean" {
+                        format!(
+                            "Reminder · {} - {}",
+                            habit.name,
+                            if self.habit_today(habit.id) >= 0.5 {
+                                "done"
+                            } else {
+                                "not done yet"
+                            }
+                        )
                     } else {
                         format!(
                             "Reminder · {} - {} / {} {}",
@@ -3352,7 +3367,7 @@ impl Lattice {
         }
         let habit = self.habits.iter().find(|h| h.id == id).cloned();
         let Some(habit) = habit else { return };
-        if habit.mode == "checklist" {
+        if habit.mode == "checklist" || habit.mode == "boolean" {
             self.toggle_habit_node(id, cx);
             return;
         }
@@ -4042,7 +4057,7 @@ impl Lattice {
             }
             (done, total.max(1))
         } else {
-            let target = if habit.mode == "checklist" {
+            let target = if habit.mode == "checklist" || habit.mode == "boolean" {
                 1.0
             } else {
                 habit.goal.max(0.1)
@@ -4065,7 +4080,7 @@ impl Lattice {
         let children = self.habit_children(id);
         if !children.is_empty() {
             self.habit_day_counts(id, day).0 as f64
-        } else if habit.mode == "checklist" {
+        } else if habit.mode == "checklist" || habit.mode == "boolean" {
             if self.raw_habit_amount(id, day) >= 1.0 {
                 1.0
             } else {
@@ -4083,7 +4098,7 @@ impl Lattice {
         let children = self.habit_children(id);
         if !children.is_empty() {
             self.habit_day_counts(id, &day_of(0)).1 as f64
-        } else if habit.mode == "checklist" {
+        } else if habit.mode == "checklist" || habit.mode == "boolean" {
             1.0
         } else {
             habit.goal.max(0.1)
@@ -4098,7 +4113,7 @@ impl Lattice {
         if !children.is_empty() {
             let (done, total) = self.habit_day_counts(id, day);
             (done as f32 / total.max(1) as f32).clamp(0.0, 1.0)
-        } else if habit.mode == "checklist" {
+        } else if habit.mode == "checklist" || habit.mode == "boolean" {
             if self.raw_habit_amount(id, day) >= 1.0 {
                 1.0
             } else {

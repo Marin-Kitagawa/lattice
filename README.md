@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.9.3-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.9.4-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -166,9 +166,10 @@ focus and status widgets; the other pages keep the full working surface.
 
 <p align="center"><img src="assets/screenshots/overview.png" alt="Overview dashboard" width="100%"></p>
 
-The landing page, and the new home of the old right rail. Mood today, the habit ledger, focus for
-the week and the month's status mix sit in a calm two-column grid. Nothing here is a second
-dashboard: the widgets are the same rows every other page writes.
+The landing page, and the new home of the old right rail. Mood today, a 30-day mood chart, every
+habit's progress for today (all top-level habits, not just the first few), focus for the week and the
+month's status mix sit in a calm two-column grid. Nothing here is a second dashboard: the widgets are
+the same rows every other page writes.
 
 ### Today
 
@@ -188,6 +189,15 @@ The full lattice. Search, status filters, priority filters, tag chips with count
 inline actions (pin, time, priority, edit, add subtask, trash). The top-bar **New task** button is
 the single creation entry; there is no bottom quick-add composer. Chosen tags stack at the front;
 `#travel #savings` means **both**. A `clear tags` chip appears while a filter is active.
+
+**Chevron details.** Every task and subtask row starts with a chevron. Clicking it expands an
+inline panel right under that row - the complete record for the task: status, priority, category,
+projects, tags, repeat rule, tracked time, nested-task count, created/updated/completed timestamps,
+dated reminders, description, and the Markdown notes rendered as a preview (headings, paragraphs,
+bullets, numbered and task lists, quotes, fenced code blocks with preserved indentation, rules,
+**bold**, *italic*, ~~strike~~, `inline code` and links). The chevron turns down while open and
+right again when collapsed; **OPEN IN EDITOR** inside the panel opens the full task modal. The
+chevron is not part of the edit/create modal - the modal only holds the Markdown source field.
 
 ### Board
 
@@ -419,7 +429,8 @@ parent/child relationship, and deleting a parent sends the whole subtree to Tras
 
 One modal covers both **New task** and **Edit task** (`id: Option<i64>`):
 
-- Title, one-line description and a scrollable markdown note with a **PREVIEW** tab.
+- Title, one-line description and a scrollable markdown note (written in Markdown and rendered
+  from the task row's chevron - see below).
 - All 22 statuses (the four families are visually grouped).
 - All six priorities.
 - Project chips (many-to-many) belonging to the current account.
@@ -431,6 +442,9 @@ One modal covers both **New task** and **Edit task** (`id: Option<i64>`):
 - **REMINDERS**: add as many dated reminders as you need (`YYYY-MM-DD HH:MM`) with an optional note
   per reminder; each can be removed independently.
 - `Create task` / `Save task`, `Cancel`, `Esc`.
+
+The custom title bar's maximize button toggles between maximized and restored using the native
+window state, so a maximized window can always be restored with another click.
 
 ### Recurring tasks
 
@@ -475,14 +489,18 @@ Only top-level tasks are cards; nested tasks are visible in the task editor and 
 ## Habits
 
 A habit has a colour, a category, a weekday schedule, any number of daily reminder times, a note
-and one of two **modes**: Quantity (a unit and goal) or Checklist (nested habit items).
+and one of three **modes**: Quantity (a unit and goal), Boolean (one tap a day) or Checklist
+(nested habit items).
 
-### Two modes: Quantity and Checklist
+### Three modes: Quantity, Boolean and Checklist
 
 Every habit editor starts with a mode switch:
 
 - **Quantity** - the classic counted habit: a unit (`pages`, `bottles`, `minutes`, `entries`), a
   goal, a step and optional backfilled calendar history.
+- **Boolean** - one tap a day: done or not done. Tap the card or `MARK DONE` to toggle today
+  between done and not done; no unit, goal or step to configure. Week cells, month history,
+  consistency, insights and overview all treat it as a 1 / 0 goal.
 - **Checklist** - a nested checklist of habits. Completing the main habit means ticking every leaf
   item. There is no unit or goal to configure on the parent; its progress is derived from its items.
 

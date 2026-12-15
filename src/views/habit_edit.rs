@@ -38,6 +38,7 @@ impl Lattice {
             .map(|r| (r.time.clone(), r.focus.clone()))
             .collect();
         let is_checklist = mode == "checklist";
+        let is_boolean = mode == "boolean";
         let kept = id_opt.map(|id| self.habit_days_kept(id)).unwrap_or(0);
         let rate = id_opt.map(|id| self.habit_rate(id)).unwrap_or(0.0);
         let today = id_opt.map(|id| self.habit_today(id)).unwrap_or(0.0);
@@ -71,7 +72,7 @@ impl Lattice {
             "NAME",
             HabitField::Name,
             &name,
-            if is_checklist { "Evening reset" } else { "Morning pages" },
+            if is_checklist { "Evening reset" } else if is_boolean { "No screens after ten" } else { "Morning pages" },
             14.0,
             1,
             window,
@@ -82,6 +83,7 @@ impl Lattice {
         let mut mode_row = div().flex().gap(px(8.)).items_stretch();
         for (key, title, subtitle) in [
             ("quantity", "Quantity", "Track a number toward a goal: pages, minutes, bottles."),
+            ("boolean", "Boolean", "One tap a day: done or not done. No numbers needed."),
             ("checklist", "Checklist", "A nested list of habits. Done when every item is ticked."),
         ] {
             let active = mode == key;
@@ -116,7 +118,13 @@ impl Lattice {
                             .items_center()
                             .gap(px(6.))
                             .child(icons::icon(
-                                if key == "quantity" { "chart" } else { "list" },
+                                if key == "quantity" {
+                                    "chart"
+                                } else if key == "boolean" {
+                                    "check"
+                                } else {
+                                    "list"
+                                },
                                 12.0,
                                 if active { c(pal.accent) } else { c(pal.text_3) },
                             ))
@@ -146,6 +154,15 @@ impl Lattice {
 
         if is_checklist {
             body = body.child(self.habit_checklist_builder(window, cx));
+        } else if is_boolean {
+            body = body.child(self.hed_section(
+                "TRACKING",
+                self.mono(
+                    "ONE TAP A DAY · DONE OR NOT DONE · NO UNIT OR GOAL NEEDED",
+                    if brass { 7. } else { 8. },
+                    c(pal.text_3),
+                ),
+            ));
         } else {
             body = body.child(
                 div()
@@ -517,7 +534,7 @@ impl Lattice {
         );
         body = body.child(self.hed_section("REMINDERS", reminder_rows));
 
-        if !is_checklist {
+        if !is_checklist && !is_boolean {
             body = body.child(self.habit_calendar_section(calendar_enabled, window, cx));
         }
 
@@ -561,6 +578,12 @@ impl Lattice {
                 .child(self.mono(
                     if is_checklist {
                         format!("TODAY {} / {} ITEMS", trim_num(today), trim_num(goal_num))
+                    } else if is_boolean {
+                        if today >= 0.5 {
+                            "TODAY · DONE".to_string()
+                        } else {
+                            "TODAY · NOT DONE".to_string()
+                        }
                     } else {
                         format!("TODAY {} / {}", trim_num(today), trim_num(goal_num))
                     },
@@ -1645,13 +1668,13 @@ impl Lattice {
         let callbacks = TextCallbacks::change(changed)
             .on_enter(move |this, window, cx| {
                 this.habit_field = enter_field;
-                let checklist = this
+                let simple = this
                     .habit_editor
                     .as_ref()
-                    .map(|e| e.mode == "checklist")
+                    .map(|e| e.mode == "checklist" || e.mode == "boolean")
                     .unwrap_or(false);
                 let next = match enter_field {
-                    HabitField::Name if checklist => HabitField::Note,
+                    HabitField::Name if simple => HabitField::Note,
                     HabitField::Name => HabitField::Unit,
                     HabitField::Unit => HabitField::Goal,
                     HabitField::Goal => HabitField::Step,
@@ -1664,12 +1687,12 @@ impl Lattice {
             .on_escape(move |this, _, cx| this.close_habit_editor(cx))
             .on_tab(move |this, backward, window, cx| {
                 this.habit_field = tab_field;
-                let checklist = this
+                let simple = this
                     .habit_editor
                     .as_ref()
-                    .map(|e| e.mode == "checklist")
+                    .map(|e| e.mode == "checklist" || e.mode == "boolean")
                     .unwrap_or(false);
-                let order: &[HabitField] = if checklist {
+                let order: &[HabitField] = if simple {
                     &[HabitField::Name, HabitField::Note]
                 } else {
                     &[

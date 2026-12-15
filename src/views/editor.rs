@@ -16,7 +16,7 @@ impl Lattice {
             return div().into_any_element();
         }
 
-        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, preview, pinned, category_id, repeat, repeat_interval, repeat_days, repeat_anchor, subtask, minutes, error) = {
+        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, _preview, pinned, category_id, repeat, repeat_interval, repeat_days, repeat_anchor, subtask, minutes, error) = {
             let e = self.editor.as_ref().unwrap();
             (
                 e.id,
@@ -779,53 +779,28 @@ impl Lattice {
             body = body.child(menu);
         }
 
-        // notes + markdown preview
-        let mut notes_head = div().flex().items_center().gap(px(8.));
-        notes_head = notes_head.child(self.mono(
-            "NOTES · MARKDOWN",
-            if brass { 7. } else { 8. },
-            c(pal.text_3),
-        ));
-        let preview_label = if preview { "EDIT" } else { "PREVIEW" };
-        notes_head = notes_head.child(
+        // notes (rendered markdown lives in the task row's chevron details)
+        body = body.child(
             div()
-                .px(px(6.))
-                .py(px(2.))
-                .rounded(px(if brass { 0. } else { 5. }))
-                .cursor_pointer()
-                .hover(move |s| s.bg(a(pal.accent, 0.09)))
-                .child(self.mono(preview_label, if brass { 7. } else { 8. }, c(pal.accent)))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    if let Some(e) = this.editor.as_mut() {
-                        e.preview = !e.preview;
-                    }
-                    cx.notify();
-                })),
+                .flex()
+                .flex_col()
+                .gap(px(7.))
+                .child(self.mono(
+                    "NOTES · MARKDOWN",
+                    if brass { 7. } else { 8. },
+                    c(pal.text_3),
+                ))
+                .child(self.ed_field(
+                    "",
+                    EditField::Notes,
+                    &notes,
+                    "Write in markdown — # heading, - bullet, **bold**, `code`",
+                    12.0,
+                    6,
+                    window,
+                    cx,
+                )),
         );
-        body = body.child(notes_head);
-        if preview {
-            let mut boxed = div()
-                .w_full()
-                .min_h(px(120.))
-                .p(px(12.))
-                .rounded(px(if brass { 1. } else { 12. }))
-                .border_1()
-                .border_color(c(pal.line))
-                .bg(if brass { a(0xFFFFFF, 0.012) } else { c(pal.bg_soft) });
-            boxed = boxed.child(self.markdown_preview(&notes));
-            body = body.child(boxed);
-        } else {
-            body = body.child(self.ed_field(
-                "",
-                EditField::Notes,
-                &notes,
-                "Write in markdown — # heading, - bullet, **bold**, `code`",
-                12.0,
-                6,
-                window,
-                cx,
-            ));
-        }
 
         // subtasks + time only exist once the task exists
         if let Some(task_id) = id_opt {

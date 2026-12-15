@@ -387,6 +387,7 @@ impl Lattice {
         let brass = pal.diamond;
         let id = habit.id;
         let is_checklist = habit.mode == "checklist";
+        let is_boolean = habit.mode == "boolean";
         let today = day_of(0);
         let amount = self.habit_today(id);
         let day_goal = self.habit_day_goal_value(id);
@@ -505,6 +506,34 @@ impl Lattice {
                             this.toggle_habit_node(id, cx)
                         })),
                 )
+        } else if is_boolean {
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(5.))
+                .h(px(if brass { 26. } else { 28. }))
+                .px(px(10.))
+                .rounded(px(if brass { 1. } else { 999. }))
+                .border_1()
+                .border_color(if complete { tone } else { c(pal.line_2) })
+                .bg(if complete {
+                    tone.opacity(if brass { 0.16 } else { 0.14 })
+                } else {
+                    a(0x000000, 0.0)
+                })
+                .cursor_pointer()
+                .hover(move |s| s.bg(a(pal.accent, 0.10)))
+                .child(icons::icon("check", 10.0, tone))
+                .child(self.mono(
+                    if complete { "DONE · TAP TO UNDO" } else { "MARK DONE" },
+                    if brass { 6.2 } else { 7.2 },
+                    tone,
+                ))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_habit_node(id, cx)
+                }))
         } else {
             div().flex().items_center().gap(px(5.)).child(minus).child(plus)
         };
@@ -554,6 +583,20 @@ impl Lattice {
                             .bg(tone.opacity(if brass { 0.12 } else { 0.12 }))
                             .child(icons::icon("list", 8.0, tone))
                             .child(self.mono("CHECKLIST", if brass { 5.8 } else { 6.6 }, tone)),
+                    )
+                })
+                .when(is_boolean, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(3.))
+                            .px(px(5.))
+                            .py(px(1.))
+                            .rounded(px(if brass { 0. } else { 999. }))
+                            .bg(tone.opacity(if brass { 0.12 } else { 0.12 }))
+                            .child(icons::icon("check", 8.0, tone))
+                            .child(self.mono("YES / NO", if brass { 5.8 } else { 6.6 }, tone)),
                     )
                 }),
         );
@@ -630,6 +673,15 @@ impl Lattice {
                             .font_family(self.mono_font())
                             .line_height(px(20.)),
                     );
+                } else if is_boolean {
+                    amount_row = amount_row.child(
+                        self.t(
+                            if amount >= 0.5 { "Done today" } else { "Not done yet" },
+                            if brass { 15. } else { 13. },
+                            if amount >= 0.5 { tone } else { c(pal.text_2) },
+                        )
+                        .font_weight(FontWeight::MEDIUM),
+                    );
                 } else {
                     let value_focus = if let Some(focus) = self.habit_value_focuses.get(&id).cloned() {
                         focus
@@ -703,15 +755,18 @@ impl Lattice {
                             .child(self.text_input(value_input, callbacks, cx)),
                     );
                 }
-                amount_row.child(self.mono(
-                    if is_checklist {
-                        format!("/ {} items", trim_num(day_goal))
-                    } else {
-                        format!("/ {} {}", trim_num(day_goal), habit.unit)
-                    },
-                    if brass { 8.5 } else { 9.5 },
-                    c(pal.text_3),
-                ))
+                if !is_boolean {
+                    amount_row = amount_row.child(self.mono(
+                        if is_checklist {
+                            format!("/ {} items", trim_num(day_goal))
+                        } else {
+                            format!("/ {} {}", trim_num(day_goal), habit.unit)
+                        },
+                        if brass { 8.5 } else { 9.5 },
+                        c(pal.text_3),
+                    ));
+                }
+                amount_row
             });
 
         if is_checklist {
@@ -755,6 +810,12 @@ impl Lattice {
 
         if is_checklist {
             card.into_any_element()
+        } else if is_boolean {
+            card.cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    this.toggle_habit_node(id, cx)
+                }))
+                .into_any_element()
         } else {
             // clicking the card body also increments, keeping it forgiving
             card.cursor_pointer()

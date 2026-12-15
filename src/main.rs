@@ -101,3 +101,42 @@ fn apply_window_icon(window: &Window) {
 
 #[cfg(not(windows))]
 fn apply_window_icon(_window: &Window) {}
+
+/// Toggle between maximized and restored using the native window state so the
+/// custom titlebar button can always bring a maximized window back.
+#[cfg(windows)]
+pub(crate) fn toggle_window_zoom(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    const SW_MAXIMIZE: i32 = 3;
+    const SW_RESTORE: i32 = 9;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn IsZoomed(hwnd: isize) -> i32;
+        fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
+    }
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        window.zoom_window();
+        return;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        window.zoom_window();
+        return;
+    };
+    let hwnd = win32.hwnd.get();
+    unsafe {
+        if IsZoomed(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(hwnd, SW_MAXIMIZE);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn toggle_window_zoom(window: &Window) {
+    window.zoom_window();
+}
+

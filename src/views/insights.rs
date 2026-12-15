@@ -307,6 +307,8 @@ impl Lattice {
                     .child(self.mono(
                         if habit.mode == "checklist" {
                             format!("{} items", trim_num(self.habit_day_goal_value(habit.id)))
+                        } else if habit.mode == "boolean" {
+                            "yes / no".to_string()
                         } else {
                             format!("{} {}", trim_num(habit.goal), habit.unit)
                         },

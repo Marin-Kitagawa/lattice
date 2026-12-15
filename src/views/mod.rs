@@ -20,6 +20,7 @@ pub(crate) mod reading;
 pub(crate) mod structure;
 pub(crate) mod sync;
 pub(crate) mod settings;
+pub(crate) mod task_details;
 pub(crate) mod tasks;
 pub(crate) mod today;
 pub(crate) mod trash;
@@ -160,6 +161,34 @@ impl Lattice {
         let settled = task.status.settled();
         let children = self.child_count(id);
         let open_picker = self.picker == Some(id);
+        let expanded = self.expanded_tasks.contains(&id);
+        let chevron = div()
+            .id(("details", id as usize))
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(18.))
+            .h(px(20.))
+            .flex_shrink_0()
+            .rounded(px(if brass { 1. } else { 6. }))
+            .cursor_pointer()
+            .child(icons::icon(
+                if expanded { "chevron-down" } else { "chevron-right" },
+                11.0,
+                if expanded {
+                    c(pal.accent)
+                } else {
+                    c(pal.text_3)
+                },
+            ))
+            .hover(move |s| s.bg(a(pal.accent, 0.10)))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if !this.expanded_tasks.remove(&id) {
+                    this.expanded_tasks.insert(id);
+                }
+                cx.notify();
+            }));
 
         let mut title = self
             .t(
@@ -370,6 +399,7 @@ impl Lattice {
             .px(px(if brass { 8. } else { 10. }))
             .pl(px(8. + depth as f32 * 20.))
             .rounded(px(if brass { 1. } else { 12. }))
+            .child(chevron)
             .child(badge)
             .child(title);
 
@@ -393,6 +423,9 @@ impl Lattice {
 
         let mut stack = div().flex().flex_col();
         stack = stack.child(row);
+        if expanded {
+            stack = stack.child(self.task_details_panel(task, depth, window, cx));
+        }
         if let Some(target) = self.time_edit {
             if target.task == Some(id) {
                 stack = stack.child(

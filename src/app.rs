@@ -354,7 +354,7 @@ impl Lattice {
             ))
             .child(control("▢", c(pal.text_3)).on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|_, _, window, _| window.zoom_window()),
+                cx.listener(|_, _, window, _| crate::toggle_window_zoom(window)),
             ))
             .child(control("✕", c(pal.text_2)).on_mouse_down(
                 MouseButton::Left,
@@ -1757,7 +1757,7 @@ impl Lattice {
     pub(crate) fn rail_habits_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
-        let habits: Vec<Habit> = self.root_habits().into_iter().take(3).collect();
+        let habits: Vec<Habit> = self.root_habits();
         let mut card = self.card().p(px(if brass { 15. } else { 16. }));
 
         if habits.is_empty() {
@@ -1770,6 +1770,7 @@ impl Lattice {
             let day_goal = self.habit_day_goal_value(habit.id);
             let pct = self.habit_day_ratio(habit.id, &day_of(0));
             let is_checklist = habit.mode == "checklist";
+            let is_boolean = habit.mode == "boolean";
             let tone = habit_tone(&pal, &habit.tone);
             let mut row = div()
                 .flex()
@@ -1786,19 +1787,29 @@ impl Lattice {
                         )
                         .child(div().flex_1())
                         .child(self.mono(
-                            trim_num(amount),
-                            if brass { 8.5 } else { 10.0 },
-                            c(pal.text_2),
-                        ))
-                        .child(self.mono(
-                            if is_checklist {
-                                format!("/ {} items", trim_num(day_goal))
+                            if is_boolean {
+                                if amount >= 0.5 { "Done".to_string() } else { "Not done".to_string() }
                             } else {
-                                format!("/ {} {}", trim_num(day_goal), habit.unit)
+                                trim_num(amount)
                             },
-                            if brass { 8.5 } else { 8.5 },
-                            c(pal.text_3),
-                        )),
+                            if brass { 8.5 } else { 10.0 },
+                            if is_boolean {
+                                if amount >= 0.5 { tone } else { c(pal.text_2) }
+                            } else {
+                                c(pal.text_2)
+                            },
+                        ))
+                        .when(!is_boolean, |d| {
+                            d.child(self.mono(
+                                if is_checklist {
+                                    format!("/ {} items", trim_num(day_goal))
+                                } else {
+                                    format!("/ {} {}", trim_num(day_goal), habit.unit)
+                                },
+                                if brass { 8.5 } else { 8.5 },
+                                c(pal.text_3),
+                            ))
+                        }),
                 )
                 .child(
                     div()
@@ -1825,6 +1836,64 @@ impl Lattice {
         }
 
         card.into_any_element()
+    }
+
+    pub(crate) fn rail_mood_chart_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let series = self.mood_series(30);
+        let avg = self.mood_avg(30);
+        let highlight = if series.is_empty() {
+            None
+        } else {
+            Some(series.len() - 1)
+        };
+        self.card()
+            .p(px(if brass { 15. } else { 16. }))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.view = Page::Mood;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .mb(px(if brass { 9. } else { 10. }))
+                    .child(
+                        self.t(
+                            if brass { "Mood, in weather" } else { "Mood · the last 30 days" },
+                            if brass { 14. } else { 13. },
+                            c(pal.text),
+                        )
+                        .font_family(if brass { self.serif() } else { self.sans() })
+                        .font_weight(if brass {
+                            FontWeight::NORMAL
+                        } else {
+                            FontWeight::SEMIBOLD
+                        }),
+                    )
+                    .child(self.mono(
+                        if self.moods.is_empty() {
+                            "no entries yet".to_string()
+                        } else {
+                            format!("avg {avg:.1} / 6 · {} entries", self.moods.len())
+                        },
+                        if brass { 7.5 } else { 8.5 },
+                        c(pal.text_3),
+                    )),
+            )
+            .child(charts::area(
+                series,
+                if brass { 80. } else { 86. },
+                c(pal.accent),
+                a(pal.accent, if brass { 0.16 } else { 0.14 }),
+                a(pal.line, 0.8),
+                highlight,
+                c(pal.accent),
+            ))
+            .into_any_element()
     }
 
     pub(crate) fn rail_focus_card(&mut self) -> AnyElement {

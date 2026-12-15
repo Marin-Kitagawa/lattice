@@ -41,6 +41,7 @@ impl Lattice {
                 c(pal.text_3),
             ))
             .child(self.rail_mood_card(cx))
+            .child(self.rail_mood_chart_card(cx))
             .child(self.mono(
                 format!("HABITS · {done} TODAY"),
                 if brass { 6.5 } else { 7.5 },

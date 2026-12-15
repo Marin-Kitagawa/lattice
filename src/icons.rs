@@ -139,6 +139,8 @@ fn body(name: &str) -> &'static str {
         "calculator" => "<rect x=\"5\" y=\"3\" width=\"14\" height=\"18\" rx=\"2\"/><rect x=\"8\" y=\"6\" width=\"8\" height=\"3\" rx=\".6\"/><circle cx=\"9\" cy=\"13\" r=\".8\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"12\" cy=\"13\" r=\".8\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"15\" cy=\"13\" r=\".8\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"9\" cy=\"17\" r=\".8\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"12\" cy=\"17\" r=\".8\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"15\" cy=\"17\" r=\".8\" fill=\"currentColor\" stroke=\"none\"/>",
         "shirt" => "<path d=\"M8 4l-5 4 3 4 2-1.5V20h8v-9.5L18 12l3-4-5-4-2 2h-4z\"/>",
         "scissors" => "<circle cx=\"6\" cy=\"6\" r=\"3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><path d=\"M8.5 7.5L20 18M8.5 16.5L20 6M8.5 12h2\"/>",
+        "chevron-right" => "<path d=\"M9 6l6 6-6 6\"/>",
+        "chevron-down" => "<path d=\"M6 9l6 6 6-6\"/>",
         _ => "",
     }
 }
