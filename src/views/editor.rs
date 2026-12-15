@@ -794,7 +794,7 @@ impl Lattice {
                     "",
                     EditField::Notes,
                     &notes,
-                    "Write in markdown — # heading, - bullet, **bold**, `code`",
+                    "Write in markdown — # heading, - bullet, **bold**, `code`, @task-44",
                     12.0,
                     6,
                     window,
@@ -1036,16 +1036,26 @@ impl Lattice {
                         div()
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .w(px(26.))
-                            .h(px(26.))
-                            .rounded(px(if brass { 1. } else { 7. }))
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(a(pal.accent, 0.10)))
-                            .child(icons::icon("x", 13.0, c(pal.text_2)))
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                this.close_editor(cx)
-                            })),
+                            .gap(px(8.))
+                            .when(id_opt.is_some(), |d| {
+                                let task_id = id_opt.unwrap_or(0);
+                                d.child(self.mention_copy_button("task", task_id, cx))
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(px(26.))
+                                    .h(px(26.))
+                                    .rounded(px(if brass { 1. } else { 7. }))
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(a(pal.accent, 0.10)))
+                                    .child(icons::icon("x", 13.0, c(pal.text_2)))
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                        this.close_editor(cx)
+                                    })),
+                            ),
                     ),
             )
             .child(body)
@@ -1289,7 +1299,8 @@ impl Lattice {
         let pal = self.pal();
         let brass = pal.diamond;
         let mut grid = div().flex().flex_col().gap(px(3.));
-        for chunk in Status::ALL.chunks(6) {
+        let all_statuses = Status::all_with_custom();
+        for chunk in all_statuses.chunks(6) {
             let mut row = div().flex().gap(px(3.));
             for &status in chunk {
                 let active = status == current;

@@ -221,6 +221,7 @@ impl Lattice {
                             .flex()
                             .items_center()
                             .gap(px(4.))
+                            .child(self.mention_copy_button("category", category.id, cx))
                             .child(
                                 div()
                                     .id(format!("cat-edit-{}", category.id))

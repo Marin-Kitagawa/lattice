@@ -2,6 +2,8 @@
 //! bullet / numbered / task lists, quotes, fenced code blocks, rules and
 //! inline **bold**, *italic*, ~~strike~~, `code` and [links](url).
 
+use super::mentions::MentionInfo;
+use super::syntax::{self, TokenKind};
 use crate::icons;
 use crate::theme::{a, c};
 use gpui_kit::prelude::*;
@@ -30,7 +32,12 @@ struct ListItem {
 }
 
 impl crate::state::Lattice {
-    pub(crate) fn markdown_preview(&self, source: &str) -> AnyElement {
+    pub(crate) fn markdown_preview(
+        &mut self,
+        source: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let base = if brass { 12.2 } else { 12.6 };
@@ -119,6 +126,8 @@ impl crate::state::Lattice {
                     FontWeight::SEMIBOLD,
                     false,
                     true,
+                    window,
+                    cx,
                 ));
                 col = col.child(block);
                 i += 1;
@@ -161,6 +170,8 @@ impl crate::state::Lattice {
                             FontWeight::NORMAL,
                             true,
                             false,
+                            window,
+                            cx,
                         )),
                 );
                 i += 1;
@@ -184,7 +195,7 @@ impl crate::state::Lattice {
                         break;
                     };
                     let indent = indent_width(lt_raw);
-                    group = group.child(self.md_list_row(&item, indent));
+                    group = group.child(self.md_list_row(&item, indent, window, cx));
                     i += 1;
                 }
                 col = col.child(group);
@@ -216,12 +227,20 @@ impl crate::state::Lattice {
                 FontWeight::NORMAL,
                 false,
                 false,
+                window,
+                cx,
             ));
         }
         col.into_any_element()
     }
 
-    fn md_list_row(&self, item: &ListItem, indent: usize) -> AnyElement {
+    fn md_list_row(
+        &mut self,
+        item: &ListItem,
+        indent: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let level = (indent / 2).min(6);
@@ -309,6 +328,8 @@ impl crate::state::Lattice {
                         FontWeight::NORMAL,
                         false,
                         false,
+                        window,
+                        cx,
                     )),
             )
             .into_any_element()
@@ -330,23 +351,66 @@ impl crate::state::Lattice {
             .p(px(if brass { 10. } else { 11. }))
             .w_full()
             .min_w(px(0.));
-        for line in lines {
-            let stripped = strip_indent(line, dedent);
-            let display = if stripped.trim().is_empty() {
-                "\u{00A0}".to_string()
+        let code_lines: Vec<String> = lines.iter().map(|l| strip_indent(l, dedent)).collect();
+        let highlighted = if lang.trim().is_empty() {
+            Vec::new()
+        } else {
+            syntax::highlight(&code_lines.join("\n"), lang)
+        };
+        let mono_size = if brass { 11.2 } else { 11.4 };
+        let mono_height = if brass { 17.4 } else { 18. };
+        for (line_idx, stripped) in code_lines.iter().enumerate() {
+            let tokens = highlighted.get(line_idx);
+            let line_el: AnyElement = if let Some(tokens) = tokens.filter(|t| !t.is_empty()) {
+                let mut plain = String::new();
+                let mut highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
+                for (text, kind) in tokens {
+                    let start = plain.len();
+                    for ch in text.chars() {
+                        match ch {
+                            ' ' => plain.push('\u{00A0}'),
+                            '\t' => plain.push_str("\u{00A0}\u{00A0}\u{00A0}\u{00A0}"),
+                            other => plain.push(other),
+                        }
+                    }
+                    let end = plain.len();
+                    if *kind != TokenKind::Plain && end > start {
+                        highlights.push((start..end, code_style(*kind, &pal, brass)));
+                    }
+                }
+                if plain.is_empty() {
+                    plain.push('\u{00A0}');
+                }
+                let mut line = div()
+                    .w_full()
+                    .min_w(px(0.))
+                    .font_family(self.mono_font())
+                    .text_size(px(mono_size))
+                    .line_height(px(mono_height))
+                    .text_color(c(pal.text));
+                if highlights.is_empty() {
+                    line = line.child(plain);
+                } else {
+                    line = line.child(StyledText::new(plain).with_highlights(highlights));
+                }
+                line.into_any_element()
             } else {
-                preserve_indent(&stripped)
-            };
-            code_col = code_col.child(
+                let display = if stripped.trim().is_empty() {
+                    "\u{00A0}".to_string()
+                } else {
+                    preserve_indent(stripped)
+                };
                 div()
                     .w_full()
                     .min_w(px(0.))
                     .font_family(self.mono_font())
-                    .text_size(px(if brass { 11.2 } else { 11.4 }))
-                    .line_height(px(if brass { 17.4 } else { 18. }))
+                    .text_size(px(mono_size))
+                    .line_height(px(mono_height))
                     .text_color(c(pal.text))
-                    .child(display),
-            );
+                    .child(display)
+                    .into_any_element()
+            };
+            code_col = code_col.child(line_el);
         }
         let mut block = div()
             .flex()
@@ -395,6 +459,27 @@ impl crate::state::Lattice {
     }
 
     fn md_inline(
+        &mut self,
+        text: &str,
+        size: f32,
+        family: SharedString,
+        color: Hsla,
+        weight: FontWeight,
+        italic: bool,
+        heading: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.text_has_mentions(text) {
+            return self.md_flow(
+                text, size, family, color, weight, italic, heading, window, cx,
+            );
+        }
+        let base = self.md_inline_base(text, size, family, color, weight, italic, heading);
+        base
+    }
+
+    fn md_inline_base(
         &self,
         text: &str,
         size: f32,
@@ -480,6 +565,306 @@ impl crate::state::Lattice {
         }
         base.child(styled).into_any_element()
     }
+
+    fn text_has_mentions(&self, text: &str) -> bool {
+        let chars: Vec<char> = text.chars().collect();
+        let n = chars.len();
+        let mut i = 0usize;
+        let mut in_code = false;
+        while i < n {
+            let ch = chars[i];
+            if ch == '`' {
+                in_code = !in_code;
+                i += 1;
+                continue;
+            }
+            if !in_code
+                && ch == '@'
+                && (i == 0 || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '_'))
+            {
+                let mut j = i + 1;
+                while j < n && (chars[j].is_alphanumeric() || chars[j] == '-' || chars[j] == '_') {
+                    j += 1;
+                }
+                let token: String = chars[i + 1..j].iter().collect();
+                if self.resolve_mention_token(&token).is_some() {
+                    return true;
+                }
+                i = j.max(i + 1);
+                continue;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    fn flow_segments(&self, chunk: &str) -> Vec<FlowSegment> {
+        let chars: Vec<char> = chunk.chars().collect();
+        let n = chars.len();
+        let mut out: Vec<FlowSegment> = Vec::new();
+        let mut buf = String::new();
+        let mut i = 0usize;
+        while i < n {
+            let ch = chars[i];
+            if ch == '\\' && i + 1 < n {
+                buf.push(ch);
+                buf.push(chars[i + 1]);
+                i += 2;
+                continue;
+            }
+            if ch == '@' && (i == 0 || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '_')) {
+                let mut j = i + 1;
+                while j < n && (chars[j].is_alphanumeric() || chars[j] == '-' || chars[j] == '_') {
+                    j += 1;
+                }
+                let token: String = chars[i + 1..j].iter().collect();
+                if let Some(info) = self.resolve_mention_token(&token) {
+                    if !buf.is_empty() {
+                        out.push(FlowSegment::Text(std::mem::take(&mut buf)));
+                    }
+                    out.push(FlowSegment::Mention(info));
+                    i = j;
+                    continue;
+                }
+            }
+            buf.push(ch);
+            i += 1;
+        }
+        if !buf.is_empty() {
+            out.push(FlowSegment::Text(buf));
+        }
+        out
+    }
+
+    fn md_flow(
+        &mut self,
+        text: &str,
+        size: f32,
+        family: SharedString,
+        color: Hsla,
+        weight: FontWeight,
+        italic: bool,
+        heading: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pieces = parse_inline(text);
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .w_full()
+            .min_w(px(0.));
+        let mut pending_space = false;
+        for (chunk, st) in pieces {
+            if chunk.is_empty() {
+                continue;
+            }
+            if st.code {
+                let txt = chunk.trim();
+                if txt.is_empty() {
+                    pending_space = true;
+                    continue;
+                }
+                if pending_space {
+                    row = row.child(flow_spacer(size));
+                }
+                row = row.child(self.flow_token(
+                    txt,
+                    st,
+                    size,
+                    family.clone(),
+                    color,
+                    weight,
+                    italic,
+                    heading,
+                ));
+                pending_space = false;
+                continue;
+            }
+            for seg in self.flow_segments(&chunk) {
+                match seg {
+                    FlowSegment::Text(part) => {
+                        let mut word = String::new();
+                        let mut word_space = false;
+                        for ch in part.chars() {
+                            if ch.is_whitespace() {
+                                if !word.is_empty() {
+                                    if word_space {
+                                        row = row.child(flow_spacer(size));
+                                    }
+                                    row = row.child(self.flow_token(
+                                        &word,
+                                        st,
+                                        size,
+                                        family.clone(),
+                                        color,
+                                        weight,
+                                        italic,
+                                        heading,
+                                    ));
+                                    word.clear();
+                                }
+                                pending_space = true;
+                            } else {
+                                if word.is_empty() {
+                                    word_space = pending_space;
+                                }
+                                word.push(ch);
+                            }
+                        }
+                        if !word.is_empty() {
+                            if word_space {
+                                row = row.child(flow_spacer(size));
+                            }
+                            row = row.child(self.flow_token(
+                                &word,
+                                st,
+                                size,
+                                family.clone(),
+                                color,
+                                weight,
+                                italic,
+                                heading,
+                            ));
+                            pending_space = false;
+                        }
+                    }
+                    FlowSegment::Mention(info) => {
+                        if pending_space {
+                            row = row.child(flow_spacer(size));
+                        }
+                        row = row.child(self.mention_pill(&info, window, cx));
+                        pending_space = false;
+                    }
+                }
+            }
+        }
+        row.into_any_element()
+    }
+
+    fn flow_token(
+        &self,
+        text: &str,
+        st: InlineStyle,
+        size: f32,
+        family: SharedString,
+        color: Hsla,
+        weight: FontWeight,
+        italic: bool,
+        heading: bool,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let font_size = if st.code { (size - 1.0).max(9.0) } else { size };
+        let mut text_color = color;
+        if st.bold || heading {
+            text_color = c(pal.text);
+        }
+        if st.code {
+            text_color = c(pal.text);
+        }
+        if st.link {
+            text_color = c(pal.accent);
+        }
+        let mut el = div()
+            .flex_shrink_0()
+            .font_family(if st.code {
+                self.mono_font()
+            } else {
+                family
+            })
+            .text_size(px(font_size))
+            .line_height(px(font_size * 1.58))
+            .text_color(text_color)
+            .font_weight(if st.bold || heading || weight == FontWeight::SEMIBOLD {
+                FontWeight::SEMIBOLD
+            } else {
+                weight
+            });
+        if st.italic || italic {
+            el = el.italic();
+        }
+        if st.strike {
+            el = el.line_through();
+        }
+        if st.code {
+            el = el
+                .px(px(4.))
+                .py(px(0.5))
+                .rounded(px(if brass { 1. } else { 4. }))
+                .bg(a(pal.text_3, 0.12));
+        }
+        if st.link {
+            el = el.border_b_1().border_color(a(pal.accent, 0.55));
+        }
+        el.child(text.to_string()).into_any_element()
+    }
+}
+
+enum FlowSegment {
+    Text(String),
+    Mention(MentionInfo),
+}
+
+fn flow_spacer(size: f32) -> AnyElement {
+    div()
+        .w(px(size * 0.30))
+        .h(px(1.))
+        .flex_shrink_0()
+        .into_any_element()
+}
+
+fn code_style(kind: TokenKind, pal: &crate::theme::Palette, _brass: bool) -> HighlightStyle {
+    let mut hs = HighlightStyle::default();
+    match kind {
+        TokenKind::Keyword => {
+            hs.color = Some(c(pal.accent));
+            hs.font_weight = Some(FontWeight::MEDIUM);
+        }
+        TokenKind::Control => {
+            hs.color = Some(c(pal.accent));
+        }
+        TokenKind::Type => {
+            hs.color = Some(c(pal.teal));
+        }
+        TokenKind::Literal => {
+            hs.color = Some(c(pal.plum));
+        }
+        TokenKind::String => {
+            hs.color = Some(c(pal.olive));
+        }
+        TokenKind::Number => {
+            hs.color = Some(c(pal.rose));
+        }
+        TokenKind::Comment => {
+            hs.color = Some(c(pal.text_3));
+            hs.font_style = Some(FontStyle::Italic);
+        }
+        TokenKind::Function => {
+            hs.color = Some(c(pal.blue));
+        }
+        TokenKind::Macro => {
+            hs.color = Some(c(pal.plum));
+        }
+        TokenKind::Property => {
+            hs.color = Some(c(pal.blue));
+        }
+        TokenKind::Tag => {
+            hs.color = Some(c(pal.accent));
+        }
+        TokenKind::Operator => {
+            hs.color = Some(c(pal.text_2));
+        }
+        TokenKind::Punctuation => {
+            hs.color = Some(c(pal.text_3));
+        }
+        TokenKind::Variable => {
+            hs.color = Some(c(pal.rose));
+        }
+        TokenKind::Plain => {}
+    }
+    hs
 }
 
 fn parse_inline(line: &str) -> Vec<(String, InlineStyle)> {

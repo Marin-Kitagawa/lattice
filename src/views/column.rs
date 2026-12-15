@@ -134,7 +134,7 @@ impl Lattice {
                         c(pal.text_3),
                     ));
                 let mut chips = div().flex().flex_wrap().gap(px(5.));
-                for target in Status::ALL {
+                for target in Status::all_with_custom() {
                     if target == status {
                         continue;
                     }

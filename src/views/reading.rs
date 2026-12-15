@@ -268,6 +268,7 @@ impl Lattice {
                         if brass { 6.5 } else { 7.5 },
                         c(pal.text_3),
                     ))
+                    .child(self.mention_copy_button("reading-item", id, cx))
                     .child(
                         div()
                             .cursor_pointer()
@@ -288,10 +289,25 @@ impl Lattice {
             );
         }
 
-        let main = self
+        let mut main = self
             .panel()
-            .p(px(if brass { 14. } else { 16. }))
-            .child(items);
+            .p(px(if brass { 14. } else { 16. }));
+        if let Some(list_id) = selected {
+            main = main.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .mb(px(10.))
+                    .child(self.mono(
+                        "READING LIST",
+                        if brass { 6.5 } else { 7.5 },
+                        c(pal.text_3),
+                    ))
+                    .child(self.mention_copy_button("reading", list_id, cx)),
+            );
+        }
+        let main = main.child(items);
 
         col = col.child(
             div()

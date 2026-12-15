@@ -68,6 +68,25 @@ impl Lattice {
                     })),
             );
         }
+        actions = actions.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .px(px(11.))
+                .py(px(5.))
+                .rounded(px(if brass { 0. } else { 999. }))
+                .border_1()
+                .border_color(a(pal.accent, 0.45))
+                .bg(a(pal.accent, if brass { 0.10 } else { 0.07 }))
+                .cursor_pointer()
+                .hover(move |s| s.bg(a(pal.accent, 0.16)))
+                .child(icons::icon("plus", 10.0, c(pal.accent)))
+                .child(self.mono("+ NEW STATUS", if brass { 7.5 } else { 8.5 }, c(pal.accent)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                    this.open_status_form(window, cx)
+                })),
+        );
         let add_label = if self.board_add_open {
             "CLOSE"
         } else {

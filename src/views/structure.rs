@@ -502,6 +502,14 @@ impl Lattice {
                     .flex()
                     .items_center()
                     .gap(px(2.))
+                    .child({
+                        let mention_kind = match kind {
+                            OrgKind::Profile => "profile",
+                            OrgKind::Workspace => "workspace",
+                            OrgKind::Project => "project",
+                        };
+                        self.mention_copy_button(mention_kind, id, cx)
+                    })
                     .when(kind == OrgKind::Project, |d| {
                         d.child(
                             div()

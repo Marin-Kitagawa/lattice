@@ -12,6 +12,7 @@ pub(crate) mod habits;
 pub(crate) mod insights;
 pub(crate) mod journeys;
 pub(crate) mod markdown;
+pub(crate) mod mentions;
 pub(crate) mod mood;
 pub(crate) mod mood_edit;
 pub(crate) mod overview;
@@ -20,6 +21,8 @@ pub(crate) mod reading;
 pub(crate) mod structure;
 pub(crate) mod sync;
 pub(crate) mod settings;
+pub(crate) mod syntax;
+pub(crate) mod status_modal;
 pub(crate) mod task_details;
 pub(crate) mod tasks;
 pub(crate) mod today;
@@ -500,67 +503,68 @@ impl Lattice {
             .map(|t| t.status)
             .unwrap_or(Status::Todo);
 
-        let cell_w = if brass { 120. } else { 122. };
-        let mut grid = div().flex().flex_col().gap(px(if brass { 3. } else { 4. }));
-        for chunk in Status::ALL.chunks(7) {
-            let mut row = div().flex().gap(px(if brass { 3. } else { 4. }));
-            for &status in chunk {
-                let active = status == current;
-                let mut cell = div()
-                    .id(format!("choose-{}-{}", id, status.key()))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .w(px(cell_w))
-                    .h(px(if brass { 22. } else { 24. }))
-                    .flex_shrink_0()
-                    .px(px(4.))
-                    .rounded(px(if brass { 0. } else { 7. }))
-                    .cursor_pointer()
-                    .child(self.status_badge(status, if brass { 14. } else { 15. }))
-                    .child(self.mono(
-                        status.code(),
-                        if brass { 7. } else { 8. },
-                        if active { c(pal.text) } else { c(pal.text_3) },
-                    ))
-                    .child(
-                        div().flex_1().min_w(px(0.)).child(
-                            self.t(
-                                status.label(),
-                                if brass { 9. } else { 9.5 },
-                                if active { c(pal.text) } else { c(pal.text_2) },
-                            )
-                            .text_ellipsis(),
-                        ),
-                    );
-                if active {
-                    cell = cell.bg(if brass {
-                        a(pal.accent, 0.10)
-                    } else {
-                        c(pal.accent_bg)
-                    });
+        let cell_w = if brass { 108. } else { 112. };
+        let mut grid = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(if brass { 3. } else { 4. }))
+            .w_full()
+            .min_w(px(0.));
+        for status in Status::all_with_custom() {
+            let active = status == current;
+            let mut cell = div()
+                .id(format!("choose-{}-{}", id, status.key()))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .w(px(cell_w))
+                .h(px(if brass { 22. } else { 24. }))
+                .flex_shrink_0()
+                .px(px(4.))
+                .rounded(px(if brass { 0. } else { 7. }))
+                .cursor_pointer()
+                .child(self.status_badge(status, if brass { 14. } else { 15. }))
+                .child(self.mono(
+                    status.code(),
+                    if brass { 7. } else { 8. },
+                    if active { c(pal.text) } else { c(pal.text_3) },
+                ))
+                .child(
+                    div().flex_1().min_w(px(0.)).child(
+                        self.t(
+                            status.label(),
+                            if brass { 9. } else { 9.5 },
+                            if active { c(pal.text) } else { c(pal.text_2) },
+                        )
+                        .text_ellipsis(),
+                    ),
+                );
+            if active {
+                cell = cell.bg(if brass {
+                    a(pal.accent, 0.10)
                 } else {
-                    cell = cell.hover(move |s| {
-                        s.bg(if brass {
-                            a(pal.accent, 0.05)
-                        } else {
-                            a(0xFFFFFF, 0.7)
-                        })
-                    });
-                }
-                row = row.child(cell.on_mouse_down(MouseButton::Left, cx.listener(
-                    move |this, _, _, cx| {
-                        this.set_status(id, status, cx);
-                    },
-                )));
+                    c(pal.accent_bg)
+                });
+            } else {
+                cell = cell.hover(move |s| {
+                    s.bg(if brass {
+                        a(pal.accent, 0.05)
+                    } else {
+                        a(0xFFFFFF, 0.7)
+                    })
+                });
             }
-            for _ in chunk.len()..7 {
-                row = row.child(div().w(px(cell_w)).h(px(1.)).flex_shrink_0());
-            }
-            grid = grid.child(row);
+            grid = grid.child(cell.on_mouse_down(MouseButton::Left, cx.listener(
+                move |this, _, _, cx| {
+                    this.set_status(id, status, cx);
+                },
+            )));
         }
 
         div()
+            .flex()
+            .flex_col()
+            .min_w(px(0.))
             .mx(px(8. + depth as f32 * 20.))
             .mb(px(6.))
             .p(px(if brass { 8. } else { 10. }))
@@ -944,8 +948,7 @@ impl Lattice {
                     )
                     .mb(px(if brass { 5. } else { 6. })),
                 );
-            for status in Status::ALL.iter().filter(|s| s.group() == group) {
-                let status = *status;
+            for status in Status::all_with_custom().into_iter().filter(|s| s.group() == group) {
                 let active = target
                     .and_then(|id| self.tasks.iter().find(|t| t.id == id))
                     .map(|t| t.status == status)
@@ -1020,9 +1023,9 @@ impl Lattice {
                     .child(
                         self.t(
                             if target.is_some() {
-                                "Change status"
+                                "Change status".to_string()
                             } else {
-                                "The 22 marks"
+                                format!("The {} marks", Status::all_with_custom().len())
                             },
                             if brass { 15. } else { 16. },
                             c(pal.text),

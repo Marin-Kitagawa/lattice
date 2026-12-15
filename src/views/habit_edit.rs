@@ -718,7 +718,11 @@ impl Lattice {
                                         if brass { 6.5 } else { 7.5 },
                                         c(pal.text_3),
                                     )),
-                            ),
+                            )
+                            .when(id_opt.is_some(), |d| {
+                                let habit_id = id_opt.unwrap_or(0);
+                                d.child(self.mention_copy_button("habit", habit_id, cx))
+                            }),
                     )
                     .child(
                         div()

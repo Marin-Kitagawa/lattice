@@ -311,6 +311,16 @@ pub(crate) struct CategoryForm {
 }
 
 #[derive(Clone)]
+pub(crate) struct StatusForm {
+    pub name: String,
+    pub glyph: String,
+    pub tone: String,
+    pub group: StatusGroup,
+    pub settled: bool,
+    pub focus: FocusHandle,
+}
+
+#[derive(Clone)]
 pub(crate) struct AvatarCrop {
     pub source: std::path::PathBuf,
     pub width: u32,
@@ -385,6 +395,8 @@ pub(crate) struct Lattice {
     pub(crate) categories: Vec<Category>,
     pub(crate) reminders: Vec<Reminder>,
     pub(crate) category_form: Option<CategoryForm>,
+    pub(crate) custom_statuses: Vec<CustomStatusDef>,
+    pub(crate) status_form: Option<StatusForm>,
     pub(crate) category_name_focus: FocusHandle,
     pub(crate) category_icon_focus: FocusHandle,
     pub(crate) edits: HashMap<String, EditState>,
@@ -606,6 +618,8 @@ impl Lattice {
             categories: Vec::new(),
             reminders: Vec::new(),
             category_form: None,
+            custom_statuses: Vec::new(),
+            status_form: None,
             category_name_focus: cx.focus_handle(),
             category_icon_focus: cx.focus_handle(),
             edits: HashMap::new(),
@@ -787,6 +801,8 @@ impl Lattice {
             self.profiles.clear();
             self.workspaces.clear();
             self.projects.clear();
+            self.custom_statuses.clear();
+            crate::model::set_custom_statuses(Vec::new());
             self.board_columns.clear();
             self.time.clear();
             self.reminders.clear();
@@ -800,6 +816,8 @@ impl Lattice {
         self.logs = self.db.load_logs().unwrap_or_default();
         self.moods = self.db.load_moods(account).unwrap_or_default();
         self.trash = self.db.load_trash(account).unwrap_or_default();
+        self.custom_statuses = self.db.load_custom_statuses(account).unwrap_or_default();
+        crate::model::set_custom_statuses(self.custom_statuses.clone());
         self.board_columns = self.db.load_board_columns(account).unwrap_or_default();
         self.time = self.db.load_time(account).unwrap_or_default();
         self.reminders = self.db.load_reminders(account).unwrap_or_default();
@@ -1426,10 +1444,94 @@ impl Lattice {
     }
 
     pub(crate) fn available_columns(&self) -> Vec<Status> {
-        Status::ALL
+        Status::all_with_custom()
             .into_iter()
             .filter(|s| !self.board_columns.contains(s))
             .collect()
+    }
+
+    pub(crate) fn open_status_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        self.status_form = Some(StatusForm {
+            name: String::new(),
+            glyph: "◆".into(),
+            tone: "accent".into(),
+            group: StatusGroup::Motion,
+            settled: false,
+            focus,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn close_status_form(&mut self, cx: &mut Context<Self>) {
+        self.status_form = None;
+        cx.notify();
+    }
+
+    pub(crate) fn save_custom_status(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.status_form.clone() else {
+            return;
+        };
+        let name = form.name.trim().to_string();
+        if name.is_empty() {
+            self.flash("Give the status a name first", cx);
+            return;
+        }
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let lower = name.to_lowercase();
+        if Status::all_with_custom()
+            .iter()
+            .any(|s| s.label().to_lowercase() == lower)
+        {
+            self.flash("A status with that name already exists", cx);
+            return;
+        }
+        let glyph: String = {
+            let g = form.glyph.trim();
+            let src = if g.is_empty() { "◆" } else { g };
+            src.chars().take(2).collect()
+        };
+        match self.db.create_custom_status(
+            account,
+            &name,
+            &glyph,
+            &form.tone,
+            form.group.key(),
+            form.settled,
+        ) {
+            Ok(id) => {
+                let custom = Status::Custom(id);
+                if let Err(err) = self.db.add_board_column(account, custom) {
+                    self.flash(format!("Status added, but the board column failed: {err}"), cx);
+                } else {
+                    self.flash(format!("Status “{name}” added · board column created"), cx);
+                }
+                self.status_form = None;
+                self.reload();
+            }
+            Err(err) => self.flash(format!("Could not add status: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn delete_custom_status(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        match self.db.delete_custom_status(account, id) {
+            Ok(()) => {
+                if self.column_edit == Some(Status::Custom(id)) {
+                    self.column_edit = None;
+                }
+                self.reload();
+                self.flash("Custom status removed · its tasks moved to to-do", cx);
+            }
+            Err(err) => self.flash(format!("Could not remove status: {err}"), cx),
+        }
+        cx.notify();
     }
 
     /// Tasks in the current scope, grouped for the board. The status chip is
@@ -4302,11 +4404,11 @@ impl Lattice {
     }
 
     pub(crate) fn status_counts(&self) -> Vec<(Status, usize)> {
-        Status::ALL
-            .iter()
+        Status::all_with_custom()
+            .into_iter()
             .map(|status| {
-                let count = self.tasks.iter().filter(|t| t.status == *status).count();
-                (*status, count)
+                let count = self.tasks.iter().filter(|t| t.status == status).count();
+                (status, count)
             })
             .collect()
     }
@@ -6083,6 +6185,19 @@ pub(crate) fn status_tone(pal: &crate::theme::Palette, status: Status) -> (Hsla,
         Status::Location | Status::Bookmark => (blue, crate::theme::a(pal.blue, 0.12)),
         Status::Up => (teal, crate::theme::a(pal.teal, 0.14)),
         Status::Todo => (crate::theme::c(pal.text_3), crate::theme::a(pal.text_3, 0.08)),
+        Status::Custom(id) => {
+            let tone_key = custom_status_def(id)
+                .map(|d| d.tone)
+                .unwrap_or_else(|| "accent".into());
+            match tone_key.as_str() {
+                "olive" => (olive, crate::theme::a(pal.olive, 0.16)),
+                "blue" => (blue, crate::theme::a(pal.blue, 0.14)),
+                "plum" => (plum, crate::theme::a(pal.plum, 0.14)),
+                "teal" => (teal, crate::theme::a(pal.teal, 0.14)),
+                "rose" => (crate::theme::c(pal.rose), crate::theme::a(pal.rose, 0.14)),
+                _ => (accent, crate::theme::a(pal.accent, 0.14)),
+            }
+        }
     }
 }
 

@@ -108,7 +108,6 @@ fn apply_window_icon(_window: &Window) {}
 pub(crate) fn toggle_window_zoom(window: &Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    const SW_MAXIMIZE: i32 = 3;
     const SW_RESTORE: i32 = 9;
 
     #[link(name = "user32")]
@@ -126,12 +125,14 @@ pub(crate) fn toggle_window_zoom(window: &Window) {
         return;
     };
     let hwnd = win32.hwnd.get();
-    unsafe {
-        if IsZoomed(hwnd) != 0 {
+    let zoomed = unsafe { IsZoomed(hwnd) != 0 };
+    if zoomed {
+        unsafe {
             ShowWindow(hwnd, SW_RESTORE);
-        } else {
-            ShowWindow(hwnd, SW_MAXIMIZE);
         }
+    } else {
+        // Use GPUI's asynchronous maximize so its layout receives the new bounds.
+        window.zoom_window();
     }
 }
 

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::model::{
     Account, Attachment, Category, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, Profile,
     Project, ReadingItem, ReadingList, Reminder, Snapshot, Status, TaskItem, TaskPriority, TimeEntry,
+    CustomStatusDef,
     TrashItem, TrashKind, Workspace,
 };
 
@@ -195,6 +196,20 @@ CREATE TABLE IF NOT EXISTS board_columns (
     position    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (account_id, status)
 );
+
+-- Account-defined statuses; each one automatically gets a board column.
+CREATE TABLE IF NOT EXISTS custom_statuses (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    name        TEXT NOT NULL,
+    glyph       TEXT NOT NULL DEFAULT '◆',
+    tone        TEXT NOT NULL DEFAULT 'accent',
+    group_key   TEXT NOT NULL DEFAULT 'motion',
+    settled     INTEGER NOT NULL DEFAULT 0,
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_custom_statuses_account ON custom_statuses(account_id);
 
 -- Tracked time, one row per span. ended_at NULL means the timer is running.
 CREATE TABLE IF NOT EXISTS task_time (
@@ -2461,7 +2476,7 @@ impl Database {
         // afterwards are respected.
         let flag = format!("board_all_v2_{account}");
         if self.get_setting(&flag).as_deref() != Some("1") {
-            for (i, status) in Status::ALL.iter().enumerate() {
+            for (i, status) in Status::all_with_custom().iter().enumerate() {
                 self.conn.execute(
                     "INSERT OR IGNORE INTO board_columns (account_id,status,position) VALUES (?1,?2,?3)",
                     params![account, status.key(), i as i64],
@@ -2499,6 +2514,76 @@ impl Database {
         self.conn.execute(
             "DELETE FROM board_columns WHERE account_id=?1 AND status=?2",
             params![account, status.key()],
+        )?;
+        Ok(())
+    }
+
+    // --------------------------------------------------------- custom statuses
+
+    pub fn load_custom_statuses(&self, account: i64) -> Result<Vec<CustomStatusDef>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,name,glyph,tone,group_key,settled,position
+             FROM custom_statuses WHERE account_id=?1 ORDER BY position, id",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            let group_key: String = r.get(4)?;
+            Ok(CustomStatusDef {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                glyph: r.get(2)?,
+                tone: r.get(3)?,
+                group: CustomStatusDef::parse_group(&group_key),
+                settled: r.get::<_, i64>(5)? != 0,
+                position: r.get(6)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn create_custom_status(
+        &self,
+        account: i64,
+        name: &str,
+        glyph: &str,
+        tone: &str,
+        group_key: &str,
+        settled: bool,
+    ) -> Result<i64> {
+        let position: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(position),-1)+1 FROM custom_statuses WHERE account_id=?1",
+            params![account],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT INTO custom_statuses (account_id,name,glyph,tone,group_key,settled,position,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![
+                account,
+                name,
+                glyph,
+                tone,
+                group_key,
+                if settled { 1i64 } else { 0i64 },
+                position,
+                now_stamp()
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_custom_status(&self, account: i64, id: i64) -> Result<()> {
+        let key = format!("custom-{id}");
+        self.conn.execute(
+            "UPDATE tasks SET status='todo', done_at=NULL WHERE account_id=?1 AND status=?2",
+            params![account, key],
+        )?;
+        self.conn.execute(
+            "DELETE FROM board_columns WHERE account_id=?1 AND status=?2",
+            params![account, key],
+        )?;
+        self.conn.execute(
+            "DELETE FROM custom_statuses WHERE account_id=?1 AND id=?2",
+            params![account, id],
         )?;
         Ok(())
     }

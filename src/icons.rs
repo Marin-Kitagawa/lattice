@@ -140,6 +140,8 @@ fn body(name: &str) -> &'static str {
         "shirt" => "<path d=\"M8 4l-5 4 3 4 2-1.5V20h8v-9.5L18 12l3-4-5-4-2 2h-4z\"/>",
         "scissors" => "<circle cx=\"6\" cy=\"6\" r=\"3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><path d=\"M8.5 7.5L20 18M8.5 16.5L20 6M8.5 12h2\"/>",
         "chevron-right" => "<path d=\"M9 6l6 6-6 6\"/>",
+        "copy" => "<rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M5 15V5a2 2 0 0 1 2-2h10\"/>",
+        "at" => "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8\"/>",
         "chevron-down" => "<path d=\"M6 9l6 6 6-6\"/>",
         _ => "",
     }

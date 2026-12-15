@@ -13,7 +13,7 @@ impl Lattice {
         &mut self,
         task: &TaskItem,
         depth: usize,
-        _window: &Window,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pal = self.pal();
@@ -58,6 +58,7 @@ impl Lattice {
                 if brass { 6.6 } else { 7.6 },
                 label_color,
             ))
+            .child(self.mention_copy_button("task", id, cx))
             .child(div().flex_1())
             .child(open_button);
 
@@ -102,6 +103,13 @@ impl Lattice {
                     if brass { 8. } else { 9. },
                     c(pal.text_3),
                 ))
+                .when(task.status.custom_id().is_some(), |d| {
+                    d.child(self.t(
+                        task.status.label().to_string(),
+                        if brass { 11. } else { 11.5 },
+                        c(pal.text),
+                    ))
+                })
                 .into_any_element(),
         ));
 
@@ -355,7 +363,7 @@ impl Lattice {
                 )
                 .into_any_element()
             } else {
-                self.markdown_preview(&task.note)
+                self.markdown_preview(&task.note, window, cx)
             });
         body = body.child(notes_block);
 

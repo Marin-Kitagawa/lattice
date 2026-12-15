@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.9.4-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.10.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -194,19 +194,39 @@ the single creation entry; there is no bottom quick-add composer. Chosen tags st
 inline panel right under that row - the complete record for the task: status, priority, category,
 projects, tags, repeat rule, tracked time, nested-task count, created/updated/completed timestamps,
 dated reminders, description, and the Markdown notes rendered as a preview (headings, paragraphs,
-bullets, numbered and task lists, quotes, fenced code blocks with preserved indentation, rules,
-**bold**, *italic*, ~~strike~~, `inline code` and links). The chevron turns down while open and
-right again when collapsed; **OPEN IN EDITOR** inside the panel opens the full task modal. The
-chevron is not part of the edit/create modal - the modal only holds the Markdown source field.
+bullets, numbered and task lists, quotes, fenced code blocks with preserved indentation and
+syntax highlighting, rules, **bold**, *italic*, ~~strike~~, `inline code` and links). The chevron
+turns down while open and right again when collapsed; **OPEN IN EDITOR** inside the panel opens the
+full task modal. The chevron is not part of the edit/create modal - the modal only holds the
+Markdown source field.
+
+**Syntax highlighting.** When a fenced code block names a language, its tokens are coloured in the
+preview: keywords and control flow, types, strings, numbers, comments (italic), function names,
+macros/attributes and markup tags. Languages covered include Rust, Python, JavaScript, TypeScript,
+C, C++, Java, C#, Kotlin, Swift, Dart, Go, Zig, PHP, Ruby, Lua, Bash/Shell, PowerShell, SQL,
+JSON/JSONC, YAML/TOML/INI, HTML/XML/SVG, CSS/SCSS/LESS, Haskell, Elixir, Erlang, R, Julia, Scala,
+Dockerfile, Makefile, GraphQL, diff and Markdown. Unknown or unlabelled fences stay plain.
+
+**Mentions.** Write `@<kind>-<id>` anywhere in Markdown notes to mention an entity - for example
+`@task-44`, `@habit-10`, `@journey-2`, `@journey-entry-5`, `@reading-2`, `@reading-item-8`,
+`@mood-32`, `@category-17`, `@project-9`, `@profile-1` or `@workspace-1`. Handles that resolve in the
+current account render as clickable inline pills with the entity's icon, handle and title; clicking
+one jumps to the task editor, habit editor, journey, reading list, mood editor, or the matching page.
+Unknown handles remain plain text. A copyable `@kind-id` chip sits next to the entity itself - in
+the task details header, task editor, habit cards and habit editor, journey and moment headers,
+reading-list panel and reading items, recent mood entries, category cards, and structure
+rows for profiles, workspaces and projects - click it to copy the handle and show a confirmation
+toast.
 
 ### Board
 
 <p align="center"><img src="assets/screenshots/board.png" alt="Board page with 22 status columns" width="100%"></p>
 
-Every one of the 22 statuses is a column. Cards are top-level tasks only; nested work is shown as
-an `N nested` count. Columns wrap and drag-and-drop changes the status. Click a column title to
-open its editor. New tasks come from the top-bar **New task** button, not from inline column
-composers.
+The 22 built-in statuses plus any custom statuses you add are columns. Cards are top-level tasks
+only; nested work is shown as an `N nested` count. Columns wrap and drag-and-drop changes the
+status. Click a column title to open its editor. The header's **+ NEW STATUS** button opens the
+status builder; saving a custom status automatically creates its new board column. New tasks come
+from the top-bar **New task** button, not from inline column composers.
 
 ### Habits
 
@@ -390,6 +410,23 @@ the board columns and the status bars. The four families drive the colors and th
 `done` and `canceled` are settled; everything else counts as open. The status is not decoration:
 the board, filters, counts, and charts all read the same enum.
 
+### Custom statuses and boards
+
+Any account can add its own statuses from **Board → + NEW STATUS**:
+
+- **Name, glyph, colour, group.** Give the status a name (for example *blocked*, *waiting*,
+  *review*), pick a one-character glyph (`◆ ● ▲ ■ ★ ✦ ⚑ ✓ ◐ → ♦ ☐`), a tone (Accent, Olive, Blue,
+  Plum, Teal, Rose) and the family it belongs to (Flow, Signal, Life, Motion).
+- **Settled toggle.** Mark a custom status as settled to make it stop counting toward open, like
+  `done` and `canceled`; otherwise it behaves like an open status.
+- **Automatic board column.** Saving writes the definition to `custom_statuses` and immediately
+  appends its column (`custom-<id>`) to `board_columns` - no extra step to create the board.
+- **Everywhere statuses live.** Custom statuses appear in the task editor's status grid, the inline
+  row chooser, board columns and the MOVE menu, insights counts, search/filter lists, and their
+  code is shown as `[glyph]` (for example `[◆] blocked`). Removing a column keeps the custom status
+  available under `+ COLUMN`; removing the custom status itself in the status builder moves its
+  tasks back to to-do and deletes its column.
+
 ### Priorities
 
 | Code | Meaning |
@@ -429,9 +466,10 @@ parent/child relationship, and deleting a parent sends the whole subtree to Tras
 
 One modal covers both **New task** and **Edit task** (`id: Option<i64>`):
 
-- Title, one-line description and a scrollable markdown note (written in Markdown and rendered
-  from the task row's chevron - see below).
-- All 22 statuses (the four families are visually grouped).
+- Title, one-line description and a scrollable Markdown note (written in Markdown and rendered
+  from the task row's chevron - see below), with a copyable `@task-<id>` mention chip beside the
+  modal header once the task exists.
+- All 22 built-in statuses plus any custom statuses (the four families are visually grouped).
 - All six priorities.
 - Project chips (many-to-many) belonging to the current account.
 - Category chip (one per task) picked from the account's categories - or create them on
@@ -468,8 +506,9 @@ Any task can repeat. Open the task editor and use the **REPEAT** section:
 
 ## The board
 
-The board's columns are not a fixed workflow: they are all 22 statuses, and each can be edited,
-moved, removed or re-added.
+The board's columns are not a fixed workflow: they start with all 22 built-in statuses, grow
+automatically with each custom status created via **+ NEW STATUS**, and each column can be
+edited, moved, removed or re-added.
 
 <p align="center"><img src="assets/screenshots/column-editor.png" alt="Board column editor" width="100%"></p>
 
@@ -619,7 +658,7 @@ No dashboards that lie. Every chart is computed from the same rows the other pag
 - settled ratio (done + canceled) and open count;
 - habits kept today and week rhythm;
 - 30-day mood average;
-- a count for every one of the 22 statuses;
+- a count for every built-in and custom status;
 - status-family composition (Flow / Signal / Life / Motion);
 - this week's habit bars;
 - day-by-day kept cells.
@@ -902,8 +941,8 @@ Every text field in Lattice uses the same custom editor so typing behaves the wa
 - **No OS-level notifications.** Habit and task reminders are in-app toasts.
 - **No native Android APK yet.** The Termux:X11 route is the honest working path while GPUI's
   mobile backend catches up.
-- **No plugin system, no scripting console.** The 22 statuses, six priorities and tag grammar are
-  the whole extension surface.
+- **No plugin system, no scripting console.** The 22 built-in statuses (+ custom statuses),
+  six priorities and tag grammar are the whole extension surface.
 
 ---
 

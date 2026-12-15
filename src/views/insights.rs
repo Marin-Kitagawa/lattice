@@ -479,9 +479,9 @@ impl Lattice {
                     .child(
                         self.t(
                             if brass {
-                                "All twenty-two marks"
+                                format!("All {} marks", crate::model::Status::all_with_custom().len())
                             } else {
-                                "Every status, counted"
+                                "Every status, counted".to_string()
                             },
                             14.0,
                             c(pal.text),

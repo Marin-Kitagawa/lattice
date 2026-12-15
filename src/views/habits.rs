@@ -639,6 +639,7 @@ impl Lattice {
                                 if brass { 7. } else { 8. },
                                 c(pal.text_3),
                             ))
+                            .child(self.mention_copy_button("habit", id, cx))
                             .child(
                                 div()
                                     .flex()

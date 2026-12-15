@@ -266,6 +266,9 @@ impl Lattice {
         );
 
         let mut root = root;
+        if self.status_form.is_some() {
+            root = root.child(self.status_modal(window, cx));
+        }
         if self.category_form.is_some() {
             root = root.child(self.category_modal(window, cx));
         }

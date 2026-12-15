@@ -315,7 +315,7 @@ impl Lattice {
 
         // history
         let mut history = div().flex().flex_col();
-        for (index, entry) in self.moods.iter().take(6).enumerate() {
+        for (index, entry) in self.moods.clone().into_iter().take(6).enumerate() {
             let def = mood_def(&entry.key);
             let time = entry.ts.replace('T', " · ");
             history = history.child(
@@ -353,6 +353,7 @@ impl Lattice {
                         if brass { 9. } else { 10. },
                         c(pal.text_3),
                     ))
+                    .child(self.mention_copy_button("mood", entry.id, cx))
                     .child(
                         div()
                             .flex()

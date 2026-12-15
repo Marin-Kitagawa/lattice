@@ -176,6 +176,7 @@ impl Lattice {
                             .flex()
                             .items_center()
                             .gap(px(8.))
+                            .child(self.mention_copy_button("journey", id, cx))
                             .child(
                                 div()
                                     .px(px(11.))
@@ -281,6 +282,7 @@ impl Lattice {
                             }))
                             .into_any_element()
                     })
+                    .child(self.mention_copy_button("journey-entry", id, cx))
                     .child(
                         div()
                             .cursor_pointer()

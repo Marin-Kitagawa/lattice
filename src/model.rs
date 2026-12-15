@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Status {
     Todo,
     Incomplete,
@@ -27,6 +27,62 @@ pub enum Status {
     Win,
     Up,
     Down,
+    /// An account-defined status stored in `custom_statuses`; the payload is
+    /// that row's id and its stored key is `custom-<id>`.
+    Custom(i64),
+}
+
+#[derive(Clone, Debug)]
+pub struct CustomStatusDef {
+    pub id: i64,
+    pub name: String,
+    pub glyph: String,
+    pub tone: String,
+    pub group: StatusGroup,
+    pub settled: bool,
+    pub position: i64,
+}
+
+static CUSTOM_STATUSES: std::sync::OnceLock<std::sync::RwLock<Vec<CustomStatusDef>>> =
+    std::sync::OnceLock::new();
+
+fn custom_status_store() -> &'static std::sync::RwLock<Vec<CustomStatusDef>> {
+    CUSTOM_STATUSES.get_or_init(|| std::sync::RwLock::new(Vec::new()))
+}
+
+/// Replace the in-memory custom status definitions for the active account.
+/// They are loaded from SQLite whenever the account's data reloads.
+pub fn set_custom_statuses(defs: Vec<CustomStatusDef>) {
+    if let Ok(mut store) = custom_status_store().write() {
+        *store = defs;
+    }
+}
+
+pub fn custom_status_def(id: i64) -> Option<CustomStatusDef> {
+    custom_status_store()
+        .read()
+        .ok()
+        .and_then(|store| store.iter().find(|d| d.id == id).cloned())
+}
+
+impl CustomStatusDef {
+    pub fn parse_group(key: &str) -> StatusGroup {
+        match key.trim().to_ascii_lowercase().as_str() {
+            "flow" => StatusGroup::Flow,
+            "signal" => StatusGroup::Signal,
+            "life" => StatusGroup::Life,
+            _ => StatusGroup::Motion,
+        }
+    }
+
+    pub fn group_key(&self) -> &'static str {
+        match self.group {
+            StatusGroup::Flow => "flow",
+            StatusGroup::Signal => "signal",
+            StatusGroup::Life => "life",
+            StatusGroup::Motion => "motion",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -44,6 +100,15 @@ impl StatusGroup {
             StatusGroup::Signal => "Signal",
             StatusGroup::Life => "Life",
             StatusGroup::Motion => "Motion",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            StatusGroup::Flow => "flow",
+            StatusGroup::Signal => "signal",
+            StatusGroup::Life => "life",
+            StatusGroup::Motion => "motion",
         }
     }
 
@@ -81,117 +146,170 @@ impl Status {
         Status::Down,
     ];
 
-    /// Exact bracket code from the specification.
-    pub fn code(self) -> &'static str {
+    /// The 22 built-in statuses followed by the active account's custom ones.
+    pub fn all_with_custom() -> Vec<Status> {
+        let mut out = Status::ALL.to_vec();
+        if let Ok(store) = custom_status_store().read() {
+            for def in store.iter() {
+                out.push(Status::Custom(def.id));
+            }
+        }
+        out
+    }
+
+    pub fn custom_id(self) -> Option<i64> {
         match self {
-            Status::Todo => "[ ]",
-            Status::Incomplete => "[/]",
-            Status::Done => "[x]",
-            Status::Canceled => "[-]",
-            Status::Forwarded => "[>]",
-            Status::Scheduling => "[<]",
-            Status::Question => "[?]",
-            Status::Important => "[!]",
-            Status::Star => "[*]",
-            Status::Quote => "[\"]",
-            Status::Location => "[l]",
-            Status::Bookmark => "[b]",
-            Status::Information => "[i]",
-            Status::Savings => "[S]",
-            Status::Idea => "[I]",
-            Status::Pros => "[p]",
-            Status::Cons => "[c]",
-            Status::Fire => "[f]",
-            Status::Key => "[k]",
-            Status::Win => "[w]",
-            Status::Up => "[u]",
-            Status::Down => "[d]",
+            Status::Custom(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn custom_tone(self) -> Option<String> {
+        match self {
+            Status::Custom(id) => custom_status_def(id).map(|d| d.tone),
+            _ => None,
+        }
+    }
+
+    /// Exact bracket code from the specification.
+    pub fn code(self) -> String {
+        match self {
+            Status::Todo => "[ ]".into(),
+            Status::Incomplete => "[/]".into(),
+            Status::Done => "[x]".into(),
+            Status::Canceled => "[-]".into(),
+            Status::Forwarded => "[>]".into(),
+            Status::Scheduling => "[<]".into(),
+            Status::Question => "[?]".into(),
+            Status::Important => "[!]".into(),
+            Status::Star => "[*]".into(),
+            Status::Quote => "[\"]".into(),
+            Status::Location => "[l]".into(),
+            Status::Bookmark => "[b]".into(),
+            Status::Information => "[i]".into(),
+            Status::Savings => "[S]".into(),
+            Status::Idea => "[I]".into(),
+            Status::Pros => "[p]".into(),
+            Status::Cons => "[c]".into(),
+            Status::Fire => "[f]".into(),
+            Status::Key => "[k]".into(),
+            Status::Win => "[w]".into(),
+            Status::Up => "[u]".into(),
+            Status::Down => "[d]".into(),
+            Status::Custom(id) => {
+                let glyph = custom_status_def(id)
+                    .map(|d| d.glyph)
+                    .unwrap_or_default();
+                let ch = glyph.trim().chars().next().unwrap_or('\u{25C6}');
+                format!("[{ch}]")
+            }
         }
     }
 
     /// A single glyph used inside the round row badge.
-    pub fn glyph(self) -> &'static str {
+    pub fn glyph(self) -> String {
         match self {
-            Status::Todo => "\u{00B7}",
-            Status::Incomplete => "\u{25D0}",
-            Status::Done => "\u{2713}",
-            Status::Canceled => "\u{2715}",
-            Status::Forwarded => "\u{2192}",
-            Status::Scheduling => "\u{25F7}",
-            Status::Question => "?",
-            Status::Important => "!",
-            Status::Star => "\u{2605}",
-            Status::Quote => "\u{201D}",
-            Status::Location => "\u{25CE}",
-            Status::Bookmark => "\u{25AE}",
-            Status::Information => "i",
-            Status::Savings => "$",
-            Status::Idea => "\u{2726}",
-            Status::Pros => "+",
-            Status::Cons => "\u{2212}",
-            Status::Fire => "\u{25B2}",
-            Status::Key => "K",
-            Status::Win => "\u{25C6}",
-            Status::Up => "\u{2191}",
-            Status::Down => "\u{2193}",
+            Status::Todo => "\u{00B7}".into(),
+            Status::Incomplete => "\u{25D0}".into(),
+            Status::Done => "\u{2713}".into(),
+            Status::Canceled => "\u{2715}".into(),
+            Status::Forwarded => "\u{2192}".into(),
+            Status::Scheduling => "\u{25F7}".into(),
+            Status::Question => "?".into(),
+            Status::Important => "!".into(),
+            Status::Star => "\u{2605}".into(),
+            Status::Quote => "\u{201D}".into(),
+            Status::Location => "\u{25CE}".into(),
+            Status::Bookmark => "\u{25AE}".into(),
+            Status::Information => "i".into(),
+            Status::Savings => "$".into(),
+            Status::Idea => "\u{2726}".into(),
+            Status::Pros => "+".into(),
+            Status::Cons => "\u{2212}".into(),
+            Status::Fire => "\u{25B2}".into(),
+            Status::Key => "K".into(),
+            Status::Win => "\u{25C6}".into(),
+            Status::Up => "\u{2191}".into(),
+            Status::Down => "\u{2193}".into(),
+            Status::Custom(id) => custom_status_def(id)
+                .map(|d| {
+                    let g = d.glyph.trim().to_string();
+                    if g.is_empty() {
+                        "\u{25C6}".to_string()
+                    } else {
+                        g
+                    }
+                })
+                .unwrap_or_else(|| "\u{25C6}".into()),
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Status::Todo => "to-do",
-            Status::Incomplete => "incomplete",
-            Status::Done => "done",
-            Status::Canceled => "canceled",
-            Status::Forwarded => "forwarded",
-            Status::Scheduling => "scheduling",
-            Status::Question => "question",
-            Status::Important => "important",
-            Status::Star => "star",
-            Status::Quote => "quote",
-            Status::Location => "location",
-            Status::Bookmark => "bookmark",
-            Status::Information => "information",
-            Status::Savings => "savings",
-            Status::Idea => "idea",
-            Status::Pros => "pros",
-            Status::Cons => "cons",
-            Status::Fire => "fire",
-            Status::Key => "key",
-            Status::Win => "win",
-            Status::Up => "up",
-            Status::Down => "down",
+            Status::Todo => "to-do".into(),
+            Status::Incomplete => "incomplete".into(),
+            Status::Done => "done".into(),
+            Status::Canceled => "canceled".into(),
+            Status::Forwarded => "forwarded".into(),
+            Status::Scheduling => "scheduling".into(),
+            Status::Question => "question".into(),
+            Status::Important => "important".into(),
+            Status::Star => "star".into(),
+            Status::Quote => "quote".into(),
+            Status::Location => "location".into(),
+            Status::Bookmark => "bookmark".into(),
+            Status::Information => "information".into(),
+            Status::Savings => "savings".into(),
+            Status::Idea => "idea".into(),
+            Status::Pros => "pros".into(),
+            Status::Cons => "cons".into(),
+            Status::Fire => "fire".into(),
+            Status::Key => "key".into(),
+            Status::Win => "win".into(),
+            Status::Up => "up".into(),
+            Status::Down => "down".into(),
+            Status::Custom(id) => custom_status_def(id)
+                .map(|d| d.name)
+                .unwrap_or_else(|| "custom".into()),
         }
     }
 
-    pub fn key(self) -> &'static str {
+    pub fn key(self) -> String {
         match self {
-            Status::Todo => "todo",
-            Status::Incomplete => "incomplete",
-            Status::Done => "done",
-            Status::Canceled => "canceled",
-            Status::Forwarded => "forwarded",
-            Status::Scheduling => "scheduling",
-            Status::Question => "question",
-            Status::Important => "important",
-            Status::Star => "star",
-            Status::Quote => "quote",
-            Status::Location => "location",
-            Status::Bookmark => "bookmark",
-            Status::Information => "information",
-            Status::Savings => "savings",
-            Status::Idea => "idea",
-            Status::Pros => "pros",
-            Status::Cons => "cons",
-            Status::Fire => "fire",
-            Status::Key => "key",
-            Status::Win => "win",
-            Status::Up => "up",
-            Status::Down => "down",
+            Status::Todo => "todo".into(),
+            Status::Incomplete => "incomplete".into(),
+            Status::Done => "done".into(),
+            Status::Canceled => "canceled".into(),
+            Status::Forwarded => "forwarded".into(),
+            Status::Scheduling => "scheduling".into(),
+            Status::Question => "question".into(),
+            Status::Important => "important".into(),
+            Status::Star => "star".into(),
+            Status::Quote => "quote".into(),
+            Status::Location => "location".into(),
+            Status::Bookmark => "bookmark".into(),
+            Status::Information => "information".into(),
+            Status::Savings => "savings".into(),
+            Status::Idea => "idea".into(),
+            Status::Pros => "pros".into(),
+            Status::Cons => "cons".into(),
+            Status::Fire => "fire".into(),
+            Status::Key => "key".into(),
+            Status::Win => "win".into(),
+            Status::Up => "up".into(),
+            Status::Down => "down".into(),
+            Status::Custom(id) => format!("custom-{id}"),
         }
     }
 
     pub fn from_key(s: &str) -> Status {
+        if let Some(rest) = s.strip_prefix("custom-") {
+            if let Ok(id) = rest.parse::<i64>() {
+                if id > 0 {
+                    return Status::Custom(id);
+                }
+            }
+        }
         match s {
             "incomplete" => Status::Incomplete,
             "done" => Status::Done,
@@ -238,43 +356,51 @@ impl Status {
             Status::Pros | Status::Cons | Status::Win | Status::Up | Status::Down => {
                 StatusGroup::Motion
             }
+            Status::Custom(id) => custom_status_def(id)
+                .map(|d| d.group)
+                .unwrap_or(StatusGroup::Motion),
         }
     }
 
     /// Settled statuses stop counting toward "open".
     pub fn settled(self) -> bool {
-        matches!(self, Status::Done | Status::Canceled)
+        match self {
+            Status::Done | Status::Canceled => true,
+            Status::Custom(id) => custom_status_def(id).map(|d| d.settled).unwrap_or(false),
+            _ => false,
+        }
     }
 
     pub fn is_done(self) -> bool {
         matches!(self, Status::Done)
     }
 
-    /// A short, warm sentence fragment for the mood card.
-    pub fn after_click(self) -> &'static str {
+    /// A short, warm sentence fragment for the mood card and status toasts.
+    pub fn after_click(self) -> String {
         match self {
-            Status::Question => "Question raised",
-            Status::Important => "Marked important",
-            Status::Star => "Starred",
-            Status::Quote => "Saved as a quote",
-            Status::Location => "Location noted",
-            Status::Bookmark => "Bookmarked",
-            Status::Information => "Recorded",
-            Status::Savings => "Saving tracked",
-            Status::Idea => "Idea captured",
-            Status::Fire => "On fire",
-            Status::Key => "Marked as key",
-            Status::Win => "Win logged",
-            Status::Up => "Trending up",
-            Status::Down => "Trending down",
-            Status::Done => "Done",
-            Status::Canceled => "Canceled",
-            Status::Forwarded => "Forwarded",
-            Status::Scheduling => "Scheduled",
-            Status::Incomplete => "In progress",
-            Status::Pros => "Added to pros",
-            Status::Cons => "Added to cons",
-            Status::Todo => "Back to to-do",
+            Status::Question => "Question raised".into(),
+            Status::Important => "Marked important".into(),
+            Status::Star => "Starred".into(),
+            Status::Quote => "Saved as a quote".into(),
+            Status::Location => "Location noted".into(),
+            Status::Bookmark => "Bookmarked".into(),
+            Status::Information => "Recorded".into(),
+            Status::Savings => "Saving tracked".into(),
+            Status::Idea => "Idea captured".into(),
+            Status::Fire => "On fire".into(),
+            Status::Key => "Marked as key".into(),
+            Status::Win => "Win logged".into(),
+            Status::Up => "Trending up".into(),
+            Status::Down => "Trending down".into(),
+            Status::Done => "Done".into(),
+            Status::Canceled => "Canceled".into(),
+            Status::Forwarded => "Forwarded".into(),
+            Status::Scheduling => "Scheduled".into(),
+            Status::Incomplete => "In progress".into(),
+            Status::Pros => "Added to pros".into(),
+            Status::Cons => "Added to cons".into(),
+            Status::Todo => "Back to to-do".into(),
+            Status::Custom(_) => format!("Marked {}", self.label()),
         }
     }
 }
