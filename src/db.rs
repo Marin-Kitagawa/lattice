@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::model::{
     Account, Attachment, Category, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, Profile,
-    Project, ReadingItem, ReadingList, Snapshot, Status, TaskItem, TaskPriority, TimeEntry,
+    Project, ReadingItem, ReadingList, Reminder, Snapshot, Status, TaskItem, TaskPriority, TimeEntry,
     TrashItem, TrashKind, Workspace,
 };
 
@@ -157,6 +157,19 @@ CREATE TABLE IF NOT EXISTS habit_logs (
     amount      REAL NOT NULL DEFAULT 0,
     PRIMARY KEY (habit_id, day)
 );
+
+CREATE TABLE IF NOT EXISTS reminders (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL DEFAULT 1,
+    kind        TEXT NOT NULL,
+    owner_id    INTEGER NOT NULL,
+    at          TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    last_fired  TEXT NOT NULL DEFAULT '',
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reminders_owner ON reminders(kind, owner_id);
 
 CREATE TABLE IF NOT EXISTS moods (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -338,6 +351,7 @@ impl Database {
         let mut db = Self { conn, path };
         db.conn.execute_batch(SCHEMA)?;
         db.migrate()?;
+        db.migrate_habit_reminders()?;
         db.seed_accounts()?;
         db.seed_if_empty()?;
         db.seed_org()?;
@@ -2645,6 +2659,12 @@ impl Database {
             String::new()
         };
         self.push_trash(account, "task", id, &title, &detail, &snapshot)?;
+        for node in &nodes {
+            self.conn.execute(
+                "DELETE FROM reminders WHERE kind='task' AND owner_id=?1",
+                params![node.id],
+            )?;
+        }
         self.conn
             .execute("DELETE FROM tasks WHERE id=?1", params![id])?;
         Ok(title)
@@ -3647,6 +3667,15 @@ impl Database {
     }
 
     pub fn delete_habit(&self, id: i64) -> Result<()> {
+        self.conn.execute(
+            "WITH RECURSIVE sub(id) AS (
+                 SELECT id FROM habits WHERE id=?1
+                 UNION ALL
+                 SELECT h.id FROM habits h JOIN sub ON h.parent_id = sub.id
+             )
+             DELETE FROM reminders WHERE kind='habit' AND owner_id IN (SELECT id FROM sub)",
+            params![id],
+        )?;
         self.conn
             .execute("DELETE FROM habits WHERE id=?1", params![id])?;
         Ok(())
@@ -3708,6 +3737,96 @@ impl Database {
             .optional()?
             .unwrap_or(0.0);
         Ok(amount)
+    }
+
+    // -------------------------------------------------------------- reminders
+
+    fn migrate_habit_reminders(&self) -> Result<()> {
+        let legacy: Vec<(i64, i64, String, String)> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT account_id, id, reminder, last_notified FROM habits
+                 WHERE TRIM(reminder) <> ''
+                   AND NOT EXISTS (
+                       SELECT 1 FROM reminders r WHERE r.kind='habit' AND r.owner_id = habits.id
+                   )",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            rows.flatten().collect()
+        };
+        let now = now_stamp();
+        for (account, habit, at, fired) in legacy {
+            self.conn.execute(
+                "INSERT INTO reminders (account_id, kind, owner_id, at, note, last_fired, position, created_at)
+                 VALUES (?1, 'habit', ?2, ?3, '', ?4, 0, ?5)",
+                params![account, habit, at.trim(), fired, now],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn load_reminders(&self, account: i64) -> Result<Vec<Reminder>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, account_id, kind, owner_id, at, note, last_fired, position
+             FROM reminders WHERE account_id=?1 ORDER BY kind, owner_id, position, id",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(Reminder {
+                id: r.get(0)?,
+                account_id: r.get(1)?,
+                kind: r.get(2)?,
+                owner_id: r.get(3)?,
+                at: r.get(4)?,
+                note: r.get(5)?,
+                last_fired: r.get(6)?,
+                position: r.get(7)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn replace_reminders(
+        &self,
+        account: i64,
+        kind: &str,
+        owner_id: i64,
+        items: &[(String, String)],
+    ) -> Result<()> {
+        let existing: Vec<(String, String)> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT at, last_fired FROM reminders WHERE kind=?1 AND owner_id=?2",
+            )?;
+            let rows = stmt.query_map(params![kind, owner_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.flatten().collect()
+        };
+        self.conn.execute(
+            "DELETE FROM reminders WHERE kind=?1 AND owner_id=?2",
+            params![kind, owner_id],
+        )?;
+        let now = now_stamp();
+        for (index, (at, note)) in items.iter().enumerate() {
+            let at = at.trim();
+            if at.is_empty() {
+                continue;
+            }
+            let prior = existing
+                .iter()
+                .find(|(old_at, _)| old_at == at)
+                .map(|(_, fired)| fired.clone())
+                .unwrap_or_default();
+            self.conn.execute(
+                "INSERT INTO reminders (account_id, kind, owner_id, at, note, last_fired, position, created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+                params![account, kind, owner_id, at, note.trim(), prior, index as i64, now],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn mark_reminder_fired(&self, id: i64, stamp: &str) {
+        let _ = self.conn.execute(
+            "UPDATE reminders SET last_fired=?1 WHERE id=?2",
+            params![stamp, id],
+        );
     }
 
     // ---------------------------------------------------------------- moods

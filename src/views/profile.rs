@@ -2,6 +2,7 @@
 
 use crate::icons;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c, ACCENTS};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -346,8 +347,9 @@ impl Lattice {
         col.into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn profile_input(
-        &self,
+        &mut self,
         field: ProfileField,
         label: &str,
         value: &str,
@@ -360,18 +362,71 @@ impl Lattice {
         let brass = pal.diamond;
         let handle = self.profile_focus(field).clone();
         let focused = handle.is_focused(window);
-        let shown = if secret {
-            let chars: Vec<char> = value.chars().collect();
-            if chars.len() > 28 {
-                let head: String = chars[..6].iter().collect();
-                let tail: String = chars[chars.len() - 4..].iter().collect();
-                format!("{head}…{tail}")
-            } else {
-                "•".repeat(chars.len())
+        let mut input = TextField::new(
+            format!("profile.{field:?}"),
+            value,
+            placeholder,
+            handle,
+            focused,
+            if secret { self.mono_font() } else { self.sans() },
+            if brass { 10.5 } else { 11.5 },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        )
+        .max_chars(2048);
+        if secret {
+            input = input.secret();
+        }
+        let changed = move |this: &mut Self, text: String| {
+            match field {
+                ProfileField::Name => this.profile_name = text,
+                ProfileField::Email => this.profile_email = text,
+                ProfileField::OldPassword => this.profile_old = text,
+                ProfileField::NewPassword => this.profile_new = text,
+                ProfileField::CloudAccess => this.cloud_access = text,
+                ProfileField::CloudRefresh => this.cloud_refresh = text,
+                ProfileField::CloudClient => this.cloud_client = text,
+                ProfileField::CloudSecret => this.cloud_secret = text,
+                ProfileField::SyncFolder => this.sync_folder = text,
+                ProfileField::DavUrl => this.sync_url = text,
+                ProfileField::DavUser => this.sync_user = text,
+                ProfileField::DavPass => this.sync_pass = text,
             }
-        } else {
-            value.to_string()
         };
+        let enter_field = field;
+        let callbacks = TextCallbacks::change(changed)
+            .on_enter(move |this, window, cx| {
+                this.profile_field = enter_field;
+                match enter_field {
+                    ProfileField::Name => this.profile_goto(ProfileField::Email, window, cx),
+                    ProfileField::Email => this.save_profile_account(cx),
+                    ProfileField::OldPassword => {
+                        this.profile_goto(ProfileField::NewPassword, window, cx)
+                    }
+                    ProfileField::NewPassword => this.change_profile_password(cx),
+                    ProfileField::CloudAccess => {
+                        this.profile_goto(ProfileField::CloudRefresh, window, cx)
+                    }
+                    ProfileField::CloudRefresh => {
+                        this.profile_goto(ProfileField::CloudClient, window, cx)
+                    }
+                    ProfileField::CloudClient => {
+                        this.profile_goto(ProfileField::CloudSecret, window, cx)
+                    }
+                    ProfileField::CloudSecret => this.save_cloud_tokens(cx),
+                    ProfileField::SyncFolder => this.save_sync_config(cx),
+                    ProfileField::DavUrl => this.profile_goto(ProfileField::DavUser, window, cx),
+                    ProfileField::DavUser => this.profile_goto(ProfileField::DavPass, window, cx),
+                    ProfileField::DavPass => this.save_sync_config(cx),
+                }
+            })
+            .on_escape(|this, _, cx| {
+                this.profile_error = None;
+                cx.notify();
+            });
+        let field_view = self.text_input(input, callbacks, cx);
 
         div()
             .flex()
@@ -393,29 +448,7 @@ impl Lattice {
                     .border_color(if focused { c(pal.accent) } else { c(pal.line) })
                     .bg(if brass { a(0xFFFFFF, 0.015) } else { c(pal.bg_soft) })
                     .cursor_text()
-                    .track_focus(&handle)
-                    .child(
-                        div()
-                            .flex_1()
-                            .overflow_hidden()
-                            .text_size(px(if brass { 10.5 } else { 11.5 }))
-                            .text_color(if shown.is_empty() {
-                                c(pal.text_3)
-                            } else {
-                                c(pal.text)
-                            })
-                            .child(if shown.is_empty() {
-                                placeholder.to_string()
-                            } else {
-                                shown
-                            }),
-                    )
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                        this.profile_goto(field, window, cx)
-                    }))
-                    .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
-                        this.profile_key(field, ev, window, cx)
-                    })),
+                    .child(field_view),
             )
             .into_any_element()
     }

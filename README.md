@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.8.4-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.9.1-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -71,7 +71,7 @@ draft, filter and timer; one `Database` owns SQLite.
   page-aware *New* button. **Overview** is the landing page, with mood, habits, focus and status mix.
 - **One in-memory state.** Editing drafts, the tag picker, kanban drag state, time timers,
   reminders and every mutation live in `Lattice`. Views read it; they never own it.
-- **One SQLite file.** Tasks, tags, projects, habits, categories, habit logs, moods, reading lists, journeys,
+- **One SQLite file.** Tasks, tags, projects, habits, categories, habit logs, reminders, moods, reading lists, journeys,
   attachments, time entries, settings and trash all live in `lattice.db`, with foreign keys and
   transactions on.
 - **Snapshots.** `VACUUM INTO` writes a consistent copy into `backups/` while the app keeps
@@ -433,6 +433,8 @@ One modal covers both **New task** and **Edit task** (`id: Option<i64>`):
 - Tag field with search, multi-select and create-many.
 - Subtasks: add, edit and remove without leaving the parent.
 - Time: timer state and manual minutes.
+- **REMINDERS**: add as many dated reminders as you need (`YYYY-MM-DD HH:MM`) with an optional note
+  per reminder; each can be removed independently.
 - `Create task` / `Save task`, `Cancel`, `Esc`.
 
 ### Recurring tasks
@@ -478,8 +480,8 @@ Only top-level tasks are cards; nested tasks are visible in the task editor and 
 
 ## Habits
 
-A habit has a colour, a category, a weekday schedule, an optional reminder, a note and one of
-two **modes**: Quantity (a unit and goal) or Checklist (nested habit items).
+A habit has a colour, a category, a weekday schedule, any number of daily reminder times, a note
+and one of two **modes**: Quantity (a unit and goal) or Checklist (nested habit items).
 
 ### Two modes: Quantity and Checklist
 
@@ -522,7 +524,7 @@ The Habits page opens with a sliding seven-day window:
 - **empty** — no progress;
 - today outlined; weekday initials and day numbers on top; the amount inside each cell.
 
-Below it, every habit has a ring, seven-day bars, a 30-day kept strip, its reminder time and
+Below it, every habit has a ring, seven-day bars, a 30-day kept strip, its reminder times and
 `EDIT`. Every habit can carry a shared category chip; the category icon and colour appear on its
 card and in the habit editor.
 
@@ -546,9 +548,35 @@ habits write immediately.
 
 ### Reminders
 
-- A quiet in-app toast, checked every 20 seconds.
-- Only on scheduled weekdays, only when the goal has not been met, and only once per day.
-- The reminder time is persisted and `last_notified` resets when the reminder changes.
+Habits and tasks both support **multiple reminders**, stored in the `reminders` table
+(`kind = habit | task`, `owner_id`, `at`, optional `note`, `last_fired`, `position`).
+
+<p align="center"><img src="assets/screenshots/habit-reminders.png" alt="Habit editor with several daily reminder times" width="100%"></p>
+
+**Habits: several times a day.** The habit editor's **REMINDERS** section holds a list of `HH:MM`
+times. Tap **ADD TIME** (it suggests 08:00, 12:00, 18:00, 21:00, then 09:00) or press `Enter` in a
+time field; remove any row with its x. That matches a ritual split across the day: for example a
+walk at 08:00, 12:00, 18:00 and 21:30. The weekday schedule applies to every time in the list.
+
+- A quiet in-app toast is checked every 20 seconds.
+- Each time fires at most once per day on scheduled weekdays, and only while the habit is still
+  incomplete (Quantity amount below goal, or Checklist leaves not all ticked).
+- If the app was closed through several times, the latest due time fires once and the earlier due
+  rows for that habit are marked together, so there is no pile of late toasts.
+- Existing single habit reminders migrate automatically into this list; the first time is mirrored
+  in `habits.reminder` for compatibility.
+
+<p align="center"><img src="assets/screenshots/task-reminders.png" alt="Task editor with multiple dated reminders and notes" width="100%"></p>
+
+**Tasks: several dated reminders.** The task editor's **REMINDERS** section has one row per reminder:
+a date-time field (`YYYY-MM-DD HH:MM`) and an optional note. **ADD REMINDER** starts with the next
+whole hour. Each row is independent; remove it with the bin.
+
+- Task reminders fire once when their local date-time is reached; `last_fired` stores the firing
+  stamp.
+- Done or Canceled tasks stay quiet, and any overdue reminders for a task fire together once.
+- Reminders belong to the account and are deleted with a habit (including nested checklist items)
+  or when a task goes to Trash.
 - In-app only: there is no OS notification service.
 
 ---
@@ -820,6 +848,21 @@ clean move.
 
 ## Design notes
 
+### Text fields
+
+Every text field in Lattice uses the same custom editor so typing behaves the way people expect:
+
+- Text wraps inside multi-line fields and stays confined to its box; single-line fields scroll
+  horizontally with the caret instead of spilling out of the app.
+- Real caret and selection: arrow keys, Home/End, Ctrl/Alt+Left/Right word jumps, Shift+selection,
+  wrapped-aware Up/Down, Ctrl/Cmd+A, C/X/V, Ctrl/Cmd+Z and Ctrl/Cmd+Y (Shift+Ctrl/Cmd+Z redoes).
+- Mouse click places the caret exactly where clicked; drag selects; double-click selects a word and
+  triple-click selects a visual line.
+- Tab moves to the next field and Shift+Tab moves back; Enter advances or submits as each form
+  expects; Esc closes the modal.
+- Password and token fields render as masked bullets while keeping real cursor movement and paste.
+- Multi-line editors keep the caret in view by scrolling the field internally.
+
 - **Type.** Bricolage Grotesque for names, Instrument Serif for editorial headings and asides, DM
   Mono for codes, counts, URLs and timestamps. Midnight Brass swaps in Outfit, Cormorant Garamond
   and IBM Plex Mono.
@@ -842,7 +885,7 @@ clean move.
 - **No account server.** Accounts are local rows in the same SQLite file.
 - **No telemetry, analytics or crash reporting.**
 - **No hidden sync.** Cloud is an explicit button press and an optional token.
-- **No OS-level notifications.** Habit reminders are in-app toasts.
+- **No OS-level notifications.** Habit and task reminders are in-app toasts.
 - **No native Android APK yet.** The Termux:X11 route is the honest working path while GPUI's
   mobile backend catches up.
 - **No plugin system, no scripting console.** The 22 statuses, six priorities and tag grammar are
@@ -851,5 +894,7 @@ clean move.
 ---
 
 <p align="center"><sub>Built with Rust, GPUI and a certain amount of affection for paper.</sub></p>
+
+
 
 

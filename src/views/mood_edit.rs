@@ -3,6 +3,7 @@
 use crate::icons;
 use crate::model::*;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
@@ -365,7 +366,7 @@ impl Lattice {
 
     #[allow(clippy::too_many_arguments)]
     fn med_field(
-        &self,
+        &mut self,
         label: &str,
         field: MoodField,
         value: &str,
@@ -379,44 +380,59 @@ impl Lattice {
         let brass = pal.diamond;
         let handle = self.mood_editor_focus(field).clone();
         let focused = handle.is_focused(window);
-        let empty = value.trim().is_empty();
-
-        let caret = || div().w(px(1.2)).h(px(size)).bg(c(pal.accent));
-        let mut text_col = div().flex().flex_col();
-        let lines: Vec<&str> = value.split('\n').collect();
-        let last = lines.len().saturating_sub(1);
-        for (index, line) in lines.iter().enumerate() {
-            text_col = text_col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .min_h(px(size * 1.45))
-                    .text_size(px(size))
-                    .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
-                    .child(if empty && focused && line.is_empty() {
-                        caret()
-                    } else {
-                        div()
-                    })
-                    .child(if line.is_empty() && value.is_empty() {
-                        placeholder.to_string()
-                    } else if line.is_empty() {
-                        " ".to_string()
-                    } else {
-                        line.to_string()
-                    })
-                    .child(if focused && !empty && index == last {
-                        caret()
-                    } else {
-                        div()
-                    }),
-            );
+        let mut input = TextField::new(
+            format!("mood.{field:?}"),
+            value,
+            placeholder,
+            handle,
+            focused,
+            if field == MoodField::Svg { self.mono_font() } else { self.sans() },
+            size,
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        );
+        if rows > 1 {
+            input = input.multiline(rows);
         }
+        let changed = move |this: &mut Self, text: String| {
+            if let Some(editor) = this.mood_editor.as_mut() {
+                match field {
+                    MoodField::Search => editor.search = text,
+                    MoodField::Note => editor.note = text,
+                    MoodField::Svg => editor.svg = text,
+                }
+            }
+        };
+        let enter_field = field;
+        let tab_field = field;
+        let callbacks = TextCallbacks::change(changed)
+            .on_enter(move |this, window, cx| {
+                this.mood_field = enter_field;
+                match enter_field {
+                    MoodField::Search => this.mood_goto(MoodField::Note, window, cx),
+                    MoodField::Note => this.mood_goto(MoodField::Svg, window, cx),
+                    MoodField::Svg => this.save_mood_editor(cx),
+                }
+            })
+            .on_escape(move |this, _, cx| this.close_mood_editor(cx))
+            .on_tab(move |this, backward, window, cx| {
+                let order = [MoodField::Search, MoodField::Note, MoodField::Svg];
+                let Some(index) = order.iter().position(|f| *f == tab_field) else { return; };
+                let next = if backward {
+                    order[(index + order.len() - 1) % order.len()]
+                } else {
+                    order[(index + 1) % order.len()]
+                };
+                this.mood_field = next;
+                this.mood_goto(next, window, cx);
+            });
+        let field_view = self.text_input(input, callbacks, cx);
 
         let mut boxed = div()
             .flex()
             .flex_col()
-            .min_h(px(size * 1.45 * rows as f32 + 14.))
             .px(px(if brass { 9. } else { 10. }))
             .py(px(if brass { 6. } else { 7. }))
             .rounded(px(if brass { 1. } else { 9. }))
@@ -424,14 +440,7 @@ impl Lattice {
             .border_color(if focused { c(pal.accent) } else { c(pal.line) })
             .bg(if brass { a(0xFFFFFF, 0.015) } else { c(pal.bg_soft) })
             .cursor_text()
-            .track_focus(&handle)
-            .child(text_col)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                this.mood_goto(field, window, cx);
-            }))
-            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
-                this.mood_key(field, ev, window, cx);
-            }));
+            .child(field_view);
 
         if !label.is_empty() {
             boxed = div()

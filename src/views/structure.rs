@@ -3,6 +3,7 @@
 
 use crate::icons;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -637,24 +638,32 @@ impl Lattice {
             .map(|(_, text)| text.clone())
             .unwrap_or_default();
         let accent = c(pal.accent);
-
         let placeholder = match kind {
             OrgKind::Profile => "New profile name",
-            OrgKind::Workspace => {
-                "New workspace name"
-            }
+            OrgKind::Workspace => "New workspace name",
             OrgKind::Project => "New project name",
         };
-
-        let shown = if value.is_empty() {
-            div()
-                .text_size(px(12.5))
-                .text_color(c(pal.text_3))
-                .child(placeholder)
-        } else {
-            div().text_size(px(12.5)).text_color(c(pal.text)).child(value)
-        };
-
+        let input = TextField::new(
+            format!("structure.new.{:?}", kind),
+            &value,
+            placeholder,
+            self.org_focus.clone(),
+            focused,
+            self.sans(),
+            12.5,
+            c(pal.text),
+            c(pal.text_3),
+            accent,
+            a(pal.accent, 0.22),
+        )
+        .max_chars(60);
+        let callbacks = TextCallbacks::change(|this, text| {
+            if let Some((_, value)) = this.org_form.as_mut() {
+                *value = text;
+            }
+        })
+        .on_enter(|this, _, cx| this.submit_create(cx))
+        .on_escape(|this, _, cx| this.cancel_create(cx));
         div()
             .flex()
             .items_center()
@@ -668,7 +677,7 @@ impl Lattice {
             .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.surface) })
             .cursor_text()
             .child(icons::icon("plus", 11.0, accent))
-            .child(div().flex_1().child(shown))
+            .child(div().flex_1().min_w(px(0.)).child(self.text_input(input, callbacks, cx)))
             .child(
                 div()
                     .cursor_pointer()
@@ -678,38 +687,6 @@ impl Lattice {
                         this.cancel_create(cx)
                     })),
             )
-            .track_focus(&self.org_focus)
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                match ev.keystroke.key.as_str() {
-                    "enter" => this.submit_create(cx),
-                    "escape" => this.cancel_create(cx),
-                    "backspace" => {
-                        if let Some((_, text)) = this.org_form.as_mut() {
-                            text.pop();
-                        }
-                        cx.notify();
-                    }
-                    _ => {
-                        if let Some(ch) = &ev.keystroke.key_char {
-                            if !ev.keystroke.modifiers.control
-                                && !ev.keystroke.modifiers.platform
-                                && !ch.chars().any(|c| c.is_control())
-                            {
-                                if let Some((_, text)) = this.org_form.as_mut() {
-                                    if text.len() < 60 {
-                                        text.push_str(ch);
-                                    }
-                                }
-                                cx.notify();
-                            }
-                        }
-                    }
-                }
-            }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                this.org_focus.focus(window, cx);
-                cx.notify();
-            }))
             .into_any_element()
     }
 
@@ -723,7 +700,27 @@ impl Lattice {
             .map(|(_, _, text)| text.clone())
             .unwrap_or_default();
         let accent = c(pal.accent);
-
+        let input = TextField::new(
+            format!("structure.rename.{:?}", kind),
+            &value,
+            "Name",
+            self.rename_focus.clone(),
+            focused,
+            self.sans(),
+            12.5,
+            c(pal.text),
+            c(pal.text_3),
+            accent,
+            a(pal.accent, 0.22),
+        )
+        .max_chars(60);
+        let callbacks = TextCallbacks::change(|this, text| {
+            if let Some((_, _, value)) = this.rename_form.as_mut() {
+                *value = text;
+            }
+        })
+        .on_enter(|this, _, cx| this.submit_rename(cx))
+        .on_escape(|this, _, cx| this.cancel_rename(cx));
         div()
             .flex()
             .items_center()
@@ -735,50 +732,13 @@ impl Lattice {
             .border_color(if focused { accent } else { c(pal.line_2) })
             .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.surface) })
             .cursor_text()
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(12.5))
-                    .text_color(c(pal.text))
-                    .child(value),
-            )
+            .child(div().flex_1().min_w(px(0.)).child(self.text_input(input, callbacks, cx)))
             .child(self.mono(
-                format!("{} {}", "RENAME", kind.noun().to_uppercase()),
+                format!("RENAME {}", kind.noun().to_uppercase()),
                 if brass { 6.5 } else { 7.5 },
                 c(pal.text_3),
             ))
-            .track_focus(&self.rename_focus)
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                match ev.keystroke.key.as_str() {
-                    "enter" => this.submit_rename(cx),
-                    "escape" => this.cancel_rename(cx),
-                    "backspace" => {
-                        if let Some((_, _, text)) = this.rename_form.as_mut() {
-                            text.pop();
-                        }
-                        cx.notify();
-                    }
-                    _ => {
-                        if let Some(ch) = &ev.keystroke.key_char {
-                            if !ev.keystroke.modifiers.control
-                                && !ev.keystroke.modifiers.platform
-                                && !ch.chars().any(|c| c.is_control())
-                            {
-                                if let Some((_, _, text)) = this.rename_form.as_mut() {
-                                    if text.len() < 60 {
-                                        text.push_str(ch);
-                                    }
-                                }
-                                cx.notify();
-                            }
-                        }
-                    }
-                }
-            }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                this.rename_focus.focus(window, cx);
-                cx.notify();
-            }))
             .into_any_element()
     }
+
 }

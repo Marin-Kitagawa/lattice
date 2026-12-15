@@ -29,6 +29,7 @@ use crate::app::group_color;
 use crate::icons;
 use crate::model::*;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::*;
 
@@ -577,13 +578,24 @@ impl Lattice {
         let pal = self.pal();
         let brass = pal.diamond;
         let focused = self.composer_focus.is_focused(window);
-        let empty = self.composer.is_empty();
         let accent = c(pal.accent);
         let nest = self
             .composer_parent
             .map(|id| self.title_of(id))
             .unwrap_or_default();
-
+        let input = TextField::new(
+            "tasks.composer",
+            self.composer.clone(),
+            "Write the next thing.",
+            self.composer_focus.clone(),
+            focused,
+            self.sans(),
+            if brass { 12. } else { 13. },
+            c(pal.text),
+            c(pal.text_3),
+            accent,
+            a(pal.accent, 0.22),
+        );
         let mut field = div()
             .id("composer")
             .flex()
@@ -593,46 +605,28 @@ impl Lattice {
             .px(px(if brass { 12. } else { 14. }))
             .rounded(px(if brass { 1. } else { 14. }))
             .border_1()
-            .border_color(if focused {
-                accent
-            } else {
-                c(pal.line_2)
-            })
+            .border_color(if focused { accent } else { c(pal.line_2) })
             .bg(if brass {
                 a(0xFFFFFF, 0.015)
             } else {
                 c(pal.surface)
             })
             .cursor_text()
-            .track_focus(&self.composer_focus)
             .child(icons::icon(
                 if focused { "pencil" } else { "plus" },
                 14.0,
                 if focused { accent } else { c(pal.text_3) },
             ))
             .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .items_center()
-                    .text_size(px(if brass { 12. } else { 13. }))
-                    .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
-                    .child(if empty && focused {
-                        div().w(px(1.2)).h(px(14.)).bg(accent).ml(px(1.))
-                    } else {
-                        div()
+                div().flex_1().min_w(px(0.)).child(self.text_input(
+                    input,
+                    TextCallbacks::change(|this, text| {
+                        this.composer = text;
                     })
-                    .child(if empty {
-                        "Write the next thing…".into()
-                    } else {
-                        self.composer.clone()
-                    })
-                    .child(if !empty && focused {
-                        div().w(px(1.2)).h(px(14.)).bg(accent).ml(px(1.))
-                    } else {
-                        div()
-                    }),
+                    .on_enter(|this, _, cx| this.submit_composer(cx))
+                    .on_escape(|this, _, cx| this.cancel_nest(cx)),
+                    cx,
+                )),
             );
 
         if !nest.is_empty() {
@@ -662,32 +656,6 @@ impl Lattice {
                     ),
             );
         }
-
-        field = field
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                match ev.keystroke.key.as_str() {
-                    "enter" => this.submit_composer(cx),
-                    "escape" => this.cancel_nest(cx),
-                    "backspace" => {
-                        this.composer.pop();
-                        cx.notify();
-                    }
-                    _ => {
-                        if let Some(ch) = &ev.keystroke.key_char {
-                            if !ev.keystroke.modifiers.control
-                                && !ev.keystroke.modifiers.platform
-                            {
-                                this.composer.push_str(ch);
-                                cx.notify();
-                            }
-                        }
-                    }
-                }
-            }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                this.composer_focus.focus(window, cx);
-                cx.notify();
-            }));
 
         field = field.child(
             div()
@@ -820,6 +788,21 @@ impl Lattice {
             .map(|e| (e.task_id, e.project_id) == (target.task, target.project))
             .unwrap_or(false);
 
+        let time_input = TextField::new(
+            "tasks.time_minutes",
+            self.time_minutes.clone(),
+            "15",
+            self.time_focus.clone(),
+            focused,
+            self.sans(),
+            if brass { 10. } else { 11. },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        )
+        .filter(|ch| ch.is_ascii_digit() || ch == '.' || ch == ':' || ch == 'h' || ch == 'm')
+        .max_chars(16);
         let field = div()
             .flex()
             .items_center()
@@ -831,25 +814,15 @@ impl Lattice {
             .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
             .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
             .cursor_text()
-            .track_focus(&self.time_focus)
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(if brass { 10. } else { 11. }))
-                    .text_color(c(pal.text))
-                    .child(if self.time_minutes.is_empty() {
-                        "15".to_string()
-                    } else {
-                        self.time_minutes.clone()
-                    }),
-            )
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                this.time_focus.focus(window, cx);
-                cx.notify();
-            }))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                this.time_key(ev, window, cx)
-            }));
+            .child(self.text_input(
+                time_input,
+                TextCallbacks::change(|this, text| {
+                    this.time_minutes = text;
+                })
+                .on_enter(|this, _, cx| this.add_time_from_drawer(cx))
+                .on_escape(|this, _, cx| this.close_time(cx)),
+                cx,
+            ));
 
         div()
             .flex()

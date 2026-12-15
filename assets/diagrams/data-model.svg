@@ -158,4 +158,5 @@
 
   <text x="560" y="588" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.04em">JUNCTIONS · profile_workspaces · workspace_projects · task_projects · task_tags</text>
   <text x="560" y="600" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.04em">CATEGORY LINKS · tasks.category_id · habits.category_id (SET NULL on delete)</text>
+  <text x="560" y="612" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.04em">REMINDERS · kind + owner_id (habit daily times | task date-times) · multiple per owner</text>
 </svg>

@@ -5,6 +5,7 @@ use crate::charts;
 use crate::icons;
 use crate::model::*;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::views::short;
 use crate::theme::{a, c};
 use gpui_kit::*;
@@ -505,12 +506,39 @@ impl Lattice {
         let pal = self.pal();
         let brass = pal.diamond;
         let focused = focus.is_focused(window);
-        let empty = value.is_empty();
         let accent = c(pal.accent);
-        let value = value.to_string();
-        let target = focus.clone();
         let is_note = kind == "note";
-
+        let input = TextField::new(
+            format!("mood.quick.{kind}"),
+            value,
+            placeholder,
+            focus.clone(),
+            focused,
+            if is_note { self.sans() } else { self.mono_font() },
+            if is_note { if brass { 11. } else { 12. } } else { 10.0 },
+            c(pal.text),
+            c(pal.text_3),
+            accent,
+            a(pal.accent, 0.22),
+        );
+        let changed = move |this: &mut Self, text: String| {
+            if is_note {
+                this.mood_note = text;
+            } else {
+                this.mood_svg = text;
+            }
+        };
+        let enter_note = is_note;
+        let callbacks = TextCallbacks::change(changed).on_enter(move |this, _, cx| {
+            if enter_note {
+                if let Some(def) = this.mood_today().map(|m| mood_def(&m.key)) {
+                    let key = def.key;
+                    this.log_mood(key, cx);
+                }
+            } else {
+                this.apply_svg(cx);
+            }
+        });
         div()
             .id(id)
             .flex()
@@ -520,84 +548,16 @@ impl Lattice {
             .px(px(if brass { 11. } else { 13. }))
             .rounded(px(if brass { 1. } else { 12. }))
             .border_1()
-            .border_color(if focused {
-                accent
-            } else {
-                c(pal.line_2)
-            })
+            .border_color(if focused { accent } else { c(pal.line_2) })
             .bg(if brass {
                 a(0xFFFFFF, 0.015)
             } else {
                 c(pal.surface)
             })
             .cursor_text()
-            .track_focus(focus)
-            .child(icons::icon(
-                if is_note { "pencil" } else { "star" },
-                12.0,
-                c(pal.text_3),
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .items_center()
-                    .text_size(px(if brass { 11. } else { 12. }))
-                    .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
-                    .child(if empty && focused {
-                        div().w(px(1.2)).h(px(13.)).bg(accent).ml(px(1.))
-                    } else {
-                        div()
-                    })
-                    .child(if empty {
-                        placeholder.into()
-                    } else {
-                        value
-                    })
-                    .child(if !empty && focused {
-                        div().w(px(1.2)).h(px(13.)).bg(accent).ml(px(1.))
-                    } else {
-                        div()
-                    }),
-            )
-            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _, cx| {
-                let buffer = if is_note {
-                    &mut this.mood_note
-                } else {
-                    &mut this.mood_svg
-                };
-                match ev.keystroke.key.as_str() {
-                    "enter" => {
-                        if is_note {
-                            if let Some(def) = this.mood_today().map(|m| mood_def(&m.key)) {
-                                let key = def.key;
-                                this.log_mood(key, cx);
-                            }
-                        } else {
-                            this.apply_svg(cx);
-                        }
-                    }
-                    "backspace" => {
-                        buffer.pop();
-                        cx.notify();
-                    }
-                    _ => {
-                        if let Some(ch) = &ev.keystroke.key_char {
-                            if !ev.keystroke.modifiers.control
-                                && !ev.keystroke.modifiers.platform
-                            {
-                                buffer.push_str(ch);
-                                cx.notify();
-                            }
-                        }
-                    }
-                }
-            }))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, window, cx| {
-                target.focus(window, cx);
-                cx.notify();
-            }))
+            .child(icons::icon(if is_note { "pencil" } else { "star" }, 12.0, c(pal.text_3)))
+            .child(div().flex_1().min_w(px(0.)).child(self.text_input(input, callbacks, cx)))
             .into_any_element()
     }
+
 }

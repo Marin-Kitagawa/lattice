@@ -6,6 +6,7 @@ use chrono::{Datelike, Local};
 use crate::icons;
 use crate::model::*;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c, Palette};
 use gpui_kit::component::Icon;
 use gpui_kit::*;
@@ -1391,9 +1392,20 @@ impl Lattice {
         let pal = self.pal();
         let focused = self.search_focus.is_focused(window);
         let value = self.search.clone();
-        let empty = value.is_empty();
         let accent = c(pal.accent);
-        let caret = || div().w(px(1.)).h(px(12.)).bg(accent).ml(px(1.));
+        let input = TextField::new(
+            "topbar.search",
+            &value,
+            "Find a task.",
+            self.search_focus.clone(),
+            focused,
+            self.sans(),
+            11.5,
+            c(pal.text),
+            c(pal.text_3),
+            accent,
+            a(pal.accent, 0.22),
+        );
         div()
             .flex()
             .items_center()
@@ -1403,60 +1415,24 @@ impl Lattice {
             .px(px(11.))
             .rounded(px(if pal.diamond { 1. } else { 999. }))
             .border_1()
-            .border_color(if focused {
-                accent
-            } else {
-                c(pal.line_2)
-            })
+            .border_color(if focused { accent } else { c(pal.line_2) })
             .bg(c(pal.surface))
-            .track_focus(&self.search_focus)
+            .cursor_text()
             .child(icons::icon("search", 13.0, c(pal.text_3)))
             .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .items_center()
-                    .text_size(px(11.5))
-                    .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
-                    .child(if empty && focused { caret() } else { div() })
-                    .child(if empty {
-                        "Find a task…".into()
-                    } else {
-                        value
+                div().flex_1().min_w(px(0.)).child(self.text_input(
+                    input,
+                    TextCallbacks::change(|this, text| {
+                        this.search = text;
                     })
-                    .child(if !empty && focused { caret() } else { div() }),
+                    .on_escape(|this, _, cx| {
+                        this.search.clear();
+                        this.search_open = false;
+                        cx.notify();
+                    }),
+                    cx,
+                )),
             )
-            .on_key_down(cx.listener(
-                |this, ev: &KeyDownEvent, _window, cx| {
-                    match ev.keystroke.key.as_str() {
-                        "escape" => {
-                            this.search.clear();
-                            this.search_open = false;
-                            cx.notify();
-                        }
-                        "backspace" => {
-                            this.search.pop();
-                            cx.notify();
-                        }
-                        _ => {
-                            if let Some(ch) = &ev.keystroke.key_char {
-                                if !ev.keystroke.modifiers.control
-                                    && !ev.keystroke.modifiers.platform
-                                    && !ch.chars().any(|c| c.is_control())
-                                {
-                                    this.search.push_str(ch);
-                                    cx.notify();
-                                }
-                            }
-                        }
-                    }
-                },
-            ))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                this.search_focus.focus(window, cx);
-                cx.notify();
-            }))
             .into_any_element()
     }
 

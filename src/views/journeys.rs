@@ -2,6 +2,7 @@
 
 use crate::icons;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -91,6 +92,20 @@ impl Lattice {
         );
         if let Some(form) = &self.journey_form {
             let focused = self.journey_form_focus.is_focused(window);
+            let value = form.clone();
+            let input = TextField::new(
+                "journey.name",
+                value,
+                "journey name",
+                self.journey_form_focus.clone(),
+                focused,
+                self.sans(),
+                10.5,
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.accent),
+                a(pal.accent, 0.22),
+            );
             list = list.child(
                 div()
                     .flex()
@@ -100,29 +115,39 @@ impl Lattice {
                     .border_1()
                     .border_color(if focused { c(pal.accent) } else { c(pal.line) })
                     .rounded(px(if brass { 0. } else { 8. }))
-                    .track_focus(&self.journey_form_focus)
+                    .cursor_text()
                     .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(10.5))
-                            .text_color(if form.is_empty() {
-                                c(pal.text_3)
-                            } else {
-                                c(pal.text)
+                        div().flex_1().min_w(px(0.)).child(self.text_input(
+                            input,
+                            TextCallbacks::change(|this, text| {
+                                this.journey_form = Some(text);
                             })
-                            .child(if form.is_empty() {
-                                "journey name".to_string()
-                            } else {
-                                form.clone()
+                            .on_enter(|this, _, cx| {
+                                let name = this
+                                    .journey_form
+                                    .as_deref()
+                                    .unwrap_or("")
+                                    .trim()
+                                    .to_string();
+                                if !name.is_empty() {
+                                    if let Some(account) = this.account.as_ref().map(|a| a.id) {
+                                        if let Ok(id) = this.db.create_journey(account, &name, "") {
+                                            this.journey = Some(id);
+                                        }
+                                    }
+                                    this.journey_form = None;
+                                    this.reload_journeys();
+                                    this.flash("Journey started", cx);
+                                }
+                                cx.notify();
+                            })
+                            .on_escape(|this, _, cx| {
+                                this.journey_form = None;
+                                cx.notify();
                             }),
-                    )
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                        this.journey_form_focus.clone().focus(window, cx);
-                        cx.notify();
-                    }))
-                    .on_key_down(cx.listener(|this, ev, window, cx| {
-                        this.journey_form_key(ev, window, cx)
-                    })),
+                            cx,
+                        )),
+                    ),
             );
         }
 
@@ -296,7 +321,7 @@ impl Lattice {
         col.into_any_element()
     }
 
-    fn entry_composer(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn entry_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let mut row = div().flex().flex_col().gap(px(7.));
@@ -378,7 +403,7 @@ impl Lattice {
     }
 
     fn entry_input(
-        &self,
+        &mut self,
         field: JourneyField,
         label: &str,
         value: &str,
@@ -390,7 +415,40 @@ impl Lattice {
         let brass = pal.diamond;
         let handle = self.entry_focus(field).clone();
         let focused = handle.is_focused(window);
-        let caret = || div().w(px(1.2)).h(px(12.)).bg(c(pal.accent));
+        let input = TextField::new(
+            format!("journey.entry.{field:?}"),
+            value,
+            placeholder,
+            handle,
+            focused,
+            self.sans(),
+            if brass { 10.5 } else { 11.5 },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        );
+        let callbacks = TextCallbacks::change(move |this, text| {
+            match field {
+                JourneyField::Title => this.entry_title = text,
+                JourneyField::Url => this.entry_url = text,
+                JourneyField::Note => this.entry_note = text,
+                JourneyField::Day => this.entry_day = text,
+            }
+        })
+        .on_enter(move |this, window, cx| {
+            this.entry_field = field;
+            match field {
+                JourneyField::Title => this.entry_goto(JourneyField::Url, window, cx),
+                JourneyField::Url => this.entry_goto(JourneyField::Note, window, cx),
+                JourneyField::Note => this.entry_goto(JourneyField::Day, window, cx),
+                JourneyField::Day => this.submit_entry(cx),
+            }
+        })
+        .on_escape(|this, _, cx| {
+            this.entry_open = false;
+            cx.notify();
+        });
         div()
             .flex()
             .flex_col()
@@ -406,28 +464,10 @@ impl Lattice {
                     .border_1()
                     .border_color(if focused { c(pal.accent) } else { c(pal.line) })
                     .bg(if brass { a(0xFFFFFF, 0.015) } else { c(pal.bg_soft) })
-                    .track_focus(&handle)
-                    .child(if value.is_empty() && focused { caret() } else { div() })
-                    .child(
-                        div()
-                            .flex_1()
-                            .overflow_hidden()
-                            .text_size(px(if brass { 10.5 } else { 11.5 }))
-                            .text_color(if value.is_empty() { c(pal.text_3) } else { c(pal.text) })
-                            .child(if value.is_empty() {
-                                placeholder.to_string()
-                            } else {
-                                value.to_string()
-                            }),
-                    )
-                    .child(if !value.is_empty() && focused { caret() } else { div() })
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                        this.entry_goto(field, window, cx)
-                    }))
-                    .on_key_down(cx.listener(move |this, ev, window, cx| {
-                        this.entry_key(field, ev, window, cx)
-                    })),
+                    .cursor_text()
+                    .child(self.text_input(input, callbacks, cx)),
             )
             .into_any_element()
     }
+
 }

@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 use crate::bridge::{self, BridgeOp, BridgeRequest};
+use crate::text_input::EditState;
 use crate::update::{self, Update};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -210,6 +211,18 @@ pub(crate) enum ProfileField {    Name,
     DavPass,
 }
 
+pub(crate) struct HabitReminderDraft {
+    pub time: String,
+    pub focus: FocusHandle,
+}
+
+pub(crate) struct TaskReminderDraft {
+    pub at: String,
+    pub note: String,
+    pub at_focus: FocusHandle,
+    pub note_focus: FocusHandle,
+}
+
 #[derive(Clone)]
 pub(crate) struct ChecklistItemDraft {
     pub key: usize,
@@ -242,6 +255,7 @@ pub(crate) struct HabitEditor {
     pub checklist_input: String,
     pub pending_items: Vec<ChecklistItemDraft>,
     pub next_pending_key: usize,
+    pub reminders: Vec<HabitReminderDraft>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -281,6 +295,7 @@ pub(crate) struct TaskEditor {
     pub repeat_interval: i64,
     pub repeat_days: u8,
     pub repeat_anchor: String,
+    pub reminders: Vec<TaskReminderDraft>,
     pub error: Option<String>,
 }
 
@@ -368,9 +383,12 @@ pub(crate) struct Lattice {
     pub(crate) reading_lists: Vec<ReadingList>,
     pub(crate) reading_items: Vec<ReadingItem>,
     pub(crate) categories: Vec<Category>,
+    pub(crate) reminders: Vec<Reminder>,
     pub(crate) category_form: Option<CategoryForm>,
     pub(crate) category_name_focus: FocusHandle,
     pub(crate) category_icon_focus: FocusHandle,
+    pub(crate) edits: HashMap<String, EditState>,
+    pub(crate) drag_edit: Option<String>,
     pub(crate) reading_list: Option<i64>,
     pub(crate) reading_list_form: Option<String>,
     pub(crate) reading_list_focus: FocusHandle,
@@ -582,9 +600,12 @@ impl Lattice {
             reading_lists: Vec::new(),
             reading_items: Vec::new(),
             categories: Vec::new(),
+            reminders: Vec::new(),
             category_form: None,
             category_name_focus: cx.focus_handle(),
             category_icon_focus: cx.focus_handle(),
+            edits: HashMap::new(),
+            drag_edit: None,
             reading_list: None,
             reading_list_form: None,
             reading_list_focus: cx.focus_handle(),
@@ -760,6 +781,7 @@ impl Lattice {
             self.projects.clear();
             self.board_columns.clear();
             self.time.clear();
+            self.reminders.clear();
             self.active_profile = None;
             self.active_workspace = None;
             return;
@@ -772,6 +794,7 @@ impl Lattice {
         self.trash = self.db.load_trash(account).unwrap_or_default();
         self.board_columns = self.db.load_board_columns(account).unwrap_or_default();
         self.time = self.db.load_time(account).unwrap_or_default();
+        self.reminders = self.db.load_reminders(account).unwrap_or_default();
         self.pinned_first = self.db.pinned_first();
         let _ = self.db.ensure_categories(account);
         self.categories = self.db.categories(account).unwrap_or_default();
@@ -1560,6 +1583,16 @@ impl Lattice {
         let Some(task) = self.tasks.iter().find(|t| t.id == id).cloned() else {
             return;
         };
+        let reminder_drafts: Vec<TaskReminderDraft> = self
+            .reminders_for("task", task.id)
+            .into_iter()
+            .map(|r| TaskReminderDraft {
+                at: r.at,
+                note: r.note,
+                at_focus: cx.focus_handle(),
+                note_focus: cx.focus_handle(),
+            })
+            .collect();
         self.editor = Some(TaskEditor {
             id: Some(task.id),
             title: task.title,
@@ -1580,6 +1613,7 @@ impl Lattice {
             repeat_interval: task.repeat_interval.max(1),
             repeat_days: task.repeat_days,
             repeat_anchor: task.repeat_anchor,
+            reminders: reminder_drafts,
             error: None,
         });
         self.editor_field = EditField::Title;
@@ -1627,6 +1661,7 @@ impl Lattice {
             repeat_interval: 1,
             repeat_days: 0,
             repeat_anchor: String::new(),
+            reminders: Vec::new(),
             error: None,
         });
         self.editor_field = EditField::Title;
@@ -1659,6 +1694,18 @@ impl Lattice {
         let repeat = editor.repeat.clone();
         let repeat_interval = editor.repeat_interval.max(1);
         let repeat_days = editor.repeat_days;
+        let reminder_items: Vec<(String, String)> = editor
+            .reminders
+            .iter()
+            .filter(|r| !r.at.trim().is_empty())
+            .map(|r| (r.at.trim().to_string(), r.note.trim().to_string()))
+            .collect();
+        for (at, _) in &reminder_items {
+            if parse_task_reminder(at).is_none() {
+                self.flash("Reminder date should look like 2026-12-16 09:00", cx);
+                return;
+            }
+        }
         let old_task = id_opt.and_then(|id| self.tasks.iter().find(|t| t.id == id).cloned());
         let old_status = old_task.as_ref().map(|t| t.status);
         let mut repeat_anchor = editor.repeat_anchor.clone();
@@ -1732,6 +1779,12 @@ impl Lattice {
         {
             self.flash(format!("Could not save the repeat: {err}"), cx);
             return;
+        }
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            if let Err(err) = self.db.replace_reminders(account, "task", id, &reminder_items) {
+                self.flash(format!("Could not save reminders: {err}"), cx);
+                return;
+            }
         }
         let created = id_opt.is_none();
         let became_done = status == Status::Done && old_status != Some(Status::Done);
@@ -2300,6 +2353,22 @@ impl Lattice {
             .find(|l| l.habit_id == id && l.day == today)
             .map(|l| l.amount)
             .unwrap_or(0.0);
+        let mut reminder_drafts: Vec<HabitReminderDraft> = self
+            .reminders_for("habit", habit.id)
+            .into_iter()
+            .map(|r| HabitReminderDraft {
+                time: r.at,
+                focus: cx.focus_handle(),
+            })
+            .collect();
+        if reminder_drafts.is_empty() && !habit.reminder.trim().is_empty() {
+            reminder_drafts.push(HabitReminderDraft {
+                time: habit.reminder.clone(),
+                focus: cx.focus_handle(),
+            });
+        }
+        let reminders = reminder_drafts;
+        let _ = &reminders;
         self.habit_editor = Some(HabitEditor {
             id: Some(habit.id),
             name: habit.name,
@@ -2328,6 +2397,7 @@ impl Lattice {
             checklist_input: String::new(),
             pending_items: Vec::new(),
             next_pending_key: 1,
+            reminders,
         });
         self.habit_field = HabitField::Name;
         self.habit_editor_focus.focus(window, cx);
@@ -2641,6 +2711,7 @@ impl Lattice {
             checklist_input: String::new(),
             pending_items: Vec::new(),
             next_pending_key: 1,
+            reminders: Vec::new(),
         });
         self.habit_field = HabitField::Name;
         self.habit_editor_focus.focus(window, cx);
@@ -2772,15 +2843,27 @@ impl Lattice {
         } else {
             editor.unit.clone()
         };
-        if !editor.reminder.is_empty() && parse_hhmm(&editor.reminder).is_none() {
-            self.flash("Reminder time should look like 07:30", cx);
-            return;
+        let reminder_items: Vec<(String, String)> = editor
+            .reminders
+            .iter()
+            .filter(|r| !r.time.trim().is_empty())
+            .map(|r| (r.time.trim().to_string(), String::new()))
+            .collect();
+        for (at, _) in &reminder_items {
+            if parse_hhmm(at).is_none() {
+                self.flash("Reminder times should look like 07:30", cx);
+                return;
+            }
         }
         let account = self.account.as_ref().map(|a| a.id);
         let mode_key = editor.mode.clone();
         let tone = editor.tone.clone();
         let note = editor.note.clone();
-        let reminder = editor.reminder.clone();
+        let reminder = reminder_items
+            .first()
+            .map(|(at, _)| at.clone())
+            .unwrap_or_default();
+        let reminder_items_for_save = reminder_items.clone();
         let days = editor.days;
         let drafts = if is_checklist {
             editor.pending_items.clone()
@@ -2832,6 +2915,15 @@ impl Lattice {
         if let Err(err) = self.db.set_habit_category(id, category_id) {
             self.flash(format!("Could not save the category: {err}"), cx);
             return;
+        }
+        if let Some(account) = account {
+            if let Err(err) = self
+                .db
+                .replace_reminders(account, "habit", id, &reminder_items_for_save)
+            {
+                self.flash(format!("Could not save reminders: {err}"), cx);
+                return;
+            }
         }
         if id_opt.is_none() {
             for (day, amount) in &pending {
@@ -3033,39 +3125,164 @@ impl Lattice {
 
     /// Fires in-app reminders for habits whose time has come and which are not
     /// complete yet. One notification per habit per day.
+    pub(crate) fn add_habit_reminder(&mut self, cx: &mut Context<Self>) {
+        let focus = cx.focus_handle();
+        if let Some(editor) = self.habit_editor.as_mut() {
+            let suggestion = match editor.reminders.len() {
+                0 => "08:00",
+                1 => "12:00",
+                2 => "18:00",
+                3 => "21:00",
+                _ => "09:00",
+            };
+            editor.reminders.push(HabitReminderDraft {
+                time: suggestion.to_string(),
+                focus,
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn remove_habit_reminder(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(editor) = self.habit_editor.as_mut() {
+            if index < editor.reminders.len() {
+                editor.reminders.remove(index);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn add_task_reminder(&mut self, cx: &mut Context<Self>) {
+        let at_focus = cx.focus_handle();
+        let note_focus = cx.focus_handle();
+        let suggestion = (Local::now() + Duration::hours(1))
+            .format("%Y-%m-%d %H:00")
+            .to_string();
+        if let Some(editor) = self.editor.as_mut() {
+            editor.reminders.push(TaskReminderDraft {
+                at: suggestion,
+                note: String::new(),
+                at_focus,
+                note_focus,
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn remove_task_reminder(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(editor) = self.editor.as_mut() {
+            if index < editor.reminders.len() {
+                editor.reminders.remove(index);
+            }
+        }
+        cx.notify();
+    }
+
     pub(crate) fn check_reminders(&mut self, cx: &mut Context<Self>) {
         let now = Local::now();
         let today = day_of(0);
         let minutes = now.hour() as i64 * 60 + now.minute() as i64;
         let bit = 1u8 << now.weekday().num_days_from_monday();
-        let due = self
-            .habits
-            .iter()
-            .find(|habit| {
-                habit.parent_id.is_none()
-                    && !habit.reminder.trim().is_empty()
-                    && habit.reminder_days & bit != 0
-                    && habit.last_notified != today
-                    && parse_hhmm(&habit.reminder).map(|m| m <= minutes).unwrap_or(false)
-                    && self.habit_day_ratio(habit.id, &today) < 0.999
-            })
-            .cloned();
-        if let Some(habit) = due {
-            self.db.mark_habit_notified(habit.id, &today);
-            let message = if habit.note.trim().is_empty() {
-                if habit.mode == "checklist" {
-                    format!("Reminder · {} - checklist", habit.name)
+
+        // Habits: every due time for the chosen habit is marked together so an
+        // app opened late does not replay the whole day's reminders.
+        let mut habit_choice: Option<(i64, String, Vec<i64>)> = None;
+        let mut best_minute = -1i64;
+        for habit in self.habits.clone() {
+            if habit.reminder_days & bit == 0 {
+                continue;
+            }
+            if self.habit_day_ratio(habit.id, &today) >= 0.999 {
+                continue;
+            }
+            let due: Vec<(Reminder, i64)> = self
+                .reminders
+                .iter()
+                .filter(|r| r.kind == "habit" && r.owner_id == habit.id && r.last_fired != today)
+                .filter_map(|r| {
+                    parse_hhmm(&r.at)
+                        .filter(|m| *m <= minutes)
+                        .map(|m| (r.clone(), m))
+                })
+                .collect();
+            if due.is_empty() {
+                continue;
+            }
+            let latest = due.iter().map(|(_, m)| *m).max().unwrap_or(0);
+            if latest > best_minute {
+                best_minute = latest;
+                let ids: Vec<i64> = due.iter().map(|(r, _)| r.id).collect();
+                let message = if habit.note.trim().is_empty() {
+                    if habit.mode == "checklist" {
+                        format!("Reminder · {} - checklist", habit.name)
+                    } else {
+                        format!(
+                            "Reminder · {} - {} / {} {}",
+                            habit.name,
+                            trim_num(self.habit_today(habit.id)),
+                            trim_num(self.habit_day_goal_value(habit.id)),
+                            habit.unit
+                        )
+                    }
                 } else {
-                    format!(
-                        "Reminder · {} - {} {}",
-                        habit.name,
-                        trim_num(habit.goal),
-                        habit.unit
-                    )
-                }
-            } else {
-                format!("Reminder · {} - {}", habit.name, habit.note)
-            };
+                    format!("Reminder · {} - {}", habit.name, habit.note)
+                };
+                habit_choice = Some((habit.id, message, ids));
+            }
+        }
+        if let Some((_, message, ids)) = habit_choice {
+            for id in ids {
+                self.db.mark_reminder_fired(id, &today);
+            }
+            self.flash(message, cx);
+            self.reload();
+            cx.notify();
+            return;
+        }
+
+        // Tasks: fire one task's due reminders when their date-time arrives.
+        let now_naive = now.naive_local();
+        let stamp = now.format("%Y-%m-%d %H:%M").to_string();
+        let mut task_choice: Option<(String, Vec<i64>, String)> = None;
+        let mut best_due: Option<chrono::NaiveDateTime> = None;
+        for task in self.tasks.clone() {
+            if task.status == Status::Done || task.status == Status::Canceled {
+                continue;
+            }
+            let due: Vec<(Reminder, chrono::NaiveDateTime)> = self
+                .reminders
+                .iter()
+                .filter(|r| r.kind == "task" && r.owner_id == task.id && r.last_fired.is_empty())
+                .filter_map(|r| {
+                    parse_task_reminder(&r.at)
+                        .filter(|dt| *dt <= now_naive)
+                        .map(|dt| (r.clone(), dt))
+                })
+                .collect();
+            if due.is_empty() {
+                continue;
+            }
+            let latest = due.iter().map(|(_, dt)| *dt).max().unwrap();
+            if best_due.map(|b| latest > b).unwrap_or(true) {
+                best_due = Some(latest);
+                let note = due
+                    .iter()
+                    .max_by_key(|(_, dt)| *dt)
+                    .map(|(r, _)| r.note.clone())
+                    .unwrap_or_default();
+                let ids: Vec<i64> = due.iter().map(|(r, _)| r.id).collect();
+                let message = if note.trim().is_empty() {
+                    format!("Reminder · {}", task.title)
+                } else {
+                    format!("Reminder · {} - {}", task.title, note)
+                };
+                task_choice = Some((message, ids, stamp.clone()));
+            }
+        }
+        if let Some((message, ids, stamp)) = task_choice {
+            for id in ids {
+                self.db.mark_reminder_fired(id, &stamp);
+            }
             self.flash(message, cx);
             self.reload();
             cx.notify();
@@ -4486,7 +4703,7 @@ impl Lattice {
 
     // --------------------------------------------------------------- reading
 
-    fn reload_reading(&mut self) {
+    pub(crate) fn reload_reading(&mut self) {
         if let Some(account) = self.account.as_ref().map(|a| a.id) {
             self.reading_lists = self.db.reading_lists(account).unwrap_or_default();
             self.reading_items = self
@@ -4676,7 +4893,7 @@ impl Lattice {
 
     // --------------------------------------------------------------- journeys
 
-    fn reload_journeys(&mut self) {
+    pub(crate) fn reload_journeys(&mut self) {
         if let Some(account) = self.account.as_ref().map(|a| a.id) {
             self.journeys = self.db.journeys(account).unwrap_or_default();
             self.journey_entries = self
@@ -5125,6 +5342,14 @@ impl Lattice {
     /// Look up a category by its id.
     pub(crate) fn category(&self, id: Option<i64>) -> Option<&Category> {
         id.and_then(|id| self.categories.iter().find(|category| category.id == id))
+    }
+
+    pub(crate) fn reminders_for(&self, kind: &str, owner_id: i64) -> Vec<Reminder> {
+        self.reminders
+            .iter()
+            .filter(|r| r.kind == kind && r.owner_id == owner_id)
+            .cloned()
+            .collect()
     }
 
     pub(crate) fn close_category_form(&mut self, cx: &mut Context<Self>) {
@@ -5905,6 +6130,13 @@ pub(crate) fn fmt_duration(seconds: i64) -> String {
     } else {
         format!("{rest}m")
     }
+}
+
+pub(crate) fn parse_task_reminder(at: &str) -> Option<chrono::NaiveDateTime> {
+    let clean = at.trim();
+    chrono::NaiveDateTime::parse_from_str(clean, "%Y-%m-%d %H:%M")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(clean, "%Y-%m-%d %H:%M:%S"))
+        .ok()
 }
 
 // ------------------------------------------------------------ recurrence helpers

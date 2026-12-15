@@ -3,6 +3,7 @@
 use crate::icons;
 use crate::model::*;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -49,6 +50,16 @@ impl Lattice {
             })
             .unwrap_or(false);
         let editing = id_opt.is_some();
+        let task_reminders: Vec<(String, String, FocusHandle, FocusHandle)> = self
+            .editor
+            .as_ref()
+            .map(|e| {
+                e.reminders
+                    .iter()
+                    .map(|r| (r.at.clone(), r.note.clone(), r.at_focus.clone(), r.note_focus.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
 
         let mut body = div()
             .flex()
@@ -402,6 +413,169 @@ impl Lattice {
             ));
         }
         body = body.child(self.ed_section("REPEAT", repeat_row));
+
+        // reminders: multiple dated moments per task
+        let mut reminder_rows = div().flex().flex_col().gap(px(6.));
+        if task_reminders.is_empty() {
+            reminder_rows = reminder_rows.child(self.mono(
+                "NO REMINDERS · ADD ONE FOR A SPECIFIC DATE AND TIME",
+                if brass { 6.5 } else { 7.5 },
+                c(pal.text_3),
+            ));
+        }
+        for (index, (at_value, note_value, at_focus, note_focus)) in task_reminders.into_iter().enumerate() {
+            let at_focused = at_focus.is_focused(window);
+            let note_focused = note_focus.is_focused(window);
+            let at_input = TextField::new(
+                format!("editor.reminder.at.{index}"),
+                at_value,
+                "2026-12-16 09:00",
+                at_focus,
+                at_focused,
+                self.mono_font(),
+                if brass { 10.0 } else { 10.5 },
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.teal),
+                a(pal.teal, 0.22),
+            )
+            .filter(|ch| ch.is_ascii_digit() || ch == '-' || ch == ':' || ch == ' ')
+            .max_chars(19);
+            let note_input = TextField::new(
+                format!("editor.reminder.note.{index}"),
+                note_value,
+                "note (optional)",
+                note_focus,
+                note_focused,
+                self.sans(),
+                if brass { 10.0 } else { 10.5 },
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.teal),
+                a(pal.teal, 0.22),
+            )
+            .max_chars(120);
+            let at_callbacks = TextCallbacks::change(move |this, text| {
+                if let Some(editor) = this.editor.as_mut() {
+                    if let Some(item) = editor.reminders.get_mut(index) {
+                        item.at = text;
+                    }
+                }
+            })
+            .on_escape(|this, _, cx| this.close_editor(cx))
+            .on_tab(|_, backward, window, cx| {
+                if backward {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+            });
+            let note_callbacks = TextCallbacks::change(move |this, text| {
+                if let Some(editor) = this.editor.as_mut() {
+                    if let Some(item) = editor.reminders.get_mut(index) {
+                        item.note = text;
+                    }
+                }
+            })
+            .on_escape(|this, _, cx| this.close_editor(cx));
+            reminder_rows = reminder_rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(icons::icon(
+                        "bell",
+                        11.0,
+                        if at_focused || note_focused { c(pal.teal) } else { c(pal.text_3) },
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .w(px(182.))
+                            .px(px(8.))
+                            .py(px(5.))
+                            .rounded(px(if brass { 1. } else { 8. }))
+                            .border_1()
+                            .border_color(if at_focused { c(pal.teal) } else { c(pal.line_2) })
+                            .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
+                            .cursor_text()
+                            .child(self.text_input(at_input, at_callbacks, cx)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .px(px(8.))
+                            .py(px(5.))
+                            .rounded(px(if brass { 1. } else { 8. }))
+                            .border_1()
+                            .border_color(if note_focused { c(pal.teal) } else { c(pal.line_2) })
+                            .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
+                            .cursor_text()
+                            .child(self.text_input(note_input, note_callbacks, cx)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(22.))
+                            .h(px(22.))
+                            .rounded(px(if brass { 0. } else { 6. }))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(a(pal.plum, 0.12)))
+                            .child(icons::icon("trash", 10.0, c(pal.text_3)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                this.remove_task_reminder(index, cx)
+                            })),
+                    ),
+            );
+        }
+        reminder_rows = reminder_rows.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .h(px(24.))
+                        .px(px(9.))
+                        .rounded(px(if brass { 0. } else { 999. }))
+                        .border_1()
+                        .border_color(c(pal.line_2))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.teal, 0.10)).border_color(c(pal.teal)))
+                        .child(icons::icon("plus", 9.0, c(pal.teal)))
+                        .child(self.mono(
+                            "ADD REMINDER",
+                            if brass { 6.5 } else { 7.5 },
+                            c(pal.teal),
+                        ))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                            this.add_task_reminder(cx);
+                            if let Some(reminder) = this
+                                .editor
+                                .as_ref()
+                                .and_then(|editor| editor.reminders.last())
+                            {
+                                reminder.at_focus.focus(window, cx);
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(self.mono(
+                    "IN-APP TOASTS WHEN THE DATE AND TIME ARRIVE · DONE OR CANCELED TASKS STAY QUIET",
+                    if brass { 6.0 } else { 7.0 },
+                    c(pal.text_3),
+                )),
+        );
+        body = body.child(self.ed_section("REMINDERS", reminder_rows));
 
         // projects
         let mut project_row = div().flex().flex_wrap().gap(px(5.));
@@ -939,7 +1113,7 @@ impl Lattice {
     }
 
     fn ed_field(
-        &self,
+        &mut self,
         label: &str,
         field: EditField,
         value: &str,
@@ -953,44 +1127,82 @@ impl Lattice {
         let brass = pal.diamond;
         let handle = self.editor_focus(field).clone();
         let focused = handle.is_focused(window);
-        let empty = value.trim().is_empty();
-
-        let caret = || div().w(px(1.2)).h(px(size)).bg(c(pal.accent));
-        let mut text_col = div().flex().flex_col();
-        let lines: Vec<&str> = value.split('\n').collect();
-        let last = lines.len().saturating_sub(1);
-        for (index, line) in lines.iter().enumerate() {
-            text_col = text_col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .min_h(px(size * 1.45))
-                    .text_size(px(size))
-                    .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
-                    .child(if empty && focused && line.is_empty() {
-                        caret()
-                    } else {
-                        div()
-                    })
-                    .child(if line.is_empty() && value.is_empty() {
-                        placeholder.to_string()
-                    } else if line.is_empty() {
-                        " ".to_string()
-                    } else {
-                        line.to_string()
-                    })
-                    .child(if focused && !empty && index == last {
-                        caret()
-                    } else {
-                        div()
-                    }),
-            );
+        let mut input = TextField::new(
+            format!("editor.{field:?}"),
+            value,
+            placeholder,
+            handle,
+            focused,
+            self.sans(),
+            size,
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        );
+        if rows > 1 {
+            input = input.multiline(rows);
         }
+        if field == EditField::Title {
+            input = input.weight(FontWeight::MEDIUM);
+        }
+        let set_value = move |this: &mut Self, text: String| {
+            if let Some(editor) = this.editor.as_mut() {
+                match field {
+                    EditField::Title => editor.title = text,
+                    EditField::Description => editor.description = text,
+                    EditField::Notes => editor.notes = text,
+                    EditField::NewTags => editor.new_tags = text,
+                    EditField::Subtask => editor.subtask = text,
+                    EditField::Minutes => editor.minutes = text,
+                }
+            }
+        };
+        let changed = set_value.clone();
+        let on_enter_field = field;
+        let on_tab_field = field;
+        let on_escape_field = field;
+        let callbacks = TextCallbacks::change(move |this, text| {
+            changed(this, text);
+        })
+        .on_enter(move |this, window, cx| {
+            this.editor_field = on_enter_field;
+            match on_enter_field {
+                EditField::Title => this.editor_goto(EditField::Description, window, cx),
+                EditField::Description => this.editor_goto(EditField::Notes, window, cx),
+                EditField::NewTags => this.create_editor_tags(cx),
+                EditField::Subtask => this.add_editor_subtask(cx),
+                EditField::Minutes => this.add_editor_minutes(cx),
+                EditField::Notes => {}
+            }
+        })
+        .on_escape(move |this, _, cx| {
+            this.editor_field = on_escape_field;
+            this.close_editor(cx);
+        })
+        .on_tab(move |this, backward, window, cx| {
+            let next = match (on_tab_field, backward) {
+                (EditField::Title, false) => EditField::Description,
+                (EditField::Description, false) => EditField::Notes,
+                (EditField::Notes, false) => EditField::NewTags,
+                (EditField::NewTags, false) => EditField::Subtask,
+                (EditField::Subtask, false) => EditField::Minutes,
+                (EditField::Minutes, false) => EditField::Title,
+                (EditField::Title, true) => EditField::Minutes,
+                (EditField::Description, true) => EditField::Title,
+                (EditField::Notes, true) => EditField::Description,
+                (EditField::NewTags, true) => EditField::Notes,
+                (EditField::Subtask, true) => EditField::NewTags,
+                (EditField::Minutes, true) => EditField::Subtask,
+            };
+            this.editor_field = next;
+            this.editor_goto(next, window, cx);
+        });
+        let field_view = self.text_input(input, callbacks, cx);
 
         let mut boxed = div()
             .flex()
             .flex_col()
-            .min_h(px(size * 1.45 * rows as f32 + 14.))
             .px(px(if brass { 10. } else { 12. }))
             .py(px(if brass { 8. } else { 9. }))
             .rounded(px(if brass { 1. } else { 10. }))
@@ -998,17 +1210,7 @@ impl Lattice {
             .border_color(if focused { c(pal.accent) } else { c(pal.line) })
             .bg(if brass { a(0xFFFFFF, 0.015) } else { c(pal.bg_soft) })
             .cursor_text()
-            .track_focus(&handle)
-            .child(text_col)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                this.editor_field = field;
-                let handle = this.editor_focus(field).clone();
-                handle.focus(window, cx);
-                cx.notify();
-            }))
-            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
-                this.editor_key(field, ev, window, cx);
-            }));
+            .child(field_view);
 
         if !label.is_empty() {
             boxed = div()

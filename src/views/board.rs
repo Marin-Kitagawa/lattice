@@ -3,6 +3,7 @@
 use crate::icons;
 use crate::model::*;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -210,8 +211,20 @@ impl Lattice {
         let mut add_area = div().flex().flex_col();
         if adding {
             let focused = self.kanban_focus.is_focused(window);
-            let empty = self.kanban_composer.is_empty();
-            let mut field = div()
+            let kanban_input = TextField::new(
+                format!("board.add.{}", status.key()),
+                self.kanban_composer.clone(),
+                "Write a task.",
+                self.kanban_focus.clone(),
+                focused,
+                self.sans(),
+                if brass { 10.5 } else { 11.5 },
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.accent),
+                a(pal.accent, 0.22),
+            );
+            let field = div()
                 .flex()
                 .items_center()
                 .gap(px(6.))
@@ -221,19 +234,17 @@ impl Lattice {
                 .border_1()
                 .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
                 .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.surface) })
-                .track_focus(&self.kanban_focus)
                 .cursor_text()
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .text_size(px(if brass { 10.5 } else { 11.5 }))
-                        .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
-                        .child(if empty {
-                            "Write a task…".into()
-                        } else {
-                            self.kanban_composer.clone()
-                        }),
+                    div().flex_1().min_w(px(0.)).child(self.text_input(
+                        kanban_input,
+                        TextCallbacks::change(|this, text| {
+                            this.kanban_composer = text;
+                        })
+                        .on_enter(|this, _, cx| this.submit_kanban(cx))
+                        .on_escape(|this, _, cx| this.cancel_kanban_add(cx)),
+                        cx,
+                    )),
                 )
                 .child(
                     div()
@@ -243,35 +254,9 @@ impl Lattice {
                             this.submit_kanban(cx)
                         })),
                 )
-                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| match ev
-                    .keystroke
-                    .key
-                    .as_str()
-                {
-                    "enter" => this.submit_kanban(cx),
-                    "escape" => this.cancel_kanban_add(cx),
-                    "backspace" => {
-                        this.kanban_composer.pop();
-                        cx.notify();
-                    }
-                    _ => {
-                        if let Some(ch) = &ev.keystroke.key_char {
-                            if !ev.keystroke.modifiers.control
-                                && !ev.keystroke.modifiers.platform
-                            {
-                                this.kanban_composer.push_str(ch);
-                                cx.notify();
-                            }
-                        }
-                    }
-                }))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                    this.kanban_focus.focus(window, cx);
-                    cx.notify();
+                .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                    cx.stop_propagation();
                 }));
-            field = field.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
-                cx.stop_propagation();
-            }));
             add_area = add_area.child(field);
         } else {
             add_area = add_area.child(

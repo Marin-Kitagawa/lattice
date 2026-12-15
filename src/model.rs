@@ -794,6 +794,18 @@ pub struct Attachment {
 }
 
 #[derive(Clone, Debug)]
+pub struct Reminder {
+    pub id: i64,
+    pub account_id: i64,
+    pub kind: String,
+    pub owner_id: i64,
+    pub at: String,
+    pub note: String,
+    pub last_fired: String,
+    pub position: i64,
+}
+
+#[derive(Clone, Debug)]
 pub struct Category {
     pub id: i64,
     pub name: String,

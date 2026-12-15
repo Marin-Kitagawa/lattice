@@ -12,6 +12,7 @@ mod fonts;
 mod icons;
 mod model;
 mod state;
+mod text_input;
 mod theme;
 mod update;
 mod views;

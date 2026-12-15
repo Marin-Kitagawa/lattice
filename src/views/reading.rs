@@ -2,6 +2,7 @@
 
 use crate::icons;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -99,6 +100,20 @@ impl Lattice {
         );
         if let Some(form) = &self.reading_list_form {
             let focused = self.reading_list_focus.is_focused(window);
+            let value = form.clone();
+            let input = TextField::new(
+                "reading.list_name",
+                value,
+                "list name",
+                self.reading_list_focus.clone(),
+                focused,
+                self.sans(),
+                10.5,
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.accent),
+                a(pal.accent, 0.22),
+            );
             lists = lists.child(
                 div()
                     .flex()
@@ -109,29 +124,39 @@ impl Lattice {
                     .border_1()
                     .border_color(if focused { c(pal.accent) } else { c(pal.line) })
                     .rounded(px(if brass { 0. } else { 8. }))
-                    .track_focus(&self.reading_list_focus)
+                    .cursor_text()
                     .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(10.5))
-                            .text_color(if form.is_empty() {
-                                c(pal.text_3)
-                            } else {
-                                c(pal.text)
+                        div().flex_1().min_w(px(0.)).child(self.text_input(
+                            input,
+                            TextCallbacks::change(|this, text| {
+                                this.reading_list_form = Some(text);
                             })
-                            .child(if form.is_empty() {
-                                "list name".to_string()
-                            } else {
-                                form.clone()
+                            .on_enter(|this, _, cx| {
+                                let name = this
+                                    .reading_list_form
+                                    .as_deref()
+                                    .unwrap_or("")
+                                    .trim()
+                                    .to_string();
+                                if !name.is_empty() {
+                                    if let Some(account) = this.account.as_ref().map(|a| a.id) {
+                                        if let Ok(id) = this.db.create_reading_list(account, &name) {
+                                            this.reading_list = Some(id);
+                                        }
+                                    }
+                                    this.reading_list_form = None;
+                                    this.reload_reading();
+                                    this.flash("Reading list created", cx);
+                                }
+                                cx.notify();
+                            })
+                            .on_escape(|this, _, cx| {
+                                this.reading_list_form = None;
+                                cx.notify();
                             }),
-                    )
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                        this.reading_list_focus.clone().focus(window, cx);
-                        cx.notify();
-                    }))
-                    .on_key_down(cx.listener(|this, ev, window, cx| {
-                        this.reading_list_key(ev, window, cx)
-                    })),
+                            cx,
+                        )),
+                    ),
             );
         }
 
@@ -347,7 +372,7 @@ impl Lattice {
         col.into_any_element()
     }
 
-    fn reading_composer(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn reading_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let mut row = div()
@@ -426,7 +451,7 @@ impl Lattice {
     }
 
     fn reading_input(
-        &self,
+        &mut self,
         field: ReadingField,
         label: &str,
         value: &str,
@@ -438,7 +463,38 @@ impl Lattice {
         let brass = pal.diamond;
         let handle = self.reading_focus(field).clone();
         let focused = handle.is_focused(window);
-        let caret = || div().w(px(1.2)).h(px(12.)).bg(c(pal.accent));
+        let input = TextField::new(
+            format!("reading.{field:?}"),
+            value,
+            placeholder,
+            handle,
+            focused,
+            self.sans(),
+            if brass { 10.5 } else { 11.5 },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        );
+        let callbacks = TextCallbacks::change(move |this, text| {
+            match field {
+                ReadingField::Title => this.reading_title = text,
+                ReadingField::Url => this.reading_url = text,
+                ReadingField::Note => this.reading_note = text,
+            }
+        })
+        .on_enter(move |this, window, cx| {
+            this.reading_field = field;
+            match field {
+                ReadingField::Title => this.reading_goto(ReadingField::Url, window, cx),
+                ReadingField::Url => this.reading_goto(ReadingField::Note, window, cx),
+                ReadingField::Note => this.submit_reading(cx),
+            }
+        })
+        .on_escape(|this, _, cx| {
+            this.reading_open = false;
+            cx.notify();
+        });
         div()
             .flex()
             .flex_col()
@@ -454,28 +510,10 @@ impl Lattice {
                     .border_1()
                     .border_color(if focused { c(pal.accent) } else { c(pal.line) })
                     .bg(if brass { a(0xFFFFFF, 0.015) } else { c(pal.bg_soft) })
-                    .track_focus(&handle)
-                    .child(if value.is_empty() && focused { caret() } else { div() })
-                    .child(
-                        div()
-                            .flex_1()
-                            .overflow_hidden()
-                            .text_size(px(if brass { 10.5 } else { 11.5 }))
-                            .text_color(if value.is_empty() { c(pal.text_3) } else { c(pal.text) })
-                            .child(if value.is_empty() {
-                                placeholder.to_string()
-                            } else {
-                                value.to_string()
-                            }),
-                    )
-                    .child(if !value.is_empty() && focused { caret() } else { div() })
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                        this.reading_goto(field, window, cx)
-                    }))
-                    .on_key_down(cx.listener(move |this, ev, window, cx| {
-                        this.reading_key(field, ev, window, cx)
-                    })),
+                    .cursor_text()
+                    .child(self.text_input(input, callbacks, cx)),
             )
             .into_any_element()
     }
+
 }

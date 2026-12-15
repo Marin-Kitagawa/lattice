@@ -3,6 +3,7 @@
 use crate::icons;
 use crate::model::Habit;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use chrono::Local;
 use gpui_kit::prelude::*;
@@ -19,7 +20,7 @@ impl Lattice {
         let Some(editor) = self.habit_editor.as_ref() else {
             return div().into_any_element();
         };
-        let (id_opt, name, unit, goal, step, tone, note, reminder, days, category_id, mode) = (
+        let (id_opt, name, unit, goal, step, tone, note, days, category_id, mode) = (
             editor.id,
             editor.name.clone(),
             editor.unit.clone(),
@@ -27,11 +28,15 @@ impl Lattice {
             editor.step.clone(),
             editor.tone.clone(),
             editor.note.clone(),
-            editor.reminder.clone(),
             editor.days,
             editor.category_id,
             editor.mode.clone(),
         );
+        let reminders: Vec<(String, FocusHandle)> = editor
+            .reminders
+            .iter()
+            .map(|r| (r.time.clone(), r.focus.clone()))
+            .collect();
         let is_checklist = mode == "checklist";
         let kept = id_opt.map(|id| self.habit_days_kept(id)).unwrap_or(0);
         let rate = id_opt.map(|id| self.habit_rate(id)).unwrap_or(0.0);
@@ -363,70 +368,154 @@ impl Lattice {
         ));
         body = body.child(self.hed_section("SCHEDULE", day_row));
 
-        // reminder
-        let reminder_on = !reminder.trim().is_empty();
-        let mut reminder_row = div().flex().items_center().gap(px(8.));
-        reminder_row = reminder_row.child(
+        // reminders: as many daily times as the ritual needs
+        let mut reminder_rows = div().flex().flex_col().gap(px(6.));
+        if reminders.is_empty() {
+            reminder_rows = reminder_rows.child(self.mono(
+                "NO REMINDERS · ADD A TIME FOR EACH MOMENT YOUR RITUAL NEEDS",
+                if brass { 6.5 } else { 7.5 },
+                c(pal.text_3),
+            ));
+        }
+        for (index, (time_value, reminder_focus)) in reminders.into_iter().enumerate() {
+            let row_focused = reminder_focus.is_focused(window);
+            let time_input = TextField::new(
+                format!("habit.reminder.{index}"),
+                time_value,
+                "08:00",
+                reminder_focus,
+                row_focused,
+                self.mono_font(),
+                if brass { 10.5 } else { 11.0 },
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.teal),
+                a(pal.teal, 0.22),
+            )
+            .filter(|ch| ch.is_ascii_digit() || ch == ':')
+            .max_chars(5);
+            let callbacks = TextCallbacks::change(move |this, text| {
+                if let Some(editor) = this.habit_editor.as_mut() {
+                    if let Some(reminder) = editor.reminders.get_mut(index) {
+                        reminder.time = text;
+                    }
+                }
+            })
+            .on_enter(|this, _, cx| this.add_habit_reminder(cx))
+            .on_escape(|this, _, cx| this.close_habit_editor(cx))
+            .on_tab(|this, backward, window, cx| {
+                let _ = this;
+                if backward {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+            });
+            reminder_rows = reminder_rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icons::icon(
+                        "clock",
+                        11.0,
+                        if row_focused { c(pal.teal) } else { c(pal.text_3) },
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .w(px(118.))
+                            .px(px(9.))
+                            .py(px(5.))
+                            .rounded(px(if brass { 1. } else { 8. }))
+                            .border_1()
+                            .border_color(if row_focused {
+                                c(pal.teal)
+                            } else {
+                                c(pal.line_2)
+                            })
+                            .bg(if brass {
+                                a(0xFFFFFF, 0.02)
+                            } else {
+                                c(pal.bg_soft)
+                            })
+                            .cursor_text()
+                            .child(self.text_input(time_input, callbacks, cx)),
+                    )
+                    .child(self.mono(
+                        format!(
+                            "REMINDER {} · {}",
+                            index + 1,
+                            if days == 127 {
+                                "EVERY DAY".to_string()
+                            } else {
+                                "ON SCHEDULED DAYS".to_string()
+                            }
+                        ),
+                        if brass { 6.2 } else { 7.2 },
+                        c(pal.text_3),
+                    ))
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(22.))
+                            .h(px(22.))
+                            .rounded(px(if brass { 0. } else { 6. }))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(a(pal.plum, 0.12)))
+                            .child(icons::icon("x", 10.0, c(pal.text_3)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                this.remove_habit_reminder(index, cx)
+                            })),
+                    ),
+            );
+        }
+        reminder_rows = reminder_rows.child(
             div()
                 .flex()
                 .items_center()
-                .justify_center()
-                .h(px(if brass { 26. } else { 28. }))
-                .px(px(10.))
-                .rounded(px(if brass { 0. } else { 999. }))
-                .border_1()
-                .border_color(if reminder_on { c(pal.teal) } else { c(pal.line_2) })
-                .bg(if reminder_on {
-                    if brass {
-                        a(pal.teal, 0.10)
-                    } else {
-                        c(pal.teal)
-                    }
-                } else {
-                    a(0x000000, 0.0)
-                })
-                .cursor_pointer()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .h(px(24.))
+                        .px(px(9.))
+                        .rounded(px(if brass { 0. } else { 999. }))
+                        .border_1()
+                        .border_color(c(pal.line_2))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.teal, 0.10)).border_color(c(pal.teal)))
+                        .child(icons::icon("plus", 9.0, c(pal.teal)))
+                        .child(self.mono(
+                            "ADD TIME",
+                            if brass { 6.5 } else { 7.5 },
+                            c(pal.teal),
+                        ))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                            this.add_habit_reminder(cx);
+                            if let Some(reminder) = this
+                                .habit_editor
+                                .as_ref()
+                                .and_then(|editor| editor.reminders.last())
+                            {
+                                reminder.focus.focus(window, cx);
+                            }
+                            cx.notify();
+                        })),
+                )
                 .child(self.mono(
-                    if reminder_on { "REMINDER ON" } else { "REMINDER OFF" },
-                    if brass { 7. } else { 8. },
-                    if reminder_on {
-                        if brass {
-                            c(pal.teal)
-                        } else {
-                            c(pal.on_accent)
-                        }
-                    } else {
-                        c(pal.text_2)
-                    },
-                ))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                    if let Some(editor) = this.habit_editor.as_mut() {
-                        if editor.reminder.trim().is_empty() {
-                            editor.reminder = "08:00".to_string();
-                            this.habit_goto(HabitField::Reminder, window, cx);
-                        } else {
-                            editor.reminder.clear();
-                        }
-                    }
-                    cx.notify();
-                })),
+                    "IN-APP TOASTS AT EACH TIME WHILE THE HABIT IS OPEN · ENTER ADDS ANOTHER",
+                    if brass { 6.0 } else { 7.0 },
+                    c(pal.text_3),
+                )),
         );
-        reminder_row = reminder_row.child(div().w(px(120.)).child(self.hed_field(
-            "TIME",
-            HabitField::Reminder,
-            &reminder,
-            "08:00",
-            11.0,
-            1,
-            window,
-            cx,
-        )));
-        reminder_row = reminder_row.child(self.mono(
-            "A QUIET IN-APP NUDGE AT THIS TIME",
-            if brass { 6.5 } else { 7.5 },
-            c(pal.text_3),
-        ));
-        body = body.child(self.hed_section("REMINDER", reminder_row));
+        body = body.child(self.hed_section("REMINDERS", reminder_rows));
 
         if !is_checklist {
             body = body.child(self.habit_calendar_section(calendar_enabled, window, cx));
@@ -813,10 +902,25 @@ impl Lattice {
 
         // composer
         let focused = self.habit_checklist_focus.is_focused(window);
-        let empty = checklist_input.is_empty();
-        let caret = || div().w(px(1.2)).h(px(13.)).bg(c(pal.accent));
+        let placeholder = if target_name.is_some() {
+            "Type a sub-item and press Enter"
+        } else {
+            "Type a checklist item and press Enter"
+        };
+        let composer_field = TextField::new(
+            "habit.checklist",
+            &checklist_input,
+            placeholder,
+            self.habit_checklist_focus.clone(),
+            focused,
+            self.sans(),
+            if brass { 11. } else { 11.5 },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        );
         let field = div()
-            .id("habit-checklist-composer")
             .flex()
             .items_center()
             .gap(px(7.))
@@ -831,51 +935,25 @@ impl Lattice {
                 c(pal.surface)
             })
             .cursor_text()
-            .track_focus(&self.habit_checklist_focus)
-            .child(icons::icon(
-                "plus",
-                11.0,
-                c(pal.accent),
-            ))
+            .child(icons::icon("plus", 11.0, c(pal.accent)))
             .child(
                 div()
-                    .flex()
-                    .items_center()
                     .flex_1()
                     .min_w(px(0.))
-                    .text_size(px(if brass { 11. } else { 11.5 }))
-                    .text_color(if empty {
-                        c(pal.text_3)
-                    } else {
-                        c(pal.text)
-                    })
-                    .child(if empty && focused {
-                        caret().into_any_element()
-                    } else {
-                        div().into_any_element()
-                    })
-                    .child(if empty {
-                        if target_name.is_some() {
-                            "Type a sub-item and press Enter".to_string()
-                        } else {
-                            "Type a checklist item and press Enter".to_string()
-                        }
-                    } else {
-                        checklist_input.clone()
-                    })
-                    .child(if !empty && focused {
-                        caret().ml(px(1.)).into_any_element()
-                    } else {
-                        div().into_any_element()
-                    }),
-            )
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                this.habit_checklist_focus.focus(window, cx);
-                cx.notify();
-            }))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                this.habit_checklist_key(ev, window, cx)
-            }));
+                    .child(self.text_input(
+                        composer_field,
+                        TextCallbacks::change(|this, text| {
+                            if let Some(editor) = this.habit_editor.as_mut() {
+                                editor.checklist_input = text;
+                            }
+                        })
+                        .on_enter(|this, window, cx| {
+                            this.add_habit_checklist_item(window, cx)
+                        })
+                        .on_escape(|this, _, cx| this.close_habit_editor(cx)),
+                        cx,
+                    )),
+            );
         let add_button = div()
             .flex()
             .items_center()
@@ -1356,6 +1434,21 @@ impl Lattice {
                 .as_ref()
                 .map(|e| e.day_input.clone())
                 .unwrap_or_default();
+            let day_input = TextField::new(
+                "habit.day_input",
+                &value,
+                "0",
+                self.habit_day_focus.clone(),
+                focused,
+                self.sans(),
+                if brass { 10. } else { 11. },
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.accent),
+                a(pal.accent, 0.22),
+            )
+            .filter(|ch| ch.is_ascii_digit() || ch == '.' || ch == ':')
+            .max_chars(12);
             let input = div()
                 .flex()
                 .items_center()
@@ -1366,26 +1459,18 @@ impl Lattice {
                 .border_1()
                 .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
                 .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
-                .track_focus(&self.habit_day_focus)
                 .cursor_text()
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(if brass { 10. } else { 11. }))
-                        .text_color(c(pal.text))
-                        .child(if value.is_empty() {
-                            "0".to_string()
-                        } else {
-                            value
-                        }),
-                )
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                    this.habit_day_focus.focus(window, cx);
-                    cx.notify();
-                }))
-                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                    this.habit_day_key(ev, window, cx)
-                }));
+                .child(self.text_input(
+                    day_input,
+                    TextCallbacks::change(|this, text| {
+                        if let Some(editor) = this.habit_editor.as_mut() {
+                            editor.day_input = text;
+                        }
+                    })
+                    .on_enter(|this, _, cx| this.save_habit_day(cx))
+                    .on_escape(|this, _, cx| this.cancel_habit_day(cx)),
+                    cx,
+                ));
 
             let editor_row = div()
                 .flex()
@@ -1418,7 +1503,7 @@ impl Lattice {
     }
 
     fn habit_date_field(
-        &self,
+        &mut self,
         field: HabitDateField,
         value: &str,
         width: f32,
@@ -1429,6 +1514,53 @@ impl Lattice {
         let brass = pal.diamond;
         let handle = self.habit_date_focus(field).clone();
         let focused = handle.is_focused(window);
+        let max = match field {
+            HabitDateField::Year => 4,
+            HabitDateField::Month | HabitDateField::Day => 2,
+        };
+        let input = TextField::new(
+            format!("habit.date.{field:?}"),
+            value,
+            "-",
+            handle,
+            focused,
+            self.mono_font(),
+            if brass { 9.5 } else { 10.5 },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        )
+        .filter(|ch| ch.is_ascii_digit())
+        .max_chars(max);
+        let changed = move |this: &mut Self, text: String| {
+            if let Some(editor) = this.habit_editor.as_mut() {
+                match field {
+                    HabitDateField::Year => editor.date_year = text,
+                    HabitDateField::Month => editor.date_month = text,
+                    HabitDateField::Day => editor.date_day = text,
+                }
+            }
+        };
+        let enter_field = field;
+        let callbacks = TextCallbacks::change(changed)
+            .on_enter(move |this, window, cx| this.jump_habit_date(window, cx))
+            .on_escape(move |this, _, cx| {
+                let _ = enter_field;
+                this.cancel_habit_day(cx)
+            })
+            .on_tab(move |this, backward, window, cx| {
+                let next = match (enter_field, backward) {
+                    (HabitDateField::Year, false) => HabitDateField::Month,
+                    (HabitDateField::Month, false) => HabitDateField::Day,
+                    (HabitDateField::Day, false) => HabitDateField::Year,
+                    (HabitDateField::Year, true) => HabitDateField::Day,
+                    (HabitDateField::Month, true) => HabitDateField::Year,
+                    (HabitDateField::Day, true) => HabitDateField::Month,
+                };
+                this.habit_date_focus(next).clone().focus(window, cx);
+                cx.notify();
+            });
         div()
             .flex()
             .items_center()
@@ -1441,27 +1573,7 @@ impl Lattice {
             .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
             .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
             .cursor_text()
-            .track_focus(&handle)
-            .child(
-                div()
-                    .text_size(px(if brass { 9.5 } else { 10.5 }))
-                    .text_color(if value.is_empty() {
-                        c(pal.text_3)
-                    } else {
-                        c(pal.text)
-                    })
-                    .child(if value.is_empty() {
-                        "—".to_string()
-                    } else {
-                        value.to_string()
-                    }),
-            )
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                this.habit_date_goto(field, window, cx)
-            }))
-            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
-                this.habit_date_key(field, ev, window, cx)
-            }))
+            .child(self.text_input(input, callbacks, cx))
             .into_any_element()
     }
 
@@ -1483,7 +1595,7 @@ impl Lattice {
 
     #[allow(clippy::too_many_arguments)]
     fn hed_field(
-        &self,
+        &mut self,
         label: &str,
         field: HabitField,
         value: &str,
@@ -1497,44 +1609,93 @@ impl Lattice {
         let brass = pal.diamond;
         let handle = self.habit_editor_focus(field).clone();
         let focused = handle.is_focused(window);
-        let empty = value.trim().is_empty();
-
-        let caret = || div().w(px(1.2)).h(px(size)).bg(c(pal.accent));
-        let mut text_col = div().flex().flex_col();
-        let lines: Vec<&str> = value.split('\n').collect();
-        let last = lines.len().saturating_sub(1);
-        for (index, line) in lines.iter().enumerate() {
-            text_col = text_col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .min_h(px(size * 1.45))
-                    .text_size(px(size))
-                    .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
-                    .child(if empty && focused && line.is_empty() {
-                        caret()
-                    } else {
-                        div()
-                    })
-                    .child(if line.is_empty() && value.is_empty() {
-                        placeholder.to_string()
-                    } else if line.is_empty() {
-                        " ".to_string()
-                    } else {
-                        line.to_string()
-                    })
-                    .child(if focused && !empty && index == last {
-                        caret()
-                    } else {
-                        div()
-                    }),
-            );
+        let mut input = TextField::new(
+            format!("habit.{field:?}"),
+            value,
+            placeholder,
+            handle,
+            focused,
+            self.sans(),
+            size,
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        );
+        if rows > 1 {
+            input = input.multiline(rows);
         }
+        if field == HabitField::Name {
+            input = input.weight(FontWeight::MEDIUM);
+        }
+        let changed = move |this: &mut Self, text: String| {
+            if let Some(editor) = this.habit_editor.as_mut() {
+                match field {
+                    HabitField::Name => editor.name = text,
+                    HabitField::Unit => editor.unit = text,
+                    HabitField::Goal => editor.goal = text,
+                    HabitField::Step => editor.step = text,
+                    HabitField::Reminder => editor.reminder = text,
+                    HabitField::Note => editor.note = text,
+                }
+            }
+        };
+        let enter_field = field;
+        let tab_field = field;
+        let callbacks = TextCallbacks::change(changed)
+            .on_enter(move |this, window, cx| {
+                this.habit_field = enter_field;
+                let checklist = this
+                    .habit_editor
+                    .as_ref()
+                    .map(|e| e.mode == "checklist")
+                    .unwrap_or(false);
+                let next = match enter_field {
+                    HabitField::Name if checklist => HabitField::Note,
+                    HabitField::Name => HabitField::Unit,
+                    HabitField::Unit => HabitField::Goal,
+                    HabitField::Goal => HabitField::Step,
+                    HabitField::Step => HabitField::Note,
+                    HabitField::Reminder => HabitField::Note,
+                    HabitField::Note => HabitField::Note,
+                };
+                this.habit_goto(next, window, cx);
+            })
+            .on_escape(move |this, _, cx| this.close_habit_editor(cx))
+            .on_tab(move |this, backward, window, cx| {
+                this.habit_field = tab_field;
+                let checklist = this
+                    .habit_editor
+                    .as_ref()
+                    .map(|e| e.mode == "checklist")
+                    .unwrap_or(false);
+                let order: &[HabitField] = if checklist {
+                    &[HabitField::Name, HabitField::Note]
+                } else {
+                    &[
+                        HabitField::Name,
+                        HabitField::Unit,
+                        HabitField::Goal,
+                        HabitField::Step,
+                        HabitField::Note,
+                    ]
+                };
+                let Some(index) = order.iter().position(|f| *f == tab_field) else {
+                    return;
+                };
+                let next = if backward {
+                    order[(index + order.len() - 1) % order.len()]
+                } else {
+                    order[(index + 1) % order.len()]
+                };
+                this.habit_field = next;
+                this.habit_goto(next, window, cx);
+            });
+        let field_view = self.text_input(input, callbacks, cx);
 
         let mut boxed = div()
             .flex()
             .flex_col()
-            .min_h(px(size * 1.45 * rows as f32 + 14.))
             .px(px(if brass { 10. } else { 11. }))
             .py(px(if brass { 7. } else { 8. }))
             .rounded(px(if brass { 1. } else { 10. }))
@@ -1542,14 +1703,7 @@ impl Lattice {
             .border_color(if focused { c(pal.accent) } else { c(pal.line) })
             .bg(if brass { a(0xFFFFFF, 0.015) } else { c(pal.bg_soft) })
             .cursor_text()
-            .track_focus(&handle)
-            .child(text_col)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                this.habit_goto(field, window, cx);
-            }))
-            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
-                this.habit_key(field, ev, window, cx);
-            }));
+            .child(field_view);
 
         if !label.is_empty() {
             boxed = div()

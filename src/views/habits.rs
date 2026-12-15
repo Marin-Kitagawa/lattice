@@ -6,6 +6,7 @@ use crate::charts;
 use crate::icons;
 use crate::model::Habit;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::*;
 
@@ -91,12 +92,23 @@ impl Lattice {
         }
 
         // new habit
-        let form_open = self.habit_form_open;
         let focused = self.habit_focus.is_focused(window);
         let accent = c(pal.accent);
-        let empty = self.habit_form.is_empty();
 
-        let mut form = div()
+        let form_input = TextField::new(
+            "habits.quick",
+            self.habit_form.clone(),
+            "Read · pages · 50",
+            self.habit_focus.clone(),
+            focused,
+            self.sans(),
+            if brass { 12. } else { 13. },
+            c(pal.text),
+            c(pal.text_3),
+            accent,
+            a(pal.accent, 0.22),
+        );
+        let form = div()
             .flex()
             .items_center()
             .gap(px(10.))
@@ -104,42 +116,28 @@ impl Lattice {
             .px(px(if brass { 12. } else { 14. }))
             .rounded(px(if brass { 1. } else { 14. }))
             .border_1()
-            .border_color(if focused {
-                accent
-            } else {
-                c(pal.line_2)
-            })
+            .border_color(if focused { accent } else { c(pal.line_2) })
             .bg(if brass {
                 a(0xFFFFFF, 0.015)
             } else {
                 c(pal.surface)
             })
             .cursor_text()
-            .track_focus(&self.habit_focus)
             .child(icons::icon("chart", 14.0, c(pal.text_3)))
             .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .items_center()
-                    .text_size(px(if brass { 12. } else { 13. }))
-                    .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
-                    .child(if empty && focused {
-                        div().w(px(1.2)).h(px(14.)).bg(accent).ml(px(1.))
-                    } else {
-                        div()
+                div().flex_1().min_w(px(0.)).child(self.text_input(
+                    form_input,
+                    TextCallbacks::change(|this, text| {
+                        this.habit_form = text;
                     })
-                    .child(if empty {
-                        "Read · pages · 50".into()
-                    } else {
-                        self.habit_form.clone()
-                    })
-                    .child(if !empty && focused {
-                        div().w(px(1.2)).h(px(14.)).bg(accent).ml(px(1.))
-                    } else {
-                        div()
+                    .on_enter(|this, _, cx| this.submit_habit(cx))
+                    .on_escape(|this, _, cx| {
+                        this.habit_form_open = false;
+                        this.habit_form.clear();
+                        cx.notify();
                     }),
+                    cx,
+                )),
             )
             .child(self.mono(
                 "NAME · UNIT · GOAL",
@@ -165,45 +163,7 @@ impl Lattice {
                         .font_weight(FontWeight::MEDIUM),
                     )
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.submit_habit(cx))),
-            )
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                match ev.keystroke.key.as_str() {
-                    "enter" => this.submit_habit(cx),
-                    "escape" => {
-                        this.habit_form_open = false;
-                        this.habit_form.clear();
-                        cx.notify();
-                    }
-                    "backspace" => {
-                        this.habit_form.pop();
-                        cx.notify();
-                    }
-                    _ => {
-                        if let Some(ch) = &ev.keystroke.key_char {
-                            if !ev.keystroke.modifiers.control
-                                && !ev.keystroke.modifiers.platform
-                            {
-                                this.habit_form.push_str(ch);
-                                cx.notify();
-                            }
-                        }
-                    }
-                }
-            }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                this.habit_form_open = true;
-                this.habit_focus.focus(window, cx);
-                cx.notify();
-            }));
-
-        if !form_open {
-            // still allow typing straight into it
-            form = form.on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                this.habit_form_open = true;
-                this.habit_focus.focus(window, cx);
-                cx.notify();
-            }));
-        }
+            );
 
         let form_card = self
             .card()
@@ -517,6 +477,14 @@ impl Lattice {
         let complete = pct >= 0.999;
         let children = self.habit_children(id);
 
+        let habit_reminders = self.reminders_for("habit", id);
+        let reminder_label = if habit_reminders.is_empty() {
+            String::new()
+        } else if habit_reminders.len() == 1 {
+            habit_reminders[0].at.clone()
+        } else {
+            format!("{} +{}", habit_reminders[0].at, habit_reminders.len() - 1)
+        };
         let ring_size = if brass { 58. } else { 60. };
         let ring = div()
             .relative()
@@ -692,12 +660,12 @@ impl Lattice {
                                     .flex()
                                     .items_center()
                                     .gap(px(3.))
-                                    .when(!habit.reminder.trim().is_empty(), |d| {
+                                    .when(!reminder_label.is_empty(), |d| {
                                         d.child(icons::icon("clock", 9.0, c(pal.teal)))
                                     })
-                                    .when(!habit.reminder.trim().is_empty(), |d| {
+                                    .when(!reminder_label.is_empty(), |d| {
                                         d.child(self.mono(
-                                            habit.reminder.clone(),
+                                            reminder_label.clone(),
                                             if brass { 6.5 } else { 7.5 },
                                             c(pal.teal),
                                         ))

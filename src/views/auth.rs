@@ -2,6 +2,7 @@
 
 use crate::icons;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -449,44 +450,63 @@ impl Lattice {
         let handle = self.auth_handle(field).clone();
         let focused = handle.is_focused(window);
         let value = self.auth_field_value(field);
-        let masked = if field == AuthField::Password {
-            "•".repeat(value.chars().count())
-        } else {
-            value.clone()
-        };
-
-        let shown = if masked.is_empty() {
-            div()
-                .text_size(px(if brass { 12.5 } else { 13. }))
-                .font_family(if field == AuthField::Password {
-                    self.mono_font()
-                } else {
-                    self.sans()
-                })
-                .text_color(c(pal.text_3))
-                .child(placeholder.to_string())
-        } else {
-            div()
-                .text_size(px(if brass { 12.5 } else { 13. }))
-                .font_family(if field == AuthField::Password {
-                    self.mono_font()
-                } else {
-                    self.sans()
-                })
-                .text_color(c(pal.text))
-                .child(shown_value(&masked, field == AuthField::Password))
-        };
-
-        let empty = masked.is_empty();
-        let caret = || div().w(px(1.)).h(px(14.)).bg(c(pal.accent));
-        let mut row = div().flex().items_center().gap(px(8.));
-        if focused && empty {
-            row = row.child(caret());
+        let secret = field == AuthField::Password;
+        let mut input = TextField::new(
+            format!("auth.{field:?}"),
+            value,
+            placeholder,
+            handle,
+            focused,
+            if secret { self.mono_font() } else { self.sans() },
+            if brass { 12.5 } else { 13. },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        )
+        .max_chars(120);
+        if secret {
+            input = input.secret();
         }
-        row = row.child(shown);
-        if focused && !empty {
-            row = row.child(caret());
-        }
+        let enter_field = field;
+        let callbacks = TextCallbacks::change(move |this, text| {
+            this.auth_field = field;
+            this.auth_error = None;
+            this.auth_set(field, text);
+        })
+        .on_enter(move |this, window, cx| {
+            this.auth_field = enter_field;
+            this.auth_error = None;
+            if enter_field == AuthField::Password || !this.auth_password.is_empty() {
+                this.submit_auth(cx);
+            } else {
+                let next = match enter_field {
+                    AuthField::Name => AuthField::Email,
+                    _ => AuthField::Password,
+                };
+                this.auth_focus(next, window, cx);
+            }
+        })
+        .on_escape(|this, _, cx| {
+            this.auth_error = None;
+            cx.notify();
+        })
+        .on_tab(move |this, backward, window, cx| {
+            let order: &[AuthField] = if this.auth_mode == AuthMode::SignUp {
+                &[AuthField::Name, AuthField::Email, AuthField::Password]
+            } else {
+                &[AuthField::Email, AuthField::Password]
+            };
+            let Some(index) = order.iter().position(|f| *f == enter_field) else {
+                return;
+            };
+            let next = if backward {
+                order[(index + order.len() - 1) % order.len()]
+            } else {
+                order[(index + 1) % order.len()]
+            };
+            this.auth_focus(next, window, cx);
+        });
 
         div()
             .flex()
@@ -510,53 +530,7 @@ impl Lattice {
                     .border_1()
                     .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
                     .cursor_text()
-                    .track_focus(&handle)
-                    .child(row)
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                        this.auth_focus(field, window, cx);
-                    }))
-                    .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
-                        this.auth_field = field;
-                        this.auth_error = None;
-                        match ev.keystroke.key.as_str() {
-                            "enter" => {
-                                if field == AuthField::Password || !this.auth_password.is_empty() {
-                                    this.submit_auth(cx);
-                                } else {
-                                    let next = this.auth_next();
-                                    this.auth_focus(next, window, cx);
-                                }
-                            }
-                            "tab" => {
-                                let next = this.auth_next();
-                                this.auth_focus(next, window, cx);
-                            }
-                            "backspace" => {
-                                let mut value = this.auth_field_value(field);
-                                value.pop();
-                                this.auth_set(field, value);
-                                cx.notify();
-                            }
-                            "escape" => cx.notify(),
-                            _ => {
-                                if let Some(ch) = &ev.keystroke.key_char {
-                                    if !ev.keystroke.modifiers.control
-                                        && !ev.keystroke.modifiers.platform
-                                        && !ch.chars().any(|c| c.is_control())
-                                    {
-                                        if let Some(ch) = ch.chars().next() {
-                                            let mut value = this.auth_field_value(field);
-                                            if value.chars().count() < 120 {
-                                                value.push(ch);
-                                                this.auth_set(field, value);
-                                                cx.notify();
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    })),
+                    .child(self.text_input(input, callbacks, cx)),
             )
             .into_any_element()
     }

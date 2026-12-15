@@ -3,6 +3,7 @@
 use crate::icons;
 use crate::model::Category;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c, category_color, CATEGORY_COLORS};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -427,10 +428,20 @@ impl Lattice {
 
             // Name
             let focused = self.category_name_focus.is_focused(window);
-            let empty = form.name.is_empty();
-            let caret = || div().w(px(1.3)).h(px(15.)).bg(c(pal.accent));
+            let name_input = TextField::new(
+                "category.name",
+                &form.name,
+                "e.g. Deep work",
+                self.category_name_focus.clone(),
+                focused,
+                self.sans(),
+                if brass { 13. } else { 14. },
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.accent),
+                a(pal.accent, 0.22),
+            );
             let name_field = div()
-                .id("category-name-field")
                 .flex()
                 .items_center()
                 .h(px(40.))
@@ -444,38 +455,25 @@ impl Lattice {
                     c(pal.bg_soft)
                 })
                 .cursor_text()
-                .track_focus(&self.category_name_focus)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .text_size(px(if brass { 13. } else { 14. }))
-                        .text_color(if empty { c(pal.text_3) } else { c(pal.text) })
-                        .child(if empty && focused {
-                            caret().into_any_element()
+                .child(self.text_input(
+                    name_input,
+                    TextCallbacks::change(|this, text| {
+                        if let Some(form) = this.category_form.as_mut() {
+                            form.name = text;
+                        }
+                    })
+                    .on_enter(|this, _, cx| this.save_category_form(cx))
+                    .on_escape(|this, _, cx| this.close_category_form(cx))
+                    .on_tab(|this, backward, window, cx| {
+                        if backward {
+                            this.category_icon_focus.focus(window, cx);
                         } else {
-                            div().into_any_element()
-                        })
-                        .child(if empty {
-                            "e.g. Deep work".to_string()
-                        } else {
-                            form.name.clone()
-                        })
-                        .child(if !empty && focused {
-                            caret().ml(px(1.)).into_any_element()
-                        } else {
-                            div().into_any_element()
-                        }),
-                )
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                    this.category_name_focus.focus(window, cx);
-                    cx.notify();
-                }))
-                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                    this.category_name_key(ev, cx)
-                }));
+                            this.category_icon_focus.focus(window, cx);
+                        }
+                        cx.notify();
+                    }),
+                    cx,
+                ));
             body = body.child(
                 div()
                     .flex()
@@ -502,9 +500,20 @@ impl Lattice {
                 format!("{total_icons} GLYPHS · SEARCH BY NAME, MEANING OR GROUP")
             };
 
-            let search_caret = || div().w(px(1.2)).h(px(12.)).bg(c(pal.accent));
+            let search_input = TextField::new(
+                "category.icon_search",
+                &form.icon_search,
+                "Search icons - try fitness, money, sleep, grduation...",
+                self.category_icon_focus.clone(),
+                search_focused,
+                self.sans(),
+                if brass { 10.5 } else { 11.5 },
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.accent),
+                a(pal.accent, 0.22),
+            );
             let mut search_field = div()
-                .id("category-icon-search")
                 .flex()
                 .items_center()
                 .gap(px(7.))
@@ -523,7 +532,6 @@ impl Lattice {
                     c(pal.bg_soft)
                 })
                 .cursor_text()
-                .track_focus(&self.category_icon_focus)
                 .child(icons::icon(
                     "search",
                     11.0,
@@ -534,32 +542,34 @@ impl Lattice {
                     },
                 ))
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .text_size(px(if brass { 10.5 } else { 11.5 }))
-                        .text_color(if search_empty {
-                            c(pal.text_3)
-                        } else {
-                            c(pal.text)
+                    div().flex_1().min_w(px(0.)).child(self.text_input(
+                        search_input,
+                        TextCallbacks::change(|this, text| {
+                            if let Some(form) = this.category_form.as_mut() {
+                                form.icon_search = text;
+                            }
                         })
-                        .child(if search_empty && search_focused {
-                            search_caret().into_any_element()
-                        } else {
-                            div().into_any_element()
+                        .on_enter(|this, _, cx| {
+                            let picked = this
+                                .category_form
+                                .as_ref()
+                                .and_then(|form| {
+                                    icons::search_icons(&form.icon_search, &form.icon_group)
+                                        .first()
+                                        .map(|name| (*name).to_string())
+                                });
+                            if let (Some(form), Some(name)) = (this.category_form.as_mut(), picked) {
+                                form.icon = name;
+                            }
+                            cx.notify();
                         })
-                        .child(if search_empty {
-                            "Search icons — try “fitness”, “money”, “sleep”, “grduation”…".to_string()
-                        } else {
-                            form.icon_search.clone()
-                        })
-                        .child(if !search_empty && search_focused {
-                            search_caret().ml(px(1.)).into_any_element()
-                        } else {
-                            div().into_any_element()
+                        .on_escape(|this, _, cx| this.close_category_form(cx))
+                        .on_tab(|this, _, window, cx| {
+                            this.category_name_focus.focus(window, cx);
+                            cx.notify();
                         }),
+                        cx,
+                    )),
                 );
             if !search_empty {
                 search_field = search_field.child(
@@ -580,14 +590,6 @@ impl Lattice {
                         })),
                 );
             }
-            search_field = search_field
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                    this.category_icon_focus.focus(window, cx);
-                    cx.notify();
-                }))
-                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                    this.category_icon_key(ev, cx)
-                }));
 
             // Group / family chips
             let mut group_row = div().flex().flex_wrap().items_center().gap(px(4.));
