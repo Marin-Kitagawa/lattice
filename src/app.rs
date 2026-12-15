@@ -265,6 +265,9 @@ impl Lattice {
         );
 
         let mut root = root;
+        if self.category_form.is_some() {
+            root = root.child(self.category_modal(window, cx));
+        }
         if self.habit_editor.is_some() {
             root = root.child(self.habit_editor_modal(window, cx));
         }
@@ -508,11 +511,12 @@ impl Lattice {
             Page::Today => self.open_count(),
             Page::Tasks => self.scope_count(),
             Page::Board => self.scope_count(),
-            Page::Habits => self.habits.len(),
+            Page::Habits => self.root_habit_count(),
             Page::Mood => self.moods.len(),
             Page::Reading => self.reading_items.len(),
             Page::Journeys => self.journeys.len(),
             Page::Insights => 0,
+            Page::Categories => self.categories.len(),
             Page::Structure => self.profiles.len() + self.workspaces.len() + self.projects.len(),
             Page::Trash => self.trash.len(),
             Page::Profile => 0,
@@ -1155,6 +1159,7 @@ impl Lattice {
             Page::Reading => self.view_reading(window, cx),
             Page::Journeys => self.view_journeys(window, cx),
             Page::Insights => self.view_insights(window, cx),
+            Page::Categories => self.view_categories(window, cx),
             Page::Structure => self.view_structure(window, cx),
             Page::Trash => self.view_trash(cx),
             Page::Profile => self.view_profile(window, cx),
@@ -1295,6 +1300,7 @@ impl Lattice {
                             Page::Mood => "New mood",
                             Page::Reading => "New link",
                             Page::Journeys => "New journey",
+                            Page::Categories => "New category",
                             _ => "New entry",
                         },
                         11.5,
@@ -1322,6 +1328,7 @@ impl Lattice {
                         Page::Mood => this.open_new_mood_editor(window, cx),
                         Page::Reading => this.open_reading_form(window, cx),
                         Page::Journeys => this.open_journey_form(window, cx),
+                        Page::Categories => this.open_category_form(None, window, cx),
                         _ => this.open_new_task(window, cx),
                     }
                 }))
@@ -1350,6 +1357,7 @@ impl Lattice {
                             Page::Mood => "New mood",
                             Page::Reading => "New link",
                             Page::Journeys => "New journey",
+                            Page::Categories => "New category",
                             _ => "New task",
                         },
                         12.5,
@@ -1364,6 +1372,7 @@ impl Lattice {
                         Page::Mood => this.open_new_mood_editor(window, cx),
                         Page::Reading => this.open_reading_form(window, cx),
                         Page::Journeys => this.open_journey_form(window, cx),
+                        Page::Categories => this.open_category_form(None, window, cx),
                         _ => this.open_new_task(window, cx),
                     }
                 }))
@@ -1772,7 +1781,7 @@ impl Lattice {
     pub(crate) fn rail_habits_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
-        let habits: Vec<Habit> = self.habits.iter().take(3).cloned().collect();
+        let habits: Vec<Habit> = self.root_habits().into_iter().take(3).collect();
         let mut card = self.card().p(px(if brass { 15. } else { 16. }));
 
         if habits.is_empty() {
@@ -1782,7 +1791,9 @@ impl Lattice {
         let count = habits.len();
         for (index, habit) in habits.into_iter().enumerate() {
             let amount = self.habit_today(habit.id);
-            let pct = (amount / habit.goal).clamp(0.0, 1.0) as f32;
+            let day_goal = self.habit_day_goal_value(habit.id);
+            let pct = self.habit_day_ratio(habit.id, &day_of(0));
+            let is_checklist = habit.mode == "checklist";
             let tone = habit_tone(&pal, &habit.tone);
             let mut row = div()
                 .flex()
@@ -1804,7 +1815,11 @@ impl Lattice {
                             c(pal.text_2),
                         ))
                         .child(self.mono(
-                            format!("/ {} {}", trim_num(habit.goal), habit.unit),
+                            if is_checklist {
+                                format!("/ {} items", trim_num(day_goal))
+                            } else {
+                                format!("/ {} {}", trim_num(day_goal), habit.unit)
+                            },
                             if brass { 8.5 } else { 8.5 },
                             c(pal.text_3),
                         )),

@@ -18,7 +18,7 @@ impl Lattice {
         let pal = self.pal();
         let brass = pal.diamond;
         let done = self.habits_done_today();
-        let total = self.habits.len();
+        let total = self.root_habit_count();
         let rhythm = self.week_rhythm();
 
         let head = div()
@@ -77,7 +77,7 @@ impl Lattice {
             );
 
         // cards
-        let habits: Vec<Habit> = self.habits.clone();
+        let habits: Vec<Habit> = self.root_habits();
         let mut grid = div().flex().flex_col().gap(px(if brass { 12. } else { 14. }));
         for pair in habits.chunks(2) {
             let mut row = div().flex().gap(px(if brass { 12. } else { 14. }));
@@ -227,7 +227,7 @@ impl Lattice {
     fn habit_week_calendar(&mut self) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
-        let habits = self.habits.clone();
+        let habits = self.root_habits();
         let now = chrono::Local::now();
 
         let days: Vec<(String, String, String, bool)> = (0..7)
@@ -275,13 +275,10 @@ impl Lattice {
             let tone = habit_tone(&pal, &habit.tone);
             let mut cells = div().flex().flex_1().min_w(px(0.)).gap(px(6.));
             for (day, _, _, today) in &days {
-                let amount = self
-                    .logs
-                    .iter()
-                    .find(|l| l.habit_id == habit.id && l.day == *day)
-                    .map(|l| l.amount)
-                    .unwrap_or(0.0);
-                let ratio = (amount / habit.goal.max(0.1)).clamp(0.0, 1.0) as f32;
+                let amount = self.habit_day_value(habit.id, day);
+                let ratio = self.habit_day_ratio(habit.id, day);
+                let goal_here = self.habit_day_goal_value(habit.id);
+                let is_checklist = habit.mode == "checklist";
                 let mut cell = div()
                     .flex()
                     .flex_1()
@@ -310,7 +307,11 @@ impl Lattice {
                     })
                     .child(self.mono(
                         if amount > 0.0 {
-                            trim_num(amount)
+                            if is_checklist {
+                                format!("{}/{}", trim_num(amount), trim_num(goal_here))
+                            } else {
+                                trim_num(amount)
+                            }
                         } else {
                             String::new()
                         },
@@ -390,7 +391,7 @@ impl Lattice {
     fn habit_month_card(&mut self) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
-        let habits: Vec<Habit> = self.habits.clone();
+        let habits: Vec<Habit> = self.root_habits();
         let cell_h = if brass { 13. } else { 14. };
 
         let mut rows = div()
@@ -411,7 +412,7 @@ impl Lattice {
             let last = month.len().saturating_sub(1);
 
             for (i, v) in month.iter().enumerate() {
-                let f = (*v as f64 / habit.goal).clamp(0.0, 1.0) as f32;
+                let f = (*v).clamp(0.0, 1.0);
                 sum += f;
                 let cell = if f <= 0.001 {
                     div()
@@ -505,12 +506,16 @@ impl Lattice {
         let pal = self.pal();
         let brass = pal.diamond;
         let id = habit.id;
+        let is_checklist = habit.mode == "checklist";
+        let today = day_of(0);
         let amount = self.habit_today(id);
-        let pct = (amount / habit.goal).clamp(0.0, 1.0) as f32;
+        let day_goal = self.habit_day_goal_value(id);
+        let pct = self.habit_day_ratio(id, &today);
         let tone = habit_tone(&pal, &habit.tone);
         let week = self.habit_week(id);
         let kept = self.habit_days_kept(id);
-        let complete = amount >= habit.goal;
+        let complete = pct >= 0.999;
+        let children = self.habit_children(id);
 
         let ring_size = if brass { 58. } else { 60. };
         let ring = div()
@@ -573,17 +578,50 @@ impl Lattice {
             .rounded(px(if brass { 1. } else { 999. }))
             .bg(if complete { tone } else { c(pal.accent) })
             .cursor_pointer()
-            .child(icons::icon(
-                "plus",
-                11.0,
-                c(pal.on_accent),
-            ))
+            .child(icons::icon("plus", 11.0, c(pal.on_accent)))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.bump_habit(id, step, cx)
             }));
 
-        let values: Vec<f32> = week.iter().map(|v| (*v as f64 / habit.goal) as f32).collect();
+        let action = if is_checklist {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .h(px(if brass { 26. } else { 28. }))
+                        .px(px(9.))
+                        .rounded(px(if brass { 1. } else { 999. }))
+                        .border_1()
+                        .border_color(if complete { tone } else { c(pal.line_2) })
+                        .bg(if complete {
+                            tone.opacity(if brass { 0.14 } else { 0.14 })
+                        } else {
+                            a(0x000000, 0.0)
+                        })
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.accent, 0.10)))
+                        .child(icons::icon("check", 10.0, tone))
+                        .child(self.mono(
+                            if complete { "CLEAR ALL" } else { "TICK ALL" },
+                            if brass { 6.2 } else { 7.2 },
+                            tone,
+                        ))
+                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_habit_node(id, cx)
+                        })),
+                )
+        } else {
+            div().flex().items_center().gap(px(5.)).child(minus).child(plus)
+        };
+
+        let values: Vec<f32> = week.iter().map(|v| v.clamp(0.0, 1.0)).collect();
         let bars = charts::bars(
             values.clone(),
             if brass { 26. } else { 30. },
@@ -593,11 +631,46 @@ impl Lattice {
                 c(pal.surface_2)
             },
             tone,
-            Some(values.len() - 1),
+            Some(values.len().saturating_sub(1)),
             if brass { 0. } else { 3. },
         );
 
-        let body = div()
+        let mut title_col = div().flex().flex_col().gap(px(4.)).min_w(px(0.));
+        if let Some(category) = self.category(habit.category_id).cloned() {
+            title_col = title_col.child(self.category_badge(&category));
+        }
+        title_col = title_col.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    self.t(habit.name.clone(), if brass { 14. } else { 13.5 }, c(pal.text))
+                        .font_family(if brass { self.serif() } else { self.sans() })
+                        .font_weight(if brass {
+                            FontWeight::NORMAL
+                        } else {
+                            FontWeight::SEMIBOLD
+                        })
+                        .text_ellipsis(),
+                )
+                .when(is_checklist, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(3.))
+                            .px(px(5.))
+                            .py(px(1.))
+                            .rounded(px(if brass { 0. } else { 999. }))
+                            .bg(tone.opacity(if brass { 0.12 } else { 0.12 }))
+                            .child(icons::icon("list", 8.0, tone))
+                            .child(self.mono("CHECKLIST", if brass { 5.8 } else { 6.6 }, tone)),
+                    )
+                }),
+        );
+
+        let mut body = div()
             .flex()
             .flex_col()
             .flex_1()
@@ -608,15 +681,7 @@ impl Lattice {
                     .flex()
                     .items_baseline()
                     .justify_between()
-                    .child(
-                        self.t(habit.name.clone(), if brass { 14. } else { 13.5 }, c(pal.text))
-                            .font_family(if brass { self.serif() } else { self.sans() })
-                            .font_weight(if brass {
-                                FontWeight::NORMAL
-                            } else {
-                                FontWeight::SEMIBOLD
-                            }),
-                    )
+                    .child(title_col)
                     .child(
                         div()
                             .flex()
@@ -675,32 +740,50 @@ impl Lattice {
                     .items_baseline()
                     .gap(px(6.))
                     .child(
-                        self.t(
-                            trim_num(amount),
-                            if brass { 19. } else { 17. },
-                            c(pal.text),
-                        )
-                        .font_family(self.mono_font())
-                        .line_height(px(20.)),
+                        self.t(trim_num(amount), if brass { 19. } else { 17. }, c(pal.text))
+                            .font_family(self.mono_font())
+                            .line_height(px(20.)),
                     )
                     .child(self.mono(
-                        format!("/ {} {}", trim_num(habit.goal), habit.unit),
+                        if is_checklist {
+                            format!("/ {} items", trim_num(day_goal))
+                        } else {
+                            format!("/ {} {}", trim_num(day_goal), habit.unit)
+                        },
                         if brass { 8.5 } else { 9.5 },
                         c(pal.text_3),
                     )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .justify_between()
-                    .child(div().w(px(if brass { 96. } else { 108. })).child(bars))
-                    .child(div().flex().items_center().gap(px(5.)).child(minus).child(plus)),
             );
+
+        if is_checklist {
+            if children.is_empty() {
+                body = body.child(self.mono(
+                    "NO ITEMS YET · EDIT TO ADD THE FIRST ONE",
+                    if brass { 6.2 } else { 7.2 },
+                    c(pal.text_3),
+                ));
+            } else {
+                let mut checklist = div().flex().flex_col().gap(px(2.));
+                for child in children {
+                    checklist = checklist.child(self.checklist_card_node(&child, 0, tone, cx));
+                }
+                body = body.child(checklist);
+            }
+        }
+
+        body = body.child(
+            div()
+                .flex()
+                .items_end()
+                .justify_between()
+                .child(div().w(px(if brass { 96. } else { 108. })).child(bars))
+                .child(action),
+        );
 
         let card = self
             .card()
             .flex_1()
+            .min_w(px(0.))
             .p(px(if brass { 14. } else { 16. }))
             .child(
                 div()
@@ -711,9 +794,111 @@ impl Lattice {
                     .child(body),
             );
 
-        // clicking the card body also increments, keeping it forgiving
-        card.cursor_pointer()
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| this.bump_habit(id, step, cx)))
-            .into_any_element()
+        if is_checklist {
+            card.into_any_element()
+        } else {
+            // clicking the card body also increments, keeping it forgiving
+            card.cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    this.bump_habit(id, step, cx)
+                }))
+                .into_any_element()
+        }
+    }
+
+    fn checklist_card_node(
+        &mut self,
+        habit: &Habit,
+        depth: usize,
+        inherited_tone: Hsla,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let today = day_of(0);
+        let tone = if habit.tone.trim().is_empty() {
+            inherited_tone
+        } else {
+            habit_tone(&pal, &habit.tone)
+        };
+        let done = self.habit_day_ratio(habit.id, &today) >= 0.999;
+        let children = self.habit_children(habit.id);
+        let value = self.habit_day_value(habit.id, &today);
+        let goal = self.habit_day_goal_value(habit.id);
+        let is_group = !children.is_empty() || habit.mode == "checklist";
+        let summary = if children.is_empty() && habit.mode != "checklist" && habit.unit != "done" {
+            format!("{} / {} {}", trim_num(value), trim_num(goal), habit.unit)
+        } else if is_group {
+            format!(
+                "{} {}",
+                children.len(),
+                if children.len() == 1 { "item" } else { "items" }
+            )
+        } else {
+            String::new()
+        };
+        let id = habit.id;
+        let mut col = div().flex().flex_col().gap(px(1.));
+        let mut checkbox = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(16.))
+            .h(px(16.))
+            .flex_shrink_0()
+            .rounded(px(if brass { 0. } else { 5. }))
+            .border_1()
+            .border_color(if done { tone } else { a(pal.text_3, 0.55) })
+            .bg(if done {
+                tone
+            } else {
+                a(0x000000, 0.0)
+            });
+        if done {
+            checkbox = checkbox.child(icons::icon("check", 9.0, c(pal.bg)));
+        }
+        if children.is_empty() && habit.mode != "checklist" && habit.unit == "done" && value <= 0.0 {
+            checkbox = checkbox.child(div().w(px(4.)).h(px(4.)).rounded(px(2.)).bg(a(pal.text_3, 0.4)));
+        }
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .pl(px(depth as f32 * 16.))
+            .py(px(2.5))
+            .rounded(px(if brass { 0. } else { 6. }))
+            .cursor_pointer()
+            .hover(move |s| s.bg(a(pal.accent, 0.06)))
+            .child(checkbox)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(
+                        self.t(
+                            habit.name.clone(),
+                            if brass { 10.5 } else { 11.5 },
+                            if done { c(pal.text_3) } else { c(pal.text) },
+                        )
+                        .when(done, |d| d.line_through())
+                        .text_ellipsis(),
+                    ),
+            )
+            .when(!summary.is_empty(), |d| {
+                d.child(self.mono(
+                    summary,
+                    if brass { 6.0 } else { 7.0 },
+                    c(pal.text_3),
+                ))
+            })
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_habit_node(id, cx)
+            }));
+        col = col.child(row);
+        for child in children {
+            col = col.child(self.checklist_card_node(&child, depth + 1, tone, cx));
+        }
+        col.into_any_element()
     }
 }

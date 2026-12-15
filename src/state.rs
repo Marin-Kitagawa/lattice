@@ -27,6 +27,7 @@ pub(crate) enum Page {
     Reading,
     Journeys,
     Insights,
+    Categories,
     Structure,
     Trash,
     Profile,
@@ -36,7 +37,7 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 15] = [
+    pub(crate) const ALL: [Page; 16] = [
         Page::Overview,
         Page::Today,
         Page::Tasks,
@@ -46,6 +47,7 @@ impl Page {
         Page::Reading,
         Page::Journeys,
         Page::Insights,
+        Page::Categories,
         Page::Structure,
         Page::Trash,
         Page::Profile,
@@ -65,6 +67,7 @@ impl Page {
             Page::Reading => "Reading",
             Page::Journeys => "Journeys",
             Page::Insights => "Insights",
+            Page::Categories => "Categories",
             Page::Structure => "Structure",
             Page::Trash => "Trash",
             Page::Profile => "Profile",
@@ -85,6 +88,7 @@ impl Page {
             Page::Reading => "book",
             Page::Journeys => "route",
             Page::Insights => "trend",
+            Page::Categories => "shapes",
             Page::Structure => "layers",
             Page::Trash => "trash",
             Page::Profile => "user",
@@ -206,6 +210,13 @@ pub(crate) enum ProfileField {    Name,
     DavPass,
 }
 
+#[derive(Clone)]
+pub(crate) struct ChecklistItemDraft {
+    pub key: usize,
+    pub parent: Option<usize>,
+    pub name: String,
+}
+
 pub(crate) struct HabitEditor {
     pub id: Option<i64>,
     pub name: String,
@@ -224,6 +235,13 @@ pub(crate) struct HabitEditor {
     pub date_year: String,
     pub date_month: String,
     pub date_day: String,
+    pub category_id: Option<i64>,
+    pub mode: String,
+    pub checklist_target: Option<i64>,
+    pub pending_target: Option<usize>,
+    pub checklist_input: String,
+    pub pending_items: Vec<ChecklistItemDraft>,
+    pub next_pending_key: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -258,7 +276,23 @@ pub(crate) struct TaskEditor {
     pub subtask: String,
     pub minutes: String,
     pub pinned: bool,
+    pub category_id: Option<i64>,
+    pub repeat: String,
+    pub repeat_interval: i64,
+    pub repeat_days: u8,
+    pub repeat_anchor: String,
     pub error: Option<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct CategoryForm {
+    pub id: Option<i64>,
+    pub name: String,
+    pub icon: String,
+    pub color: String,
+    pub delete_confirm: bool,
+    pub icon_search: String,
+    pub icon_group: String,
 }
 
 #[derive(Clone)]
@@ -333,6 +367,10 @@ pub(crate) struct Lattice {
 
     pub(crate) reading_lists: Vec<ReadingList>,
     pub(crate) reading_items: Vec<ReadingItem>,
+    pub(crate) categories: Vec<Category>,
+    pub(crate) category_form: Option<CategoryForm>,
+    pub(crate) category_name_focus: FocusHandle,
+    pub(crate) category_icon_focus: FocusHandle,
     pub(crate) reading_list: Option<i64>,
     pub(crate) reading_list_form: Option<String>,
     pub(crate) reading_list_focus: FocusHandle,
@@ -415,6 +453,7 @@ pub(crate) struct Lattice {
     pub(crate) habit_date_month_focus: FocusHandle,
     pub(crate) habit_date_day_focus: FocusHandle,
     pub(crate) habit_editor_focus: FocusHandle,
+    pub(crate) habit_checklist_focus: FocusHandle,
 
     pub(crate) mood_note: String,
     pub(crate) mood_svg: String,
@@ -542,6 +581,10 @@ impl Lattice {
             bridge_note: None,
             reading_lists: Vec::new(),
             reading_items: Vec::new(),
+            categories: Vec::new(),
+            category_form: None,
+            category_name_focus: cx.focus_handle(),
+            category_icon_focus: cx.focus_handle(),
             reading_list: None,
             reading_list_form: None,
             reading_list_focus: cx.focus_handle(),
@@ -618,6 +661,7 @@ impl Lattice {
             habit_date_month_focus: cx.focus_handle(),
             habit_date_day_focus: cx.focus_handle(),
             habit_editor_focus: cx.focus_handle(),
+            habit_checklist_focus: cx.focus_handle(),
             mood_note: String::new(),
             mood_svg: String::new(),
             mood_focus: cx.focus_handle(),
@@ -729,6 +773,8 @@ impl Lattice {
         self.board_columns = self.db.load_board_columns(account).unwrap_or_default();
         self.time = self.db.load_time(account).unwrap_or_default();
         self.pinned_first = self.db.pinned_first();
+        let _ = self.db.ensure_categories(account);
+        self.categories = self.db.categories(account).unwrap_or_default();
         self.accent_key = self
             .db
             .get_setting(&format!("accent_{account}"))
@@ -1529,6 +1575,11 @@ impl Lattice {
             subtask: String::new(),
             minutes: String::new(),
             pinned: task.pinned,
+            category_id: task.category_id,
+            repeat: task.repeat,
+            repeat_interval: task.repeat_interval.max(1),
+            repeat_days: task.repeat_days,
+            repeat_anchor: task.repeat_anchor,
             error: None,
         });
         self.editor_field = EditField::Title;
@@ -1571,6 +1622,11 @@ impl Lattice {
             subtask: String::new(),
             minutes: String::new(),
             pinned: false,
+            category_id: None,
+            repeat: "none".into(),
+            repeat_interval: 1,
+            repeat_days: 0,
+            repeat_anchor: String::new(),
             error: None,
         });
         self.editor_field = EditField::Title;
@@ -1599,6 +1655,29 @@ impl Lattice {
         let tags = editor.tags.clone();
         let projects = editor.project_ids.clone();
         let pinned = editor.pinned;
+        let category_id = editor.category_id;
+        let repeat = editor.repeat.clone();
+        let repeat_interval = editor.repeat_interval.max(1);
+        let repeat_days = editor.repeat_days;
+        let old_task = id_opt.and_then(|id| self.tasks.iter().find(|t| t.id == id).cloned());
+        let old_status = old_task.as_ref().map(|t| t.status);
+        let mut repeat_anchor = editor.repeat_anchor.clone();
+        if repeat == "none" {
+            repeat_anchor.clear();
+        } else {
+            let unchanged = old_task
+                .as_ref()
+                .map(|t| {
+                    t.repeat == repeat
+                        && t.repeat_interval == repeat_interval
+                        && t.repeat_days == repeat_days
+                        && !t.repeat_anchor.is_empty()
+                })
+                .unwrap_or(false);
+            if !unchanged {
+                repeat_anchor = day_of(0);
+            }
+        }
 
         let id = match id_opt {
             Some(id) => id,
@@ -1643,14 +1722,33 @@ impl Lattice {
             self.flash(format!("Could not save the pin: {err}"), cx);
             return;
         }
+        if let Err(err) = self.db.set_task_category(id, category_id) {
+            self.flash(format!("Could not save the category: {err}"), cx);
+            return;
+        }
+        if let Err(err) = self
+            .db
+            .set_task_repeat(id, &repeat, repeat_interval, repeat_days, &repeat_anchor)
+        {
+            self.flash(format!("Could not save the repeat: {err}"), cx);
+            return;
+        }
         let created = id_opt.is_none();
+        let became_done = status == Status::Done && old_status != Some(Status::Done);
         self.editor = None;
         self.reload();
+        let mut next_note = String::new();
+        if became_done && repeat != "none" {
+            if let Some(next_date) = self.spawn_next_recurrence(id) {
+                self.reload();
+                next_note = format!(" · next {next_date}");
+            }
+        }
         self.flash(
             if created {
-                format!("Created · {title}")
+                format!("Created · {title}{next_note}")
             } else {
-                format!("Saved · {title}")
+                format!("Saved · {title}{next_note}")
             },
             cx,
         );
@@ -2084,14 +2182,78 @@ impl Lattice {
     }
 
     pub(crate) fn set_status(&mut self, id: i64, status: Status, cx: &mut Context<Self>) {
+        let before = self.tasks.iter().find(|t| t.id == id).cloned();
         if let Err(err) = self.db.set_status(id, status) {
             self.flash(format!("Could not save: {err}"), cx);
             return;
         }
         self.reload();
         self.picker = None;
-        self.flash(format!("{} · {}", status.after_click(), self.title_of(id)), cx);
+        let mut next_note = String::new();
+        if status == Status::Done {
+            let repeats = before
+                .as_ref()
+                .map(|t| t.status != Status::Done && t.repeat != "none")
+                .unwrap_or(false);
+            if repeats {
+                if let Some(next_date) = self.spawn_next_recurrence(id) {
+                    self.reload();
+                    next_note = format!(" · next {next_date}");
+                }
+            }
+        }
+        self.flash(
+            format!("{} · {}{next_note}", status.after_click(), self.title_of(id)),
+            cx,
+        );
         cx.notify();
+    }
+
+    /// Spawn the next occurrence of a recurring task after it was completed.
+    /// Returns the next anchor date on success.
+    pub(crate) fn spawn_next_recurrence(&mut self, source_id: i64) -> Option<String> {
+        let task = self.tasks.iter().find(|t| t.id == source_id).cloned()?;
+        if task.repeat == "none" {
+            return None;
+        }
+        let account = self.account.as_ref()?.id;
+        let today = NaiveDate::parse_from_str(&day_of(0), "%Y-%m-%d").ok()?;
+        let anchor = NaiveDate::parse_from_str(&task.repeat_anchor, "%Y-%m-%d").unwrap_or(today);
+        let next = next_repeat_date(
+            &task.repeat,
+            task.repeat_interval,
+            task.repeat_days,
+            anchor,
+            today,
+        );
+        let next_str = next.format("%Y-%m-%d").to_string();
+        let new_id = self
+            .db
+            .insert_task_in_status(
+                account,
+                task.parent_id,
+                &task.project_ids,
+                &task.title,
+                Status::Todo,
+                task.priority,
+                &task.tags,
+            )
+            .ok()?;
+        let _ = self.db.update_task_details(
+            new_id,
+            &task.title,
+            &task.description,
+            &task.note,
+            Status::Todo,
+            task.priority,
+        );
+        let _ = self.db.set_task_projects(new_id, &task.project_ids);
+        let _ = self.db.set_task_category(new_id, task.category_id);
+        let _ = self.db.set_task_time_label(new_id, &task.time_label);
+        let _ = self
+            .db
+            .set_task_repeat(new_id, &task.repeat, task.repeat_interval, task.repeat_days, &next_str);
+        Some(next_str)
     }
 
     pub(crate) fn remove_task(&mut self, id: i64, cx: &mut Context<Self>) {
@@ -2159,6 +2321,13 @@ impl Lattice {
             date_year: Local::now().format("%Y").to_string(),
             date_month: Local::now().format("%-m").to_string(),
             date_day: Local::now().format("%-d").to_string(),
+            category_id: habit.category_id,
+            mode: habit.mode.clone(),
+            checklist_target: Some(habit.id),
+            pending_target: None,
+            checklist_input: String::new(),
+            pending_items: Vec::new(),
+            next_pending_key: 1,
         });
         self.habit_field = HabitField::Name;
         self.habit_editor_focus.focus(window, cx);
@@ -2465,6 +2634,13 @@ impl Lattice {
             date_year: Local::now().format("%Y").to_string(),
             date_month: Local::now().format("%-m").to_string(),
             date_day: Local::now().format("%-d").to_string(),
+            category_id: None,
+            mode: "quantity".into(),
+            checklist_target: None,
+            pending_target: None,
+            checklist_input: String::new(),
+            pending_items: Vec::new(),
+            next_pending_key: 1,
         });
         self.habit_field = HabitField::Name;
         self.habit_editor_focus.focus(window, cx);
@@ -2573,25 +2749,57 @@ impl Lattice {
             return;
         };
         let id_opt = editor.id;
+        let is_checklist = editor.mode == "checklist";
         let pending = editor.pending.clone();
+        let category_id = editor.category_id;
         let name = editor.name.trim().to_string();
         if name.is_empty() {
             self.flash("A habit needs a name", cx);
             return;
         }
-        let goal = editor.goal.parse::<f64>().unwrap_or(1.0).max(0.1);
-        let step = editor.step.parse::<f64>().unwrap_or(1.0).max(0.1);
+        let goal = if is_checklist {
+            1.0
+        } else {
+            editor.goal.parse::<f64>().unwrap_or(1.0).max(0.1)
+        };
+        let step = if is_checklist {
+            1.0
+        } else {
+            editor.step.parse::<f64>().unwrap_or(1.0).max(0.1)
+        };
+        let unit = if is_checklist {
+            String::new()
+        } else {
+            editor.unit.clone()
+        };
         if !editor.reminder.is_empty() && parse_hhmm(&editor.reminder).is_none() {
             self.flash("Reminder time should look like 07:30", cx);
             return;
         }
+        let account = self.account.as_ref().map(|a| a.id);
+        let mode_key = editor.mode.clone();
+        let tone = editor.tone.clone();
+        let note = editor.note.clone();
+        let reminder = editor.reminder.clone();
+        let days = editor.days;
+        let drafts = if is_checklist {
+            editor.pending_items.clone()
+        } else {
+            Vec::new()
+        };
+        let old_mode = id_opt.and_then(|id| {
+            self.habits
+                .iter()
+                .find(|h| h.id == id)
+                .map(|h| h.mode.clone())
+        });
         let id = match id_opt {
             Some(id) => id,
             None => {
-                let Some(account) = self.account.as_ref().map(|a| a.id) else {
+                let Some(account) = account else {
                     return;
                 };
-                match self.db.insert_habit(account, &name, &editor.unit, goal, step) {
+                match self.db.insert_habit(account, &name, &unit, goal, step) {
                     Ok(id) => id,
                     Err(err) => {
                         self.flash(format!("Could not create: {err}"), cx);
@@ -2603,25 +2811,212 @@ impl Lattice {
         if let Err(err) = self.db.update_habit(
             id,
             &name,
-            &editor.unit,
+            &unit,
             goal,
             step,
-            &editor.tone,
-            &editor.note,
-            &editor.reminder,
-            editor.days,
+            &tone,
+            &note,
+            &reminder,
+            days,
         ) {
             self.flash(format!("Could not save: {err}"), cx);
+            return;
+        }
+        if let Err(err) = self.db.set_habit_mode(id, &mode_key) {
+            self.flash(format!("Could not save the mode: {err}"), cx);
+            return;
+        }
+        if old_mode.as_deref() == Some("checklist") && !is_checklist {
+            let _ = self.db.detach_habit_children(id);
+        }
+        if let Err(err) = self.db.set_habit_category(id, category_id) {
+            self.flash(format!("Could not save the category: {err}"), cx);
             return;
         }
         if id_opt.is_none() {
             for (day, amount) in &pending {
                 let _ = self.db.set_habit_log(id, day, *amount);
             }
+            if is_checklist {
+                if let Some(account) = account {
+                    let mut map: HashMap<usize, i64> = HashMap::new();
+                    for draft in &drafts {
+                        let parent_db = match draft.parent {
+                            Some(parent_key) => map.get(&parent_key).copied().unwrap_or(id),
+                            None => id,
+                        };
+                        if let Ok(child_id) =
+                            self.db
+                                .insert_child_habit(account, parent_db, &draft.name, &tone, category_id)
+                        {
+                            map.insert(draft.key, child_id);
+                        }
+                    }
+                }
+            }
         }
         self.habit_editor = None;
         self.reload();
         self.flash(format!("Saved · {name}"), cx);
+        cx.notify();
+    }
+
+    // ------------------------------------------------------- checklist habits
+
+    pub(crate) fn habit_checklist_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if ev.keystroke.key == "escape" {
+            self.close_habit_editor(cx);
+            return;
+        }
+        if ev.keystroke.key == "enter" {
+            self.add_habit_checklist_item(window, cx);
+            return;
+        }
+        let Some(editor) = self.habit_editor.as_mut() else {
+            return;
+        };
+        if ev.keystroke.key == "backspace" {
+            editor.checklist_input.pop();
+        } else if let Some(ch) = &ev.keystroke.key_char {
+            if !ev.keystroke.modifiers.control && !ev.keystroke.modifiers.platform {
+                editor.checklist_input.push_str(ch);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn add_habit_checklist_item(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.habit_editor.as_ref() else {
+            return;
+        };
+        let name = editor.checklist_input.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let id_opt = editor.id;
+        let tone = editor.tone.clone();
+        let category = editor.category_id;
+        if let Some(parent_id) = id_opt {
+            let requested = editor.checklist_target.unwrap_or(parent_id);
+            let target = if requested == parent_id
+                || self.habits.iter().any(|h| h.id == requested)
+            {
+                requested
+            } else {
+                parent_id
+            };
+            let Some(account) = self.account.as_ref().map(|a| a.id) else {
+                return;
+            };
+            match self.db.insert_child_habit(account, target, &name, &tone, category) {
+                Ok(_) => {
+                    if let Some(editor) = self.habit_editor.as_mut() {
+                        editor.checklist_input.clear();
+                    }
+                    self.reload();
+                    self.flash(format!("Added · {name}"), cx);
+                }
+                Err(err) => self.flash(format!("Could not add item: {err}"), cx),
+            }
+        } else {
+            let Some(editor) = self.habit_editor.as_mut() else {
+                return;
+            };
+            let key = editor.next_pending_key;
+            editor.next_pending_key += 1;
+            let parent = editor.pending_target;
+            editor.pending_items.push(ChecklistItemDraft {
+                key,
+                parent,
+                name: name.clone(),
+            });
+            editor.checklist_input.clear();
+            self.flash(format!("Added · {name}"), cx);
+        }
+        self.habit_checklist_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_habit_checklist_existing(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(parent_id) = self.habit_editor.as_ref().and_then(|e| e.id) else {
+            return;
+        };
+        if id == parent_id {
+            return;
+        }
+        let _ = self.db.delete_habit(id);
+        if let Some(editor) = self.habit_editor.as_mut() {
+            if editor.checklist_target == Some(id) {
+                editor.checklist_target = Some(parent_id);
+            }
+        }
+        self.reload();
+        self.flash("Checklist item removed", cx);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_habit_checklist_pending(&mut self, key: usize, cx: &mut Context<Self>) {
+        let Some(editor) = self.habit_editor.as_mut() else {
+            return;
+        };
+        let mut doomed = vec![key];
+        let mut index = 0;
+        while index < doomed.len() {
+            let current = doomed[index];
+            for item in &editor.pending_items {
+                if item.parent == Some(current) && !doomed.contains(&item.key) {
+                    doomed.push(item.key);
+                }
+            }
+            index += 1;
+        }
+        editor.pending_items.retain(|item| !doomed.contains(&item.key));
+        if let Some(target) = editor.pending_target {
+            if doomed.contains(&target) {
+                editor.pending_target = None;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Toggle a checklist leaf, or an entire checklist branch, for today.
+    pub(crate) fn toggle_habit_node(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(habit) = self.habits.iter().find(|h| h.id == id).cloned() else {
+            return;
+        };
+        let today = day_of(0);
+        let complete = self.habit_day_ratio(id, &today) >= 0.999;
+        let leaves = self.habit_leaf_ids(id);
+        for leaf in &leaves {
+            let Some(leaf_habit) = self.habits.iter().find(|h| h.id == *leaf).cloned() else {
+                continue;
+            };
+            let target = if leaf_habit.mode == "checklist" {
+                1.0
+            } else {
+                leaf_habit.goal.max(0.1)
+            };
+            let amount = if complete { 0.0 } else { target };
+            let _ = self.db.set_habit_log(*leaf, &today, amount);
+        }
+        self.reload();
+        self.flash(
+            format!(
+                "{} · {}",
+                if complete { "Cleared" } else { "Checked" },
+                habit.name
+            ),
+            cx,
+        );
         cx.notify();
     }
 
@@ -2647,24 +3042,29 @@ impl Lattice {
             .habits
             .iter()
             .find(|habit| {
-                !habit.reminder.trim().is_empty()
+                habit.parent_id.is_none()
+                    && !habit.reminder.trim().is_empty()
                     && habit.reminder_days & bit != 0
                     && habit.last_notified != today
                     && parse_hhmm(&habit.reminder).map(|m| m <= minutes).unwrap_or(false)
-                    && self.habit_today(habit.id) < habit.goal
+                    && self.habit_day_ratio(habit.id, &today) < 0.999
             })
             .cloned();
         if let Some(habit) = due {
             self.db.mark_habit_notified(habit.id, &today);
             let message = if habit.note.trim().is_empty() {
-                format!(
-                    "Reminder · {} — {} {}",
-                    habit.name,
-                    trim_num(habit.goal),
-                    habit.unit
-                )
+                if habit.mode == "checklist" {
+                    format!("Reminder · {} - checklist", habit.name)
+                } else {
+                    format!(
+                        "Reminder · {} - {} {}",
+                        habit.name,
+                        trim_num(habit.goal),
+                        habit.unit
+                    )
+                }
             } else {
-                format!("Reminder · {} — {}", habit.name, habit.note)
+                format!("Reminder · {} - {}", habit.name, habit.note)
             };
             self.flash(message, cx);
             self.reload();
@@ -2687,6 +3087,10 @@ impl Lattice {
     pub(crate) fn bump_habit(&mut self, id: i64, delta: f64, cx: &mut Context<Self>) {
         let habit = self.habits.iter().find(|h| h.id == id).cloned();
         let Some(habit) = habit else { return };
+        if habit.mode == "checklist" {
+            self.toggle_habit_node(id, cx);
+            return;
+        }
         match self.db.add_amount(id, delta) {
             Ok(amount) => {
                 self.reload();
@@ -3300,69 +3704,192 @@ impl Lattice {
 
     // --------------------------------------------------------------- habits
 
-    pub(crate) fn habit_today(&self, habit_id: i64) -> f64 {
-        let today = day_of(0);
+    pub(crate) fn habit_children(&self, id: i64) -> Vec<Habit> {
+        self.habits
+            .iter()
+            .filter(|h| h.parent_id == Some(id))
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn root_habits(&self) -> Vec<Habit> {
+        self.habits
+            .iter()
+            .filter(|h| h.parent_id.is_none())
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn root_habit_count(&self) -> usize {
+        self.habits
+            .iter()
+            .filter(|h| h.parent_id.is_none())
+            .count()
+    }
+
+    pub(crate) fn habit_descendant_ids(&self, id: i64) -> Vec<i64> {
+        let mut out = vec![id];
+        let mut index = 0;
+        while index < out.len() {
+            let current = out[index];
+            for child in self.habits.iter().filter(|h| h.parent_id == Some(current)) {
+                if !out.contains(&child.id) {
+                    out.push(child.id);
+                }
+            }
+            index += 1;
+        }
+        out
+    }
+
+    pub(crate) fn habit_leaf_ids(&self, id: i64) -> Vec<i64> {
+        let children = self.habit_children(id);
+        if children.is_empty() {
+            return vec![id];
+        }
+        let mut out = Vec::new();
+        for child in children {
+            out.extend(self.habit_leaf_ids(child.id));
+        }
+        out
+    }
+
+    fn raw_habit_amount(&self, habit_id: i64, day: &str) -> f64 {
         self.logs
             .iter()
-            .find(|l| l.habit_id == habit_id && l.day == today)
+            .find(|l| l.habit_id == habit_id && l.day == day)
             .map(|l| l.amount)
             .unwrap_or(0.0)
     }
 
+    fn habit_day_counts(&self, id: i64, day: &str) -> (usize, usize) {
+        let Some(habit) = self.habits.iter().find(|h| h.id == id) else {
+            return (0, 1);
+        };
+        let children = self.habit_children(id);
+        if !children.is_empty() {
+            let mut done = 0usize;
+            let mut total = 0usize;
+            for child in children {
+                let (d, t) = self.habit_day_counts(child.id, day);
+                done += d;
+                total += t;
+            }
+            (done, total.max(1))
+        } else {
+            let target = if habit.mode == "checklist" {
+                1.0
+            } else {
+                habit.goal.max(0.1)
+            };
+            let done = if self.raw_habit_amount(id, day) + 1e-9 >= target {
+                1
+            } else {
+                0
+            };
+            (done, 1)
+        }
+    }
+
+    /// Today's display value: raw quantity for Quantity habits, completed leaf
+    /// count for Checklist parents, 0/1 for Checklist leaves.
+    pub(crate) fn habit_day_value(&self, id: i64, day: &str) -> f64 {
+        let Some(habit) = self.habits.iter().find(|h| h.id == id) else {
+            return 0.0;
+        };
+        let children = self.habit_children(id);
+        if !children.is_empty() {
+            self.habit_day_counts(id, day).0 as f64
+        } else if habit.mode == "checklist" {
+            if self.raw_habit_amount(id, day) >= 1.0 {
+                1.0
+            } else {
+                0.0
+            }
+        } else {
+            self.raw_habit_amount(id, day)
+        }
+    }
+
+    pub(crate) fn habit_day_goal_value(&self, id: i64) -> f64 {
+        let Some(habit) = self.habits.iter().find(|h| h.id == id) else {
+            return 1.0;
+        };
+        let children = self.habit_children(id);
+        if !children.is_empty() {
+            self.habit_day_counts(id, &day_of(0)).1 as f64
+        } else if habit.mode == "checklist" {
+            1.0
+        } else {
+            habit.goal.max(0.1)
+        }
+    }
+
+    pub(crate) fn habit_day_ratio(&self, id: i64, day: &str) -> f32 {
+        let Some(habit) = self.habits.iter().find(|h| h.id == id) else {
+            return 0.0;
+        };
+        let children = self.habit_children(id);
+        if !children.is_empty() {
+            let (done, total) = self.habit_day_counts(id, day);
+            (done as f32 / total.max(1) as f32).clamp(0.0, 1.0)
+        } else if habit.mode == "checklist" {
+            if self.raw_habit_amount(id, day) >= 1.0 {
+                1.0
+            } else {
+                0.0
+            }
+        } else {
+            (self.raw_habit_amount(id, day) / habit.goal.max(0.1)).clamp(0.0, 1.0) as f32
+        }
+    }
+
+    pub(crate) fn habit_today(&self, habit_id: i64) -> f64 {
+        self.habit_day_value(habit_id, &day_of(0))
+    }
+
+    /// Seven-day completion ratios, oldest first.
     pub(crate) fn habit_week(&self, habit_id: i64) -> Vec<f32> {
         (0..7)
             .rev()
-            .map(|offset| {
-                let day = day_of(offset);
-                self.logs
-                    .iter()
-                    .find(|l| l.habit_id == habit_id && l.day == day)
-                    .map(|l| l.amount as f32)
-                    .unwrap_or(0.0)
-            })
+            .map(|offset| self.habit_day_ratio(habit_id, &day_of(offset)))
             .collect()
     }
 
-    /// Last 30 days of a habit, oldest first, as raw amounts.
+    /// Last 30 days of a habit, oldest first, as completion ratios.
     pub(crate) fn habit_month(&self, habit_id: i64) -> Vec<f32> {
         (0..30)
             .rev()
-            .map(|offset| {
-                let day = day_of(offset);
-                self.logs
-                    .iter()
-                    .find(|l| l.habit_id == habit_id && l.day == day)
-                    .map(|l| l.amount as f32)
-                    .unwrap_or(0.0)
-            })
+            .map(|offset| self.habit_day_ratio(habit_id, &day_of(offset)))
             .collect()
     }
 
     pub(crate) fn habit_days_kept(&self, habit_id: i64) -> usize {
-        let mut days: HashSet<&str> = HashSet::new();
-        for log in self.logs.iter().filter(|l| l.habit_id == habit_id && l.amount > 0.0) {
-            days.insert(log.day.as_str());
+        let ids = self.habit_descendant_ids(habit_id);
+        let mut days: HashSet<String> = HashSet::new();
+        for log in self
+            .logs
+            .iter()
+            .filter(|l| ids.contains(&l.habit_id) && l.amount > 0.0)
+        {
+            days.insert(log.day.clone());
         }
-        days.len()
+        days.into_iter()
+            .filter(|day| self.habit_day_ratio(habit_id, day) >= 0.999)
+            .count()
     }
 
     pub(crate) fn habit_rate(&self, habit_id: i64) -> f32 {
-        let habit = match self.habits.iter().find(|h| h.id == habit_id) {
-            Some(h) => h,
-            None => return 0.0,
-        };
         let week = self.habit_week(habit_id);
         let count = week.len().max(1) as f32;
-        week.iter()
-            .map(|v| (*v as f64 / habit.goal).clamp(0.0, 1.0) as f32)
-            .sum::<f32>()
-            / count
+        week.iter().sum::<f32>() / count
     }
 
     pub(crate) fn habits_done_today(&self) -> usize {
-        self.habits
+        let today = day_of(0);
+        self.root_habits()
             .iter()
-            .filter(|h| self.habit_today(h.id) >= h.goal)
+            .filter(|h| self.habit_day_ratio(h.id, &today) >= 0.999)
             .count()
     }
 
@@ -3383,7 +3910,8 @@ impl Lattice {
 
     /// Seven-day completion ratio, oldest first, plus day initials.
     pub(crate) fn week_bars(&self) -> Vec<(String, f32)> {
-        if self.habits.is_empty() {
+        let roots = self.root_habits();
+        if roots.is_empty() {
             return Vec::new();
         }
         (0..7)
@@ -3398,16 +3926,10 @@ impl Lattice {
                     .unwrap_or('·')
                     .to_string();
                 let mut sum = 0.0f32;
-                for habit in &self.habits {
-                    let amount = self
-                        .logs
-                        .iter()
-                        .find(|l| l.habit_id == habit.id && l.day == day)
-                        .map(|l| l.amount)
-                        .unwrap_or(0.0);
-                    sum += (amount / habit.goal).clamp(0.0, 1.0) as f32;
+                for habit in &roots {
+                    sum += self.habit_day_ratio(habit.id, &day);
                 }
-                (initial, sum / self.habits.len() as f32)
+                (initial, sum / roots.len() as f32)
             })
             .collect()
     }
@@ -4510,6 +5032,187 @@ impl Lattice {
         }
     }
 
+    // ------------------------------------------------------------- categories
+
+    pub(crate) fn open_category_form(
+        &mut self,
+        existing: Option<Category>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.category_form = Some(match existing {
+            Some(category) => CategoryForm {
+                id: Some(category.id),
+                name: category.name,
+                icon: category.icon,
+                color: category.color,
+                delete_confirm: false,
+                icon_search: String::new(),
+                icon_group: String::new(),
+            },
+            None => CategoryForm {
+                id: None,
+                name: String::new(),
+                icon: "dots".into(),
+                color: "clay".into(),
+                delete_confirm: false,
+                icon_search: String::new(),
+                icon_group: String::new(),
+            },
+        });
+        self.category_name_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn category_icon_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        if ev.keystroke.key == "escape" {
+            self.category_form = None;
+            cx.notify();
+            return;
+        }
+        let Some(form) = self.category_form.as_mut() else {
+            return;
+        };
+        match ev.keystroke.key.as_str() {
+            "enter" => {
+                let hits = crate::icons::search_icons(&form.icon_search, &form.icon_group);
+                if let Some(first) = hits.first() {
+                    form.icon = (*first).to_string();
+                }
+            }
+            "backspace" => {
+                form.icon_search.pop();
+            }
+            _ => {
+                if let Some(ch) = &ev.keystroke.key_char {
+                    if !ev.keystroke.modifiers.control && !ev.keystroke.modifiers.platform {
+                        form.icon_search.push_str(ch);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_category_icon_group(&mut self, group: &str, cx: &mut Context<Self>) {
+        if let Some(form) = self.category_form.as_mut() {
+            form.icon_group = group.to_string();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn clear_category_icon_search(&mut self, cx: &mut Context<Self>) {
+        if let Some(form) = self.category_form.as_mut() {
+            form.icon_search.clear();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn ask_delete_category(&mut self, cx: &mut Context<Self>) {
+        if let Some(form) = self.category_form.as_mut() {
+            form.delete_confirm = true;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_delete_category(&mut self, cx: &mut Context<Self>) {
+        if let Some(form) = self.category_form.as_mut() {
+            form.delete_confirm = false;
+        }
+        cx.notify();
+    }
+
+    /// Look up a category by its id.
+    pub(crate) fn category(&self, id: Option<i64>) -> Option<&Category> {
+        id.and_then(|id| self.categories.iter().find(|category| category.id == id))
+    }
+
+    pub(crate) fn close_category_form(&mut self, cx: &mut Context<Self>) {
+        self.category_form = None;
+        cx.notify();
+    }
+
+    pub(crate) fn category_name_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        let Some(form) = self.category_form.as_mut() else {
+            return;
+        };
+        match ev.keystroke.key.as_str() {
+            "escape" => self.category_form = None,
+            "enter" => {
+                if !form.delete_confirm {
+                    self.save_category_form(cx);
+                }
+            }
+            "backspace" => {
+                form.name.pop();
+            }
+            _ => {
+                if let Some(ch) = &ev.keystroke.key_char {
+                    if !ev.keystroke.modifiers.control && !ev.keystroke.modifiers.platform {
+                        form.name.push_str(ch);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_category_form_icon(&mut self, icon: &str, cx: &mut Context<Self>) {
+        if let Some(form) = self.category_form.as_mut() {
+            form.icon = icon.to_string();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_category_form_color(&mut self, color: &str, cx: &mut Context<Self>) {
+        if let Some(form) = self.category_form.as_mut() {
+            form.color = color.to_string();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn save_category_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.category_form.clone() else {
+            return;
+        };
+        let name = form.name.trim().to_string();
+        if name.is_empty() {
+            self.flash("A category needs a name", cx);
+            return;
+        }
+        let Some(account) = self.account.as_ref().map(|account| account.id) else {
+            return;
+        };
+        let result = match form.id {
+            Some(id) => self.db.update_category(id, &name, &form.icon, &form.color),
+            None => self
+                .db
+                .create_category(account, &name, &form.icon, &form.color)
+                .map(|_| ()),
+        };
+        match result {
+            Ok(()) => {
+                self.category_form = None;
+                self.categories = self.db.categories(account).unwrap_or_default();
+                self.flash("Category saved", cx);
+            }
+            Err(err) => self.flash(format!("Could not save category: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn delete_category_now(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|account| account.id) else {
+            return;
+        };
+        let _ = self.db.delete_category(id);
+        self.categories = self.db.categories(account).unwrap_or_default();
+        self.category_form = None;
+        self.reload();
+        self.flash("Category deleted", cx);
+        cx.notify();
+    }
+
     // ------------------------------------------------------------- attachments
 
     pub(crate) fn add_attachment_picked(
@@ -5008,7 +5711,7 @@ impl Lattice {
     }
 }
 
-fn day_of(offset: i64) -> String {
+pub(crate) fn day_of(offset: i64) -> String {
     (Local::now() - Duration::days(offset))
         .format("%Y-%m-%d")
         .to_string()
@@ -5203,3 +5906,149 @@ pub(crate) fn fmt_duration(seconds: i64) -> String {
         format!("{rest}m")
     }
 }
+
+// ------------------------------------------------------------ recurrence helpers
+
+pub(crate) fn weekday_mask_label(mask: u8) -> String {
+    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        .iter()
+        .enumerate()
+        .filter(|(bit, _)| mask & (1 << bit) != 0)
+        .map(|(_, label)| *label)
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+pub(crate) fn repeat_unit_noun(unit: &str, interval: i64) -> String {
+    match unit {
+        "day" => if interval == 1 { "day".into() } else { "days".into() },
+        "week" => if interval == 1 { "week".into() } else { "weeks".into() },
+        "month" => if interval == 1 { "month".into() } else { "months".into() },
+        "year" => if interval == 1 { "year".into() } else { "years".into() },
+        _ => "day".into(),
+    }
+}
+
+pub(crate) fn repeat_label(unit: &str, interval: i64, days: u8) -> String {
+    let n = interval.max(1);
+    match unit {
+        "day" => {
+            if n == 1 {
+                "Every day".into()
+            } else {
+                format!("Every {n} days")
+            }
+        }
+        "week" => {
+            if days != 0 {
+                let mask = weekday_mask_label(days);
+                if n == 1 {
+                    format!("Every week · {mask}")
+                } else {
+                    format!("Every {n} weeks · {mask}")
+                }
+            } else if n == 1 {
+                "Every week".into()
+            } else {
+                format!("Every {n} weeks")
+            }
+        }
+        "month" => {
+            if n == 1 {
+                "Every month".into()
+            } else {
+                format!("Every {n} months")
+            }
+        }
+        "year" => {
+            if n == 1 {
+                "Every year".into()
+            } else {
+                format!("Every {n} years")
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+pub(crate) fn repeat_short(unit: &str, interval: i64, days: u8) -> String {
+    let n = interval.max(1);
+    match unit {
+        "day" => if n == 1 { "DAILY".into() } else { format!("EVERY {n} DAYS") },
+        "week" => {
+            if days != 0 {
+                let mask = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+                    .iter()
+                    .enumerate()
+                    .filter(|(bit, _)| days & (1 << bit) != 0)
+                    .map(|(_, label)| *label)
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if n == 1 {
+                    format!("WEEKLY · {mask}")
+                } else {
+                    format!("EVERY {n} WEEKS · {mask}")
+                }
+            } else if n == 1 {
+                "WEEKLY".into()
+            } else {
+                format!("EVERY {n} WEEKS")
+            }
+        }
+        "month" => if n == 1 { "MONTHLY".into() } else { format!("EVERY {n} MONTHS") },
+        "year" => if n == 1 { "YEARLY".into() } else { format!("EVERY {n} YEARS") },
+        _ => String::new(),
+    }
+}
+
+pub(crate) fn add_months_clamped(date: NaiveDate, months: i64) -> NaiveDate {
+    let total = date.year() as i64 * 12 + (date.month0() as i64) + months;
+    let year = total.div_euclid(12) as i32;
+    let month0 = total.rem_euclid(12) as u32;
+    let month = month0 + 1;
+    let mut day = date.day();
+    loop {
+        if let Some(candidate) = NaiveDate::from_ymd_opt(year, month, day) {
+            return candidate;
+        }
+        day = day.saturating_sub(1).max(1);
+    }
+}
+
+pub(crate) fn next_repeat_date(
+    unit: &str,
+    interval: i64,
+    days: u8,
+    anchor: NaiveDate,
+    after: NaiveDate,
+) -> NaiveDate {
+    let n = interval.max(1);
+    let base = if anchor > after { anchor } else { after };
+    match unit {
+        "day" => base + Duration::days(n),
+        "week" => {
+            if days != 0 {
+                let anchor_monday =
+                    anchor - Duration::days(anchor.weekday().num_days_from_monday() as i64);
+                for offset in 1..=3660i64 {
+                    let date = after + Duration::days(offset);
+                    let bit = 1u8 << date.weekday().num_days_from_monday();
+                    if days & bit == 0 {
+                        continue;
+                    }
+                    let week_index = (date - anchor_monday).num_days().div_euclid(7);
+                    if week_index.rem_euclid(n) == 0 {
+                        return date;
+                    }
+                }
+                after + Duration::days(7)
+            } else {
+                base + Duration::days(7 * n)
+            }
+        }
+        "month" => add_months_clamped(base, n),
+        "year" => add_months_clamped(base, 12 * n),
+        _ => after,
+    }
+}
+

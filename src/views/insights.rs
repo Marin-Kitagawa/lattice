@@ -18,7 +18,7 @@ impl Lattice {
         let total = self.tasks.len().max(1);
         let settled = self.settled_count();
         let habits_done = self.habits_done_today();
-        let habits = self.habits.len().max(1);
+        let habits = self.root_habit_count().max(1);
         let mood = self.mood_avg(30);
         let rhythm = self.week_rhythm();
 
@@ -266,13 +266,10 @@ impl Lattice {
 
         // habit completion
         let mut habit_rows = div().flex().flex_col().gap(px(if brass { 9. } else { 10. }));
-        let habits_vec = self.habits.clone();
+        let habits_vec = self.root_habits();
         for habit in &habits_vec {
             let week = self.habit_week(habit.id);
-            let values: Vec<f32> = week
-                .iter()
-                .map(|v| (*v as f64 / habit.goal).clamp(0.0, 1.0) as f32)
-                .collect();
+            let values: Vec<f32> = week.iter().map(|v| v.clamp(0.0, 1.0)).collect();
             let avg = values.iter().sum::<f32>() / values.len().max(1) as f32;
             let tone = crate::app::habit_tone(&pal, &habit.tone);
             habit_rows = habit_rows.child(
@@ -308,7 +305,11 @@ impl Lattice {
                         c(pal.text_2),
                     ))
                     .child(self.mono(
-                        format!("{} {}", trim_num(habit.goal), habit.unit),
+                        if habit.mode == "checklist" {
+                            format!("{} items", trim_num(self.habit_day_goal_value(habit.id)))
+                        } else {
+                            format!("{} {}", trim_num(habit.goal), habit.unit)
+                        },
                         if brass { 7.5 } else { 8.5 },
                         c(pal.text_3),
                     )),

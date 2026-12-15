@@ -1,6 +1,7 @@
 //! Habit editor: the whole ritual — unit, goal, schedule, reminder and notes.
 
 use crate::icons;
+use crate::model::Habit;
 use crate::state::*;
 use crate::theme::{a, c};
 use chrono::Local;
@@ -18,7 +19,7 @@ impl Lattice {
         let Some(editor) = self.habit_editor.as_ref() else {
             return div().into_any_element();
         };
-        let (id_opt, name, unit, goal, step, tone, note, reminder, days) = (
+        let (id_opt, name, unit, goal, step, tone, note, reminder, days, category_id, mode) = (
             editor.id,
             editor.name.clone(),
             editor.unit.clone(),
@@ -28,11 +29,25 @@ impl Lattice {
             editor.note.clone(),
             editor.reminder.clone(),
             editor.days,
+            editor.category_id,
+            editor.mode.clone(),
         );
+        let is_checklist = mode == "checklist";
         let kept = id_opt.map(|id| self.habit_days_kept(id)).unwrap_or(0);
         let rate = id_opt.map(|id| self.habit_rate(id)).unwrap_or(0.0);
         let today = id_opt.map(|id| self.habit_today(id)).unwrap_or(0.0);
-        let goal_num = goal.parse::<f64>().unwrap_or(1.0);
+        let goal_num = if is_checklist {
+            if let Some(id) = id_opt {
+                self.habit_day_goal_value(id)
+            } else {
+                self.habit_editor
+                    .as_ref()
+                    .map(|e| e.pending_items.len() as f64)
+                    .unwrap_or(0.0)
+            }
+        } else {
+            goal.parse::<f64>().unwrap_or(1.0)
+        };
         let goal_raw = goal.trim().parse::<f64>().unwrap_or(0.0);
         let calendar_enabled = id_opt.is_some() || (!unit.trim().is_empty() && goal_raw > 0.0);
         let focus = self.habit_editor_focus.clone();
@@ -46,19 +61,88 @@ impl Lattice {
             .overflow_y_scroll()
             .pr(px(4.));
 
-        // name + unit
-        body = body
-            .child(self.hed_field(
-                "NAME",
-                HabitField::Name,
-                &name,
-                "Morning pages",
-                14.0,
-                1,
-                window,
-                cx,
-            ))
-            .child(
+        // name
+        body = body.child(self.hed_field(
+            "NAME",
+            HabitField::Name,
+            &name,
+            if is_checklist { "Evening reset" } else { "Morning pages" },
+            14.0,
+            1,
+            window,
+            cx,
+        ));
+
+        // mode: Quantity vs Checklist
+        let mut mode_row = div().flex().gap(px(8.)).items_stretch();
+        for (key, title, subtitle) in [
+            ("quantity", "Quantity", "Track a number toward a goal: pages, minutes, bottles."),
+            ("checklist", "Checklist", "A nested list of habits. Done when every item is ticked."),
+        ] {
+            let active = mode == key;
+            let key_owned = key.to_string();
+            mode_row = mode_row.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap(px(3.))
+                    .p(px(10.))
+                    .rounded(px(if brass { 1. } else { 12. }))
+                    .border_1()
+                    .border_color(if active {
+                        c(pal.accent)
+                    } else {
+                        a(pal.line, 0.95)
+                    })
+                    .bg(if active {
+                        a(pal.accent, if brass { 0.12 } else { 0.08 })
+                    } else if brass {
+                        a(0xFFFFFF, 0.012)
+                    } else {
+                        c(pal.bg_soft)
+                    })
+                    .cursor_pointer()
+                    .hover(move |s| s.border_color(a(pal.accent, 0.65)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(icons::icon(
+                                if key == "quantity" { "chart" } else { "list" },
+                                12.0,
+                                if active { c(pal.accent) } else { c(pal.text_3) },
+                            ))
+                            .child(self.t(
+                                title,
+                                if brass { 12.5 } else { 12. },
+                                if active { c(pal.accent) } else { c(pal.text) },
+                            )),
+                    )
+                    .child(self.mono(
+                        subtitle,
+                        if brass { 6.2 } else { 7.2 },
+                        c(pal.text_3),
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = this.habit_editor.as_mut() {
+                            editor.mode = key_owned.clone();
+                            if editor.id.is_some() && editor.checklist_target.is_none() {
+                                editor.checklist_target = editor.id;
+                            }
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        body = body.child(self.hed_section("MODE", mode_row));
+
+        if is_checklist {
+            body = body.child(self.habit_checklist_builder(window, cx));
+        } else {
+            body = body.child(
                 div()
                     .flex()
                     .gap(px(8.))
@@ -93,6 +177,7 @@ impl Lattice {
                         cx,
                     ))),
             );
+        }
 
         // tone
         let mut tones = div().flex().items_center().gap(px(6.));
@@ -155,6 +240,76 @@ impl Lattice {
             );
         }
         body = body.child(self.hed_section("COLOUR", tones));
+
+        // category
+        let mut category_row = div().flex().flex_wrap().gap(px(6.));
+        let none_active = category_id.is_none();
+        category_row = category_row.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(if brass { 0. } else { 999. }))
+                .border_1()
+                .border_color(if none_active { c(pal.accent) } else { a(pal.line, 0.9) })
+                .bg(if none_active {
+                    a(pal.accent, 0.08)
+                } else {
+                    a(0x000000, 0.0)
+                })
+                .cursor_pointer()
+                .child(self.t(
+                    "None",
+                    if brass { 8.5 } else { 9. },
+                    if none_active { c(pal.accent) } else { c(pal.text_2) },
+                ))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    if let Some(editor) = this.habit_editor.as_mut() {
+                        editor.category_id = None;
+                    }
+                    cx.notify();
+                })),
+        );
+        for category in self.categories.clone() {
+            let active = category_id == Some(category.id);
+            let tone = c(crate::theme::category_color(&category.color, brass));
+            category_row = category_row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(if active { tone } else { a(pal.line, 0.9) })
+                    .bg(if active {
+                        tone.opacity(if brass { 0.14 } else { 0.16 })
+                    } else {
+                        a(0x000000, 0.0)
+                    })
+                    .cursor_pointer()
+                    .child(icons::icon(&category.icon, 10.0, tone))
+                    .child(self.t(
+                        category.name.clone(),
+                        if brass { 8.5 } else { 9. },
+                        if active { tone } else { c(pal.text_2) },
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = this.habit_editor.as_mut() {
+                            editor.category_id = if editor.category_id == Some(category.id) {
+                                None
+                            } else {
+                                Some(category.id)
+                            };
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        body = body.child(self.hed_section("CATEGORY", category_row));
 
         // schedule
         let mut day_row = div().flex().items_center().gap(px(4.));
@@ -273,7 +428,9 @@ impl Lattice {
         ));
         body = body.child(self.hed_section("REMINDER", reminder_row));
 
-        body = body.child(self.habit_calendar_section(calendar_enabled, window, cx));
+        if !is_checklist {
+            body = body.child(self.habit_calendar_section(calendar_enabled, window, cx));
+        }
 
         // note
         body = body.child(self.hed_field(
@@ -313,7 +470,11 @@ impl Lattice {
                     c(pal.text_3),
                 ))
                 .child(self.mono(
-                    format!("TODAY {} / {}", trim_num(today), trim_num(goal_num)),
+                    if is_checklist {
+                        format!("TODAY {} / {} ITEMS", trim_num(today), trim_num(goal_num))
+                    } else {
+                        format!("TODAY {} / {}", trim_num(today), trim_num(goal_num))
+                    },
                     if brass { 7. } else { 8. },
                     c(pal.teal),
                 )),
@@ -483,6 +644,438 @@ impl Lattice {
             })
             .child(card)
             .into_any_element()
+    }
+
+    fn habit_checklist_builder(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let Some(editor) = self.habit_editor.as_ref() else {
+            return div().into_any_element();
+        };
+        let id_opt = editor.id;
+        let tone = editor.tone.clone();
+        let checklist_target = editor.checklist_target;
+        let pending_target = editor.pending_target;
+        let checklist_input = editor.checklist_input.clone();
+        let pending_items = editor.pending_items.clone();
+        let mut target_existing = checklist_target.or(id_opt);
+        if let (Some(parent_id), Some(target)) = (id_opt, target_existing) {
+            if target != parent_id && !self.habits.iter().any(|h| h.id == target) {
+                target_existing = Some(parent_id);
+            }
+        }
+        let nodes: Vec<CheckNode> = if let Some(parent_id) = id_opt {
+            build_existing_check_nodes(&self.habits, parent_id, &tone)
+        } else {
+            build_pending_check_nodes(&pending_items, None, &tone)
+        };
+        let leaf_total: usize = nodes.iter().map(check_node_leaf_count).sum();
+
+        let target_name: Option<String> = if let Some(parent_id) = id_opt {
+            let target = target_existing.unwrap_or(parent_id);
+            if target == parent_id {
+                None
+            } else {
+                self.habits
+                    .iter()
+                    .find(|h| h.id == target)
+                    .map(|h| h.name.clone())
+            }
+        } else {
+            pending_target.and_then(|key| {
+                pending_items
+                    .iter()
+                    .find(|item| item.key == key)
+                    .map(|item| item.name.clone())
+            })
+        };
+
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .gap(px(7.))
+            .p(px(10.))
+            .rounded(px(if brass { 1. } else { 12. }))
+            .border_1()
+            .border_color(c(pal.line))
+            .bg(if brass {
+                a(0xFFFFFF, 0.012)
+            } else {
+                c(pal.bg_soft)
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(self.mono(
+                        if target_name.is_some() {
+                            format!(
+                                "ADD SUB-ITEM UNDER {}",
+                                target_name.clone().unwrap_or_default().to_uppercase()
+                            )
+                        } else {
+                            "ADD ITEM".to_string()
+                        },
+                        if brass { 6.5 } else { 7.5 },
+                        c(pal.accent),
+                    ))
+                    .when(target_name.is_some(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .h(px(20.))
+                                .px(px(7.))
+                                .rounded(px(if brass { 0. } else { 999. }))
+                                .border_1()
+                                .border_color(a(pal.line, 0.9))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(a(pal.accent, 0.08)))
+                                .child(self.mono(
+                                    "ADD TO ROOT",
+                                    if brass { 6. } else { 7. },
+                                    c(pal.text_2),
+                                ))
+                                .on_mouse_down(MouseButton::Left, cx.listener(
+                                    move |this, _, window, cx| {
+                                        if let Some(editor) = this.habit_editor.as_mut() {
+                                            if editor.id.is_some() {
+                                                editor.checklist_target = editor.id;
+                                            } else {
+                                                editor.pending_target = None;
+                                            }
+                                        }
+                                        this.habit_checklist_focus.focus(window, cx);
+                                        cx.notify();
+                                    },
+                                )),
+                        )
+                    }),
+            );
+
+        if nodes.is_empty() {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .py(px(8.))
+                    .child(
+                        self.t(
+                            "No checklist items yet.",
+                            if brass { 11. } else { 11.5 },
+                            c(pal.text_2),
+                        ),
+                    )
+                    .child(self.mono(
+                        "ITEMS ARE HABITS THEMSELVES · NEST THEM AS DEEP AS YOU LIKE",
+                        if brass { 6. } else { 7. },
+                        c(pal.text_3),
+                    )),
+            );
+        } else {
+            panel = panel.child(self.checklist_node_rows(
+                &nodes,
+                0,
+                target_existing,
+                pending_target,
+                id_opt,
+                window,
+                cx,
+            ));
+            panel = panel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(self.mono(
+                        format!(
+                            "{leaf_total} LEAF ITEM{}",
+                            if leaf_total == 1 { "" } else { "S" }
+                        ),
+                        if brass { 6.2 } else { 7.2 },
+                        c(pal.text_3),
+                    ))
+                    .child(self.mono(
+                        "THE WHOLE HABIT IS DONE WHEN EVERY LEAF IS TICKED",
+                        if brass { 6.2 } else { 7.2 },
+                        c(pal.text_3),
+                    )),
+            );
+        }
+
+        // composer
+        let focused = self.habit_checklist_focus.is_focused(window);
+        let empty = checklist_input.is_empty();
+        let caret = || div().w(px(1.2)).h(px(13.)).bg(c(pal.accent));
+        let field = div()
+            .id("habit-checklist-composer")
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .h(px(36.))
+            .px(px(10.))
+            .rounded(px(if brass { 1. } else { 9. }))
+            .border_1()
+            .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
+            .bg(if brass {
+                a(0xFFFFFF, 0.02)
+            } else {
+                c(pal.surface)
+            })
+            .cursor_text()
+            .track_focus(&self.habit_checklist_focus)
+            .child(icons::icon(
+                "plus",
+                11.0,
+                c(pal.accent),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .text_size(px(if brass { 11. } else { 11.5 }))
+                    .text_color(if empty {
+                        c(pal.text_3)
+                    } else {
+                        c(pal.text)
+                    })
+                    .child(if empty && focused {
+                        caret().into_any_element()
+                    } else {
+                        div().into_any_element()
+                    })
+                    .child(if empty {
+                        if target_name.is_some() {
+                            "Type a sub-item and press Enter".to_string()
+                        } else {
+                            "Type a checklist item and press Enter".to_string()
+                        }
+                    } else {
+                        checklist_input.clone()
+                    })
+                    .child(if !empty && focused {
+                        caret().ml(px(1.)).into_any_element()
+                    } else {
+                        div().into_any_element()
+                    }),
+            )
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.habit_checklist_focus.focus(window, cx);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                this.habit_checklist_key(ev, window, cx)
+            }));
+        let add_button = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(32.))
+            .px(px(11.))
+            .rounded(px(if brass { 0. } else { 999. }))
+            .bg(c(pal.accent))
+            .cursor_pointer()
+            .hover(move |s| s.bg(c(pal.accent_2)))
+            .child(self.mono(
+                "ADD",
+                if brass { 6.5 } else { 7.5 },
+                c(pal.on_accent),
+            ))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.add_habit_checklist_item(window, cx)
+            }));
+        panel = panel.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .child(div().flex_1().min_w(px(0.)).child(field))
+                .child(add_button),
+        );
+
+        let hint = if id_opt.is_some() {
+            "ITEMS ARE REAL HABITS · OPEN ONE WITH THE PENCIL TO GIVE IT A GOAL OR TURN IT INTO A CHECKLIST"
+        } else {
+            "ITEMS ARE SAVED AS HABITS WHEN YOU SAVE THIS CHECKLIST · ADD SUB-ITEMS WITH THE + ON ANY ROW"
+        };
+        panel.child(self.mono(
+            hint,
+            if brass { 6.0 } else { 7.0 },
+            c(pal.text_3),
+        ))
+        .into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn checklist_node_rows(
+        &mut self,
+        nodes: &[CheckNode],
+        depth: usize,
+        target_existing: Option<i64>,
+        target_pending: Option<usize>,
+        parent_id: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let mut col = div().flex().flex_col().gap(px(2.));
+        for node in nodes.to_vec() {
+            let tone = crate::app::habit_tone(&pal, &node.tone);
+            let is_group = !node.children.is_empty() || node.mode == "checklist";
+            let leaf_count = check_node_leaf_count(&node);
+            let active = if node.id.is_some() {
+                target_existing == node.id
+            } else {
+                target_pending == node.key
+            };
+            let summary = if is_group {
+                format!(
+                    "{} ITEM{}",
+                    leaf_count,
+                    if leaf_count == 1 { "" } else { "S" }
+                )
+            } else if node.mode == "checklist" {
+                "TICK TO COMPLETE".to_string()
+            } else if node.unit == "done" && (node.goal - 1.0).abs() < 0.001 {
+                "ONE TICK".to_string()
+            } else {
+                format!("{} {}", trim_num(node.goal), node.unit.to_uppercase())
+            };
+            let existing_id = node.id;
+            let pending_key = node.key;
+            let mut row = div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .pl(px(depth as f32 * 18. + 6.))
+                .pr(px(5.))
+                .py(px(5.))
+                .rounded(px(if brass { 0. } else { 7. }))
+                .border_1()
+                .border_color(if active {
+                    c(pal.accent)
+                } else {
+                    a(pal.line, 0.0)
+                })
+                .bg(if active {
+                    a(pal.accent, if brass { 0.12 } else { 0.07 })
+                } else {
+                    a(0x000000, 0.0)
+                })
+                .child(icons::icon(
+                    if is_group { "layers" } else { "check" },
+                    10.0,
+                    tone,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(
+                            self.t(node.name.clone(), if brass { 11. } else { 11.5 }, c(pal.text))
+                                .text_ellipsis(),
+                        ),
+                )
+                .child(self.mono(
+                    summary,
+                    if brass { 6.0 } else { 7.0 },
+                    c(pal.text_3),
+                ));
+
+            if let Some(id) = existing_id {
+                row = row.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(22.))
+                        .h(px(22.))
+                        .rounded(px(if brass { 0. } else { 6. }))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.accent, 0.10)))
+                        .child(icons::icon("pencil", 9.5, c(pal.text_3)))
+                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.open_habit_editor(id, window, cx)
+                        })),
+                );
+            }
+
+            let target_id = existing_id;
+            let target_key = pending_key;
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(22.,))
+                    .h(px(22.))
+                    .rounded(px(if brass { 0. } else { 6. }))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.accent, 0.10)))
+                    .child(icons::icon("plus", 9.5, c(pal.text_2)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        if let Some(editor) = this.habit_editor.as_mut() {
+                            if editor.id.is_some() {
+                                if target_id.is_some() {
+                                    editor.checklist_target = target_id;
+                                }
+                            } else {
+                                editor.pending_target = target_key;
+                            }
+                        }
+                        this.habit_checklist_focus.focus(window, cx);
+                        cx.notify();
+                    })),
+            );
+
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(22.))
+                    .h(px(22.))
+                    .rounded(px(if brass { 0. } else { 6. }))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.plum, 0.12)))
+                    .child(icons::icon("trash", 9.5, c(pal.text_3)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(id) = existing_id {
+                            this.remove_habit_checklist_existing(id, cx);
+                        } else if let Some(key) = pending_key {
+                            this.remove_habit_checklist_pending(key, cx);
+                        }
+                    })),
+            );
+
+            col = col.child(row);
+            if !node.children.is_empty() {
+                col = col.child(self.checklist_node_rows(
+                    &node.children,
+                    depth + 1,
+                    target_existing,
+                    target_pending,
+                    parent_id,
+                    window,
+                    cx,
+                ));
+            }
+        }
+        col.into_any_element()
     }
 
     fn habit_calendar_section(
@@ -908,7 +1501,9 @@ impl Lattice {
 
         let caret = || div().w(px(1.2)).h(px(size)).bg(c(pal.accent));
         let mut text_col = div().flex().flex_col();
-        for line in value.split('\n') {
+        let lines: Vec<&str> = value.split('\n').collect();
+        let last = lines.len().saturating_sub(1);
+        for (index, line) in lines.iter().enumerate() {
             text_col = text_col.child(
                 div()
                     .flex()
@@ -927,11 +1522,13 @@ impl Lattice {
                         " ".to_string()
                     } else {
                         line.to_string()
+                    })
+                    .child(if focused && !empty && index == last {
+                        caret()
+                    } else {
+                        div()
                     }),
             );
-        }
-        if focused && !empty {
-            text_col = text_col.child(caret());
         }
 
         let mut boxed = div()
@@ -1049,3 +1646,66 @@ impl Lattice {
             .into_any_element()
     }
 }
+
+#[derive(Clone)]
+struct CheckNode {
+    id: Option<i64>,
+    key: Option<usize>,
+    name: String,
+    unit: String,
+    goal: f64,
+    mode: String,
+    tone: String,
+    children: Vec<CheckNode>,
+}
+
+fn build_existing_check_nodes(habits: &[Habit], parent_id: i64, tone: &str) -> Vec<CheckNode> {
+    habits
+        .iter()
+        .filter(|h| h.parent_id == Some(parent_id))
+        .map(|h| CheckNode {
+            id: Some(h.id),
+            key: None,
+            name: h.name.clone(),
+            unit: h.unit.clone(),
+            goal: h.goal,
+            mode: h.mode.clone(),
+            tone: if h.tone.is_empty() {
+                tone.to_string()
+            } else {
+                h.tone.clone()
+            },
+            children: build_existing_check_nodes(habits, h.id, &h.tone),
+        })
+        .collect()
+}
+
+fn build_pending_check_nodes(
+    items: &[ChecklistItemDraft],
+    parent: Option<usize>,
+    tone: &str,
+) -> Vec<CheckNode> {
+    items
+        .iter()
+        .filter(|item| item.parent == parent)
+        .map(|item| CheckNode {
+            id: None,
+            key: Some(item.key),
+            name: item.name.clone(),
+            unit: "done".to_string(),
+            goal: 1.0,
+            mode: "quantity".to_string(),
+            tone: tone.to_string(),
+            children: build_pending_check_nodes(items, Some(item.key), tone),
+        })
+        .collect()
+}
+
+fn check_node_leaf_count(node: &CheckNode) -> usize {
+    if node.children.is_empty() {
+        1
+    } else {
+        node.children.iter().map(check_node_leaf_count).sum()
+    }
+}
+

@@ -175,11 +175,46 @@ pub(crate) const ACCENTS: [AccentChoice; 9] = [
     AccentChoice { key: "lavender", label: "Lavender", light: 0x776184, dark: 0xB5A2C4 },
 ];
 
+/// Colours offered for category labels.
+pub(crate) const CATEGORY_COLORS: [(&str, &str); 9] = [
+    ("clay", "Clay"),
+    ("olive", "Olive"),
+    ("plum", "Plum"),
+    ("rose", "Rose"),
+    ("pink", "Pink"),
+    ("magenta", "Magenta"),
+    ("coral", "Coral"),
+    ("lavender", "Lavender"),
+    ("amber", "Amber"),
+];
+
 pub(crate) fn accent_colors(key: &str) -> Option<(u32, u32)> {
     ACCENTS
         .iter()
         .find(|choice| choice.key == key && key != "skin")
         .map(|choice| (choice.light, choice.dark))
+}
+
+pub(crate) fn category_color(key: &str, dark: bool) -> u32 {
+    if key == "amber" {
+        return if dark { 0xD3AD7A } else { 0xB8915A };
+    }
+    match accent_colors(key) {
+        Some((light, dark_v)) => {
+            if dark {
+                dark_v
+            } else {
+                light
+            }
+        }
+        None => {
+            if dark {
+                0xC9A961
+            } else {
+                0xC4643F
+            }
+        }
+    }
 }
 
 pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {

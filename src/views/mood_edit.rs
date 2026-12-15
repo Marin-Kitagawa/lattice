@@ -383,7 +383,9 @@ impl Lattice {
 
         let caret = || div().w(px(1.2)).h(px(size)).bg(c(pal.accent));
         let mut text_col = div().flex().flex_col();
-        for line in value.split('\n') {
+        let lines: Vec<&str> = value.split('\n').collect();
+        let last = lines.len().saturating_sub(1);
+        for (index, line) in lines.iter().enumerate() {
             text_col = text_col.child(
                 div()
                     .flex()
@@ -402,11 +404,13 @@ impl Lattice {
                         " ".to_string()
                     } else {
                         line.to_string()
+                    })
+                    .child(if focused && !empty && index == last {
+                        caret()
+                    } else {
+                        div()
                     }),
             );
-        }
-        if focused && !empty {
-            text_col = text_col.child(caret());
         }
 
         let mut boxed = div()

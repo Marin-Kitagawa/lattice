@@ -403,6 +403,11 @@ pub struct TaskItem {
     pub note: String,
     pub position: i64,
     pub pinned: bool,
+    pub category_id: Option<i64>,
+    pub repeat: String,
+    pub repeat_interval: i64,
+    pub repeat_days: u8,
+    pub repeat_anchor: String,
     pub created_at: String,
     pub updated_at: String,
     pub done_at: Option<String>,
@@ -596,6 +601,9 @@ pub struct Habit {
     pub reminder: String,
     pub reminder_days: u8,
     pub last_notified: String,
+    pub category_id: Option<i64>,
+    pub mode: String,
+    pub parent_id: Option<i64>,
 }
 
 #[derive(Clone, Debug)]
@@ -783,6 +791,15 @@ pub struct Attachment {
     pub file: String,
     pub size: u64,
     pub created_at: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub icon: String,
+    pub color: String,
+    pub position: i64,
 }
 
 pub fn mood_def(key: &str) -> MoodDef {

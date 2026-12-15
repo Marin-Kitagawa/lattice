@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.8.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.8.4-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@
 - [The shape of the app](#the-shape-of-the-app)
 - [One ledger, many memberships](#one-ledger-many-memberships)
 - [Quick start](#quick-start)
-- [The fifteen pages](#the-fifteen-pages)
+- [The sixteen pages](#the-sixteen-pages)
 - [Tasks, in full](#tasks-in-full)
 - [The board](#the-board)
 - [Habits](#habits)
@@ -66,12 +66,12 @@ draft, filter and timer; one `Database` owns SQLite.
   <img src="assets/diagrams/architecture.svg" alt="Architecture diagram: GPUI window, state, SQLite, snapshots and cloud APIs" width="100%">
 </p>
 
-- **Shell → fifteen views.** The left sidebar is only navigation and counts; the right rail carries
+- **Shell → sixteen views.** The left sidebar is only navigation and counts; the right rail carries
   the account, profiles, workspaces, projects and the skin switch; the top bar holds search and a
   page-aware *New* button. **Overview** is the landing page, with mood, habits, focus and status mix.
 - **One in-memory state.** Editing drafts, the tag picker, kanban drag state, time timers,
   reminders and every mutation live in `Lattice`. Views read it; they never own it.
-- **One SQLite file.** Tasks, tags, projects, habits, habit logs, moods, reading lists, journeys,
+- **One SQLite file.** Tasks, tags, projects, habits, categories, habit logs, moods, reading lists, journeys,
   attachments, time entries, settings and trash all live in `lattice.db`, with foreign keys and
   transactions on.
 - **Snapshots.** `VACUUM INTO` writes a consistent copy into `backups/` while the app keeps
@@ -101,7 +101,7 @@ projects and any number of tags. **Structure** is the page where those membershi
 the database keeps the joins in explicit tables.
 
 <p align="center">
-  <img src="assets/diagrams/data-model.svg" alt="Entity relationship diagram for accounts, profiles, workspaces, projects, tasks, tags, habits and moods" width="100%">
+  <img src="assets/diagrams/data-model.svg" alt="Entity relationship diagram for accounts, profiles, workspaces, projects, tasks, tags, categories, habits and moods" width="100%">
 </p>
 
 Each account keeps a default profile (**Personal**), default workspace (**Everyday**) and default
@@ -156,7 +156,7 @@ Long pages scroll;
 
 ---
 
-## The fifteen pages
+## The sixteen pages
 
 Every page shares the shell: navigation on the left, the account and org rail on the right, search
 and a page-aware action on top, and a bottom status line. **Overview** carries the mood, habit,
@@ -237,6 +237,39 @@ for trips, projects, seasons of a life — anything that reads as a sequence rat
 Quietly measured: settled ratio, habits kept today, mood average over 30 days, week rhythm, a bar
 for every one of the 22 statuses, status-family composition, this week's habit bars, and a
 day-by-day kept chart.
+
+---
+
+### Categories
+
+<p align="center"><img src="assets/screenshots/categories.png" alt="Categories page with seeded, coloured category cards" width="100%"></p>
+
+Categories are reusable, coloured labels that tasks and habits share. Every new account is seeded
+with fifteen: Quit a bad habit, Art, Task, Meditation, Study, Sports, Entertainment, Social,
+Finance, Health, Work, Nutrition, Home, Outdoor and Other.
+
+- **Create, edit and delete.** The page's card grid and the top-bar **New category** button open the
+  editor. Deleting asks for confirmation and keeps every task and habit - they simply become
+  uncategorised.
+- **Name, icon and colour.** Each category has its own name, glyph and one of nine palette colours
+  (Clay, Olive, Plum, Rose, Pink, Magenta, Coral, Lavender, Amber).
+- **111-glyph picker with search.** The icon library is bundled inline as vector paths (no
+  icon-font files, no network requests) and covers the same visual vocabulary as the Feather,
+  Tabler, Remix, Boxicons, Octicons, Font Awesome and Simple Icons families: habits, art, study,
+  sports, food, money, health, travel, home, nature, media, tools, weather, symbols and more.
+- **Search every way you can think of.** Type an icon name, a meaning or synonym ("fitness",
+  "sleep", "money", "quit"), a group label, several words, a plural or a typo ("grduation" finds
+  graduation). Narrow with the sixteen group chips (Sports, Health, Food, Money, Study, Work, Travel,
+  Home, Nature, Media, Social, Tech, Art, Habits, Weather, Symbols), clear the query with the x, or
+  press `Enter` to pick the first match. Fuzzy spelling, stems and one-letter slips are tolerated.
+- **Live preview.** The editor updates its preview chip as you type, pick an icon and choose a
+  colour; `Enter` saves, `Esc` closes.
+- **Used everywhere.** Assign a category in the task editor or habit editor, see it on task rows
+  and habit cards, and see task/habit counts on each category card.
+
+<p align="center"><img src="assets/screenshots/category-editor.png" alt="Category editor with name field, icon picker and colour swatches" width="100%"></p>
+
+---
 
 ### Structure
 
@@ -395,10 +428,30 @@ One modal covers both **New task** and **Edit task** (`id: Option<i64>`):
 - All 22 statuses (the four families are visually grouped).
 - All six priorities.
 - Project chips (many-to-many) belonging to the current account.
+- Category chip (one per task) picked from the account's categories - or create them on
+  Categories.
 - Tag field with search, multi-select and create-many.
 - Subtasks: add, edit and remove without leaving the parent.
 - Time: timer state and manual minutes.
 - `Create task` / `Save task`, `Cancel`, `Esc`.
+
+### Recurring tasks
+
+<p align="center"><img src="assets/screenshots/recurring-task.png" alt="Task editor with repeat rules, interval and weekday picker" width="100%"></p>
+
+Any task can repeat. Open the task editor and use the **REPEAT** section:
+
+- **Never / Daily / Weekly / Monthly / Yearly** - pick a cadence.
+- **Every N days, weeks, months or years** - step the interval from 1 to 999.
+- **Weekly weekdays** - for Weekly, tap any of M T W T F S S to choose the days; leave them empty
+  to repeat on the same weekday the task was completed. `NEXT` previews the date of the next copy.
+- **Done creates the next copy.** When a recurring task is marked Done (from the row picker, board
+  drag or task editor), the original stays in Done and a fresh copy is created in To-do. The copy
+  keeps the title, description, markdown notes, projects, tags, priority, category, time label and
+  repeat rule, and gets a new anchor date. Cancelling a recurring task does not spawn anything.
+- **No backlog flood.** The next date is computed from the anchor (or today, whichever is later),
+  so completing an overdue task creates one future occurrence, not a pile of missed ones.
+- Recurring tasks carry a teal repeat badge on their row, e.g. `WEEKLY · Mo/We/Fr` or `EVERY 2 WEEKS`.
 
 ---
 
@@ -425,8 +478,40 @@ Only top-level tasks are cards; nested tasks are visible in the task editor and 
 
 ## Habits
 
-A habit is a custom unit, a goal, a step, a colour, a weekday schedule, an optional reminder and a
-note. There is no fixed "days" model: `pages`, `bottles`, `minutes`, `entries` all work.
+A habit has a colour, a category, a weekday schedule, an optional reminder, a note and one of
+two **modes**: Quantity (a unit and goal) or Checklist (nested habit items).
+
+### Two modes: Quantity and Checklist
+
+Every habit editor starts with a mode switch:
+
+- **Quantity** - the classic counted habit: a unit (`pages`, `bottles`, `minutes`, `entries`), a
+  goal, a step and optional backfilled calendar history.
+- **Checklist** - a nested checklist of habits. Completing the main habit means ticking every leaf
+  item. There is no unit or goal to configure on the parent; its progress is derived from its items.
+
+<p align="center"><img src="assets/screenshots/habit-checklist.png" alt="Checklist habit editor with nested items that are habits themselves" width="100%"></p>
+
+Checklist habits in detail:
+
+- **Items are real habits.** Each checklist item is stored as a habit with a parent, so it can be
+  opened with the pencil to become a counted Quantity habit (e.g. *Read - 20 pages*) or even its
+  own nested Checklist.
+- **Nest as deep as you like.** The composer adds an item to the root of the checklist; tap `+` on
+  any row to add a sub-item under it. The label shows where the next item will land, and
+  `ADD TO ROOT` returns to the top. Remove a row with its bin; children go with it.
+- **Ticking.** On the Habits page, every leaf has a checkbox. Ticking a group row toggles every leaf
+  beneath it. Tick all leaves and the parent habit rings complete; the card shows `done / items`
+  and partial progress (`1 / 2 items`, 50%) along the way. `TICK ALL` / `CLEAR ALL` does the branch
+  in one click.
+- **Derived progress everywhere.** Week cells show `done/total` for checklist days, month
+  consistency and insight bars use leaf completion, and the reminder fires until every leaf is
+  ticked.
+- **Draft trees for new habits.** Before the first save, items and nested sub-items live in the
+  editor as a draft tree and are written in order when you press **Save habit**.
+- **Switching back.** Turning a Checklist into Quantity promotes its direct children to top-level
+  habits instead of hiding or deleting them. The past-progress backfill calendar remains a Quantity
+  feature; checklist history comes from ticking items day by day.
 
 ### This week, in cells
 
@@ -438,7 +523,8 @@ The Habits page opens with a sliding seven-day window:
 - today outlined; weekday initials and day numbers on top; the amount inside each cell.
 
 Below it, every habit has a ring, seven-day bars, a 30-day kept strip, its reminder time and
-`EDIT`.
+`EDIT`. Every habit can carry a shared category chip; the category icon and colour appear on its
+card and in the habit editor.
 
 ### The month calendar and arbitrary history
 
@@ -711,15 +797,15 @@ clean move.
 | `src/app.rs` | shell, titlebar, sidebar, top bar, right rail, toasts |
 | `src/state.rs` | `Lattice` state and every mutation/query |
 | `src/db.rs` | schema, migrations, seeds, M:N helpers, trash, snapshots |
-| `src/model.rs` | domain types: statuses, tasks, habits, moods |
+| `src/model.rs` | domain types: statuses, tasks, habits, moods, categories |
 | `src/cloud.rs` | direct Drive / Graph / Dropbox REST calls and token renewal |
 | `src/bridge.rs` | token-guarded localhost bridge for the browser extensions |
 | `src/files.rs` | native file picker, opener and size formatting |
 | `src/update.rs` | GitHub release check, download, unpack and self-replace |
 | `src/theme.rs` | both palettes and semantic roles |
 | `src/charts.rs` | canvas charts |
-| `src/icons.rs` | inline SVG icons |
-| `src/views/` | overview, today, tasks, board, habits, mood, reading, journeys, insights, structure, trash, profile, sync, settings, about, avatar crop, auth, editors |
+| `src/icons.rs` | inline SVG icons and the 111-glyph category icon library |
+| `src/views/` | overview, today, tasks, board, habits, mood, reading, journeys, insights, categories, structure, trash, profile, sync, settings, about, avatar crop, auth, editors |
 | `assets/diagrams/` | the four SVG diagrams above |
 | `assets/brand/` | the Lattice mark (PNG + Windows ICO) |
 | `assets/screenshots/` | every screenshot in this README |
@@ -765,3 +851,5 @@ clean move.
 ---
 
 <p align="center"><sub>Built with Rust, GPUI and a certain amount of affection for paper.</sub></p>
+
+

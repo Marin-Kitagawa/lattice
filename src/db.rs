@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::model::{
-    Account, Attachment, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, Profile, Project,
-    ReadingItem, ReadingList, Snapshot, Status, TaskItem, TaskPriority, TimeEntry, TrashItem,
-    TrashKind, Workspace,
+    Account, Attachment, Category, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, Profile,
+    Project, ReadingItem, ReadingList, Snapshot, Status, TaskItem, TaskPriority, TimeEntry,
+    TrashItem, TrashKind, Workspace,
 };
 
 const SCHEMA: &str = r#"
@@ -67,6 +67,16 @@ CREATE TABLE IF NOT EXISTS workspace_projects (
     PRIMARY KEY (workspace_id, project_id)
 );
 
+CREATE TABLE IF NOT EXISTS categories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL DEFAULT 1,
+    name        TEXT NOT NULL,
+    icon        TEXT NOT NULL DEFAULT 'dots',
+    color       TEXT NOT NULL DEFAULT 'clay',
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS tags (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL UNIQUE
@@ -93,6 +103,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     note        TEXT NOT NULL DEFAULT '',
     position    INTEGER NOT NULL DEFAULT 0,
     pinned      INTEGER NOT NULL DEFAULT 0,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    repeat      TEXT NOT NULL DEFAULT 'none',
+    repeat_interval INTEGER NOT NULL DEFAULT 1,
+    repeat_days INTEGER NOT NULL DEFAULT 0,
+    repeat_anchor TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
     done_at     TEXT
@@ -130,6 +145,9 @@ CREATE TABLE IF NOT EXISTS habits (
     reminder    TEXT NOT NULL DEFAULT '',
     reminder_days INTEGER NOT NULL DEFAULT 127,
     last_notified TEXT NOT NULL DEFAULT '',
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    mode        TEXT NOT NULL DEFAULT 'quantity',
+    parent_id   INTEGER REFERENCES habits(id) ON DELETE CASCADE,
     created_at  TEXT NOT NULL
 );
 
@@ -333,7 +351,7 @@ impl Database {
     /// losing data. The link tables become the truth; the old *_id columns are
     /// kept as a mirror so nothing that reads them breaks.
     fn migrate(&mut self) -> Result<()> {
-        let columns: [(&str, &str); 18] = [
+        let columns: [(&str, &str); 26] = [
             ("tasks", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("profiles", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("workspaces", "account_id INTEGER NOT NULL DEFAULT 1"),
@@ -352,6 +370,14 @@ impl Database {
             ("habits", "reminder_days INTEGER NOT NULL DEFAULT 127"),
             ("habits", "last_notified TEXT NOT NULL DEFAULT ''"),
             ("tasks", "pinned INTEGER NOT NULL DEFAULT 0"),
+            ("tasks", "category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL"),
+            ("habits", "category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL"),
+            ("tasks", "repeat TEXT NOT NULL DEFAULT 'none'"),
+            ("tasks", "repeat_interval INTEGER NOT NULL DEFAULT 1"),
+            ("tasks", "repeat_days INTEGER NOT NULL DEFAULT 0"),
+            ("tasks", "repeat_anchor TEXT NOT NULL DEFAULT ''"),
+            ("habits", "mode TEXT NOT NULL DEFAULT 'quantity'"),
+            ("habits", "parent_id INTEGER REFERENCES habits(id) ON DELETE CASCADE"),
         ];
         for (table, decl) in columns {
             let mut present = false;
@@ -1329,7 +1355,8 @@ impl Database {
         };
         let mut stmt = self.conn.prepare(&format!(
             "SELECT t.id,t.parent_id,t.title,t.description,t.status,t.priority,t.time_label,t.note,
-                    t.position,t.created_at,t.updated_at,t.done_at,t.pinned
+                    t.position,t.created_at,t.updated_at,t.done_at,t.pinned,t.category_id,
+                    t.repeat,t.repeat_interval,t.repeat_days,t.repeat_anchor
              FROM tasks t
              WHERE t.account_id = ?1
              ORDER BY {order}",
@@ -1351,6 +1378,11 @@ impl Database {
                 note: r.get(7)?,
                 position: r.get(8)?,
                 pinned: r.get::<_, i64>(12)? != 0,
+                category_id: r.get(13)?,
+                repeat: r.get::<_, String>(14)?,
+                repeat_interval: r.get::<_, i64>(15).unwrap_or(1),
+                repeat_days: r.get::<_, i64>(16).unwrap_or(0) as u8,
+                repeat_anchor: r.get(17)?,
                 created_at: r.get(9)?,
                 updated_at: r.get(10)?,
                 done_at: r.get(11)?,
@@ -1575,6 +1607,174 @@ impl Database {
     }
 
     // ---------------------------------------------------------------- create
+
+    // ------------------------------------------------------------- categories
+
+    pub fn categories(&self, account: i64) -> Result<Vec<Category>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, icon, color, position FROM categories
+             WHERE account_id=?1 ORDER BY position, id",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(Category {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                icon: r.get(2)?,
+                color: r.get(3)?,
+                position: r.get(4)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    /// Seed the categories from the spec the first time an account is seen.
+    pub fn ensure_categories(&self, account: i64) -> Result<()> {
+        if !self.categories(account)?.is_empty() {
+            return Ok(());
+        }
+        let defaults: [(&str, &str, &str); 15] = [
+            ("Quit a bad habit", "ban", "olive"),
+            ("Art", "palette", "plum"),
+            ("Task", "check", "clay"),
+            ("Meditation", "flower", "lavender"),
+            ("Study", "book", "magenta"),
+            ("Sports", "run", "coral"),
+            ("Entertainment", "music", "rose"),
+            ("Social", "users", "pink"),
+            ("Finance", "coin", "amber"),
+            ("Health", "heart", "rose"),
+            ("Work", "briefcase", "plum"),
+            ("Nutrition", "apple", "olive"),
+            ("Home", "home", "clay"),
+            ("Outdoor", "mountain", "lavender"),
+            ("Other", "dots", "pink"),
+        ];
+        let now = now_stamp();
+        for (index, (name, icon, color)) in defaults.iter().enumerate() {
+            self.conn.execute(
+                "INSERT INTO categories (account_id, name, icon, color, position, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![account, name, icon, color, index as i64, now],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn create_category(&self, account: i64, name: &str, icon: &str, color: &str) -> Result<i64> {
+        let position = self.next_position("categories", account)?;
+        self.conn.execute(
+            "INSERT INTO categories (account_id, name, icon, color, position, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6)",
+            params![account, name.trim(), icon, color, position, now_stamp()],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn update_category(&self, id: i64, name: &str, icon: &str, color: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE categories SET name=?1, icon=?2, color=?3 WHERE id=?4",
+            params![name.trim(), icon, color, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_category(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM categories WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn set_task_category(&self, id: i64, category: Option<i64>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET category_id=?1, updated_at=?2 WHERE id=?3",
+            params![category, now_stamp(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_task_repeat(
+        &self,
+        id: i64,
+        unit: &str,
+        interval: i64,
+        days: u8,
+        anchor: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET repeat=?1, repeat_interval=?2, repeat_days=?3, repeat_anchor=?4,
+                              updated_at=?5
+             WHERE id=?6",
+            params![
+                unit,
+                interval.max(1),
+                days as i64,
+                anchor,
+                now_stamp(),
+                id
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_task_time_label(&self, id: i64, label: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET time_label=?1, updated_at=?2 WHERE id=?3",
+            params![label, now_stamp(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_habit_category(&self, id: i64, category: Option<i64>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE habits SET category_id=?1 WHERE id=?2",
+            params![category, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_habit_mode(&self, id: i64, mode: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE habits SET mode=?1 WHERE id=?2",
+            params![mode, id],
+        )?;
+        Ok(())
+    }
+
+    /// Promote a checklist's direct children to top-level habits when the
+    /// parent is switched back to Quantity mode.
+    pub fn detach_habit_children(&self, parent: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE habits SET parent_id=NULL WHERE parent_id=?1",
+            params![parent],
+        )?;
+        Ok(())
+    }
+
+    /// Insert a nested checklist item. Items are real habits: defaulting to a
+    /// one-tick Quantity habit that can later be opened and changed (even into
+    /// its own nested Checklist).
+    pub fn insert_child_habit(
+        &self,
+        account: i64,
+        parent: i64,
+        name: &str,
+        tone: &str,
+        category: Option<i64>,
+    ) -> Result<i64> {
+        let now = now_stamp();
+        let pos: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(position),0)+1 FROM habits WHERE account_id=?1",
+            params![account],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT INTO habits (account_id,name,unit,goal,step,tone,position,note,reminder,reminder_days,
+                                 last_notified,category_id,created_at,mode,parent_id)
+             VALUES (?1,?2,'done',1,1,?3,?4,'','',127,'',?5,?6,'quantity',?7)",
+            params![account, name.trim(), tone, pos, category, now, parent],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
 
     // ------------------------------------------------------------ reading list
 
@@ -3363,7 +3563,7 @@ impl Database {
 
     pub fn load_habits(&self, account: i64) -> Result<Vec<Habit>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id,name,unit,goal,step,tone,position,note,reminder,reminder_days,last_notified
+            "SELECT id,name,unit,goal,step,tone,position,note,reminder,reminder_days,last_notified,category_id,mode,parent_id
              FROM habits WHERE account_id=?1 ORDER BY position,id",
         )?;
         let rows = stmt.query_map(params![account], |r| {
@@ -3379,6 +3579,9 @@ impl Database {
                 reminder: r.get(8)?,
                 reminder_days: r.get::<_, i64>(9).unwrap_or(127) as u8,
                 last_notified: r.get(10)?,
+                category_id: r.get(11)?,
+                mode: r.get::<_, String>(12).unwrap_or_else(|_| "quantity".into()),
+                parent_id: r.get(13)?,
             })
         })?;
         Ok(rows.flatten().collect())

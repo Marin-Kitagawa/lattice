@@ -219,7 +219,7 @@ impl Lattice {
             ("WORKSPACES", self.workspaces.len()),
             ("PROJECTS", self.projects.len()),
             ("TASKS", self.tasks.len()),
-            ("HABITS", self.habits.len()),
+            ("HABITS", self.root_habit_count()),
             ("MOODS", self.moods.len()),
         ];
         let mut stat_row = div().flex().gap(px(8.));

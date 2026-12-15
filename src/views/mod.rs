@@ -4,6 +4,7 @@ pub(crate) mod auth;
 pub(crate) mod avatar_crop;
 pub(crate) mod about;
 pub(crate) mod board;
+pub(crate) mod categories;
 pub(crate) mod column;
 pub(crate) mod editor;
 pub(crate) mod habit_edit;
@@ -185,6 +186,23 @@ impl Lattice {
         }
 
         let mut meta = div().flex().items_center().gap(px(7.));
+        if let Some(category) = self.category(task.category_id).cloned() {
+            meta = meta.child(self.category_badge(&category));
+        }
+        if task.repeat != "none" {
+            meta = meta.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(3.))
+                    .child(icons::icon("sync", 8.5, c(pal.teal)))
+                    .child(self.mono(
+                        repeat_short(&task.repeat, task.repeat_interval, task.repeat_days),
+                        if brass { 6.2 } else { 7.2 },
+                        c(pal.teal),
+                    )),
+            );
+        }
         if !task.project.trim().is_empty() {
             meta = meta.child(self.mono(
                 task.project.to_uppercase(),

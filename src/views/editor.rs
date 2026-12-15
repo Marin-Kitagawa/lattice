@@ -15,7 +15,7 @@ impl Lattice {
             return div().into_any_element();
         }
 
-        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, preview, pinned, subtask, minutes, error) = {
+        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, preview, pinned, category_id, repeat, repeat_interval, repeat_days, repeat_anchor, subtask, minutes, error) = {
             let e = self.editor.as_ref().unwrap();
             (
                 e.id,
@@ -30,6 +30,11 @@ impl Lattice {
                 e.tags_open,
                 e.preview,
                 e.pinned,
+                e.category_id,
+                e.repeat.clone(),
+                e.repeat_interval,
+                e.repeat_days,
+                e.repeat_anchor.clone(),
                 e.subtask.clone(),
                 e.minutes.clone(),
                 e.error.clone(),
@@ -87,6 +92,316 @@ impl Lattice {
             "PRIORITY",
             self.ed_priority_row(priority, cx),
         ));
+
+        // category
+        let mut category_row = div().flex().flex_wrap().gap(px(5.));
+        let none_active = category_id.is_none();
+        category_row = category_row.child(
+            div()
+                .px(px(9.))
+                .py(px(4.))
+                .rounded(px(if brass { 0. } else { 999. }))
+                .border_1()
+                .border_color(if none_active { c(pal.accent) } else { a(pal.line, 0.95) })
+                .bg(if none_active {
+                    if brass {
+                        a(pal.accent, 0.12)
+                    } else {
+                        c(pal.accent)
+                    }
+                } else {
+                    a(0x000000, 0.0)
+                })
+                .cursor_pointer()
+                .child(
+                    self.t(
+                        "Uncategorised",
+                        if brass { 9. } else { 10. },
+                        if none_active {
+                            if brass { c(pal.accent) } else { c(pal.bg) }
+                        } else {
+                            c(pal.text_2)
+                        },
+                    ),
+                )
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    if let Some(editor) = this.editor.as_mut() {
+                        editor.category_id = None;
+                    }
+                    cx.notify();
+                })),
+        );
+        for category in self.categories.clone() {
+            let active = category_id == Some(category.id);
+            let tone = c(crate::theme::category_color(&category.color, brass));
+            category_row = category_row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .px(px(9.))
+                    .py(px(4.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(if active { tone } else { a(pal.line, 0.95) })
+                    .bg(if active {
+                        if brass {
+                            tone.opacity(0.14)
+                        } else {
+                            tone
+                        }
+                    } else {
+                        a(0x000000, 0.0)
+                    })
+                    .cursor_pointer()
+                    .child(icons::icon(
+                        &category.icon,
+                        10.0,
+                        if active && !brass { c(pal.bg) } else { tone },
+                    ))
+                    .child(self.t(
+                        category.name.clone(),
+                        if brass { 9. } else { 10. },
+                        if active {
+                            if brass { tone } else { c(pal.bg) }
+                        } else {
+                            c(pal.text_2)
+                        },
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = this.editor.as_mut() {
+                            editor.category_id = if editor.category_id == Some(category.id) {
+                                None
+                            } else {
+                                Some(category.id)
+                            };
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        if self.categories.is_empty() {
+            category_row = category_row.child(self.mono(
+                "NO CATEGORIES YET — CREATE SOME ON THE CATEGORIES PAGE",
+                if brass { 7. } else { 8. },
+                c(pal.text_3),
+            ));
+        }
+        body = body.child(self.ed_section("CATEGORY", category_row));
+
+        // repeat / recurrence
+        let today_date = chrono::Local::now().date_naive();
+        let today_stamp = today_date.format("%Y-%m-%d").to_string();
+        let mut repeat_row = div().flex().flex_col().gap(px(8.));
+        let mut repeat_chips = div().flex().items_center().flex_wrap().gap(px(5.));
+        for (key, label) in [
+            ("none", "Never"),
+            ("day", "Daily"),
+            ("week", "Weekly"),
+            ("month", "Monthly"),
+            ("year", "Yearly"),
+        ] {
+            let active = repeat == key;
+            let key_owned = key.to_string();
+            let today_for_click = today_stamp.clone();
+            repeat_chips = repeat_chips.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .px(px(9.))
+                    .py(px(4.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(if active { c(pal.teal) } else { a(pal.line, 0.95) })
+                    .bg(if active {
+                        if brass {
+                            a(pal.teal, 0.14)
+                        } else {
+                            c(pal.teal)
+                        }
+                    } else {
+                        a(0x000000, 0.0)
+                    })
+                    .cursor_pointer()
+                    .child(self.t(
+                        label,
+                        if brass { 9. } else { 10. },
+                        if active {
+                            if brass { c(pal.teal) } else { c(pal.bg) }
+                        } else {
+                            c(pal.text_2)
+                        },
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = this.editor.as_mut() {
+                            editor.repeat = key_owned.clone();
+                            editor.repeat_interval = editor.repeat_interval.max(1);
+                            if key_owned == "none" {
+                                editor.repeat_anchor.clear();
+                            } else {
+                                editor.repeat_anchor = today_for_click.clone();
+                            }
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        repeat_row = repeat_row.child(repeat_chips);
+        if repeat != "none" {
+            let n = repeat_interval.max(1);
+            let next_preview = next_repeat_date(
+                &repeat,
+                n,
+                repeat_days,
+                today_date,
+                today_date,
+            );
+            let mut interval_row = div().flex().items_center().flex_wrap().gap(px(8.));
+            interval_row = interval_row
+                .child(self.mono("EVERY", if brass { 6.5 } else { 7.5 }, c(pal.text_3)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(22.))
+                        .h(px(22.))
+                        .rounded(px(if brass { 1. } else { 6. }))
+                        .border_1()
+                        .border_color(c(pal.line_2))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.teal, 0.10)))
+                        .child(icons::icon("minus", 9.0, c(pal.text_2)))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            if let Some(editor) = this.editor.as_mut() {
+                                editor.repeat_interval = (editor.repeat_interval - 1).max(1);
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .min_w(px(26.))
+                        .h(px(24.))
+                        .px(px(5.))
+                        .rounded(px(if brass { 1. } else { 6. }))
+                        .bg(if brass { a(0xFFFFFF, 0.04) } else { c(pal.bg_soft) })
+                        .child(self.t(
+                            n.to_string(),
+                            if brass { 11. } else { 12. },
+                            c(pal.text),
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(22.))
+                        .h(px(22.))
+                        .rounded(px(if brass { 1. } else { 6. }))
+                        .border_1()
+                        .border_color(c(pal.line_2))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.teal, 0.10)))
+                        .child(icons::icon("plus", 9.0, c(pal.text_2)))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            if let Some(editor) = this.editor.as_mut() {
+                                editor.repeat_interval = (editor.repeat_interval + 1).min(999);
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(self.mono(
+                    repeat_unit_noun(&repeat, n).to_uppercase(),
+                    if brass { 6.5 } else { 7.5 },
+                    c(pal.text_2),
+                ))
+                .child(div().flex_1())
+                .child(
+                    self.mono(
+                        format!("NEXT · {}", next_preview.format("%d %b %Y").to_string().to_uppercase()),
+                        if brass { 6.2 } else { 7.2 },
+                        c(pal.teal),
+                    ),
+                );
+            repeat_row = repeat_row.child(interval_row);
+            if repeat == "week" {
+                let mut weekday_row = div().flex().items_center().gap(px(4.));
+                for (bit, label) in ["M", "T", "W", "T", "F", "S", "S"].iter().enumerate() {
+                    let on = repeat_days & (1 << bit) != 0;
+                    let bit = bit as u8;
+                    weekday_row = weekday_row.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(26.))
+                            .h(px(24.))
+                            .rounded(px(if brass { 0. } else { 7. }))
+                            .border_1()
+                            .border_color(if on { c(pal.teal) } else { a(pal.line, 0.95) })
+                            .bg(if on {
+                                if brass {
+                                    a(pal.teal, 0.16)
+                                } else {
+                                    c(pal.teal)
+                                }
+                            } else {
+                                a(0x000000, 0.0)
+                            })
+                            .cursor_pointer()
+                            .child(self.mono(
+                                label.to_string(),
+                                if brass { 7. } else { 7.5 },
+                                if on {
+                                    if brass { c(pal.teal) } else { c(pal.bg) }
+                                } else {
+                                    c(pal.text_3)
+                                },
+                            ))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                if let Some(editor) = this.editor.as_mut() {
+                                    editor.repeat_days ^= 1 << bit;
+                                }
+                                cx.notify();
+                            })),
+                    );
+                }
+                weekday_row = weekday_row.child(self.mono(
+                    if repeat_days == 0 {
+                        "ANY DAY · OR PICK WEEKDAYS"
+                    } else {
+                        "REPEATS ON THESE DAYS"
+                    },
+                    if brass { 6.2 } else { 7.2 },
+                    c(pal.text_3),
+                ));
+                repeat_row = repeat_row.child(weekday_row);
+            }
+            repeat_row = repeat_row.child(self.mono(
+                if repeat_anchor.is_empty() {
+                    "THE NEXT COPY IS CREATED WHEN THIS ONE IS MARKED DONE"
+                } else if repeat_anchor == today_stamp {
+                    "COMPLETING THIS CREATES THE NEXT COPY · THIS ONE STAYS IN DONE"
+                } else {
+                    "A COPY IS ALREADY SCHEDULED · COMPLETING THIS CREATES THE FOLLOWING ONE"
+                },
+                if brass { 6.2 } else { 7.2 },
+                c(pal.text_3),
+            ));
+        } else {
+            repeat_row = repeat_row.child(self.mono(
+                "NO REPEAT · TURN THIS ON TO GET A FRESH COPY WHEN THE TASK IS DONE",
+                if brass { 6.2 } else { 7.2 },
+                c(pal.text_3),
+            ));
+        }
+        body = body.child(self.ed_section("REPEAT", repeat_row));
 
         // projects
         let mut project_row = div().flex().flex_wrap().gap(px(5.));
@@ -642,7 +957,9 @@ impl Lattice {
 
         let caret = || div().w(px(1.2)).h(px(size)).bg(c(pal.accent));
         let mut text_col = div().flex().flex_col();
-        for line in value.split('\n') {
+        let lines: Vec<&str> = value.split('\n').collect();
+        let last = lines.len().saturating_sub(1);
+        for (index, line) in lines.iter().enumerate() {
             text_col = text_col.child(
                 div()
                     .flex()
@@ -661,11 +978,13 @@ impl Lattice {
                         " ".to_string()
                     } else {
                         line.to_string()
+                    })
+                    .child(if focused && !empty && index == last {
+                        caret()
+                    } else {
+                        div()
                     }),
             );
-        }
-        if focused && !empty {
-            text_col = text_col.child(caret());
         }
 
         let mut boxed = div()

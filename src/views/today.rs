@@ -18,7 +18,7 @@ impl Lattice {
         let open = self.open_count();
         let settled = self.settled_count();
         let habits_done = self.habits_done_today();
-        let habit_total = self.habits.len();
+        let habit_total = self.root_habit_count();
 
         let hero = if brass {
             div()

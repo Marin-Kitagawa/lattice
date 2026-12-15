@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" role="img" aria-labelledby="data-model-title data-model-desc">
-  <title id="data-model-title">Lattice data model: accounts, profiles, workspaces, projects, tasks, tags, habits and moods</title>
-  <desc id="data-model-desc">Entities and cardinalities behind one Lattice account, with many-to-many membership from profiles down to tasks and tags, plus habits and moods owned by the account.</desc>
+  <title id="data-model-title">Lattice data model: accounts, profiles, workspaces, projects, tasks, tags, categories, habits and moods</title>
+  <desc id="data-model-desc">Entities and cardinalities behind one Lattice account, with many-to-many membership from profiles down to tasks and tags, plus categories, habits and moods owned by the account.</desc>
   <defs>
     <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="#6E5B4C"/>
@@ -143,5 +143,19 @@
     <text x="50" y="571" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.5">created_at</text>
   </g>
 
-  <text x="560" y="600" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.04em">JUNCTIONS · profile_workspaces · workspace_projects · task_projects · task_tags</text>
+  <!-- category -->
+  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
+    <rect x="782" y="280" width="146" height="110" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
+    <path d="M788,280 H922 Q928,280 928,286 V314 H782 V286 Q782,280 788,280 Z" fill="#F6ECDF"/>
+    <line x1="782" y1="314" x2="928" y2="314" stroke="#DFCEB8" stroke-width="0.8"/>
+    <text x="792" y="295" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">CATEGORY</text>
+    <text x="792" y="307" fill="#372A22" font-size="11.5" font-weight="600">Category</text>
+    <text x="792" y="330" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8"># id · icon</text>
+    <text x="792" y="344" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">name · color</text>
+    <text x="792" y="358" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">→ account_id</text>
+    <text x="792" y="372" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">position</text>
+  </g>
+
+  <text x="560" y="588" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.04em">JUNCTIONS · profile_workspaces · workspace_projects · task_projects · task_tags</text>
+  <text x="560" y="600" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.04em">CATEGORY LINKS · tasks.category_id · habits.category_id (SET NULL on delete)</text>
 </svg>
