@@ -478,6 +478,9 @@ pub(crate) struct Lattice {
     pub(crate) bulk_mode: bool,
     pub(crate) bulk_selected: HashSet<i64>,
     pub(crate) bulk_undo: Option<Vec<(i64, Status, TaskPriority, String)>>,
+    pub(crate) saved_views: Vec<SavedView>,
+    pub(crate) saved_view_form: Option<String>,
+    pub(crate) saved_view_focus: FocusHandle,
 
     pub(crate) journeys: Vec<Journey>,
     pub(crate) journey_entries: Vec<JourneyEntry>,
@@ -733,6 +736,9 @@ impl Lattice {
             bulk_mode: false,
             bulk_selected: HashSet::new(),
             bulk_undo: None,
+            saved_views: Vec::new(),
+            saved_view_form: None,
+            saved_view_focus: cx.focus_handle(),
             journeys: Vec::new(),
             journey_entries: Vec::new(),
             journey: None,
@@ -913,6 +919,8 @@ impl Lattice {
             self.bulk_mode = false;
             self.bulk_selected.clear();
             self.bulk_undo = None;
+            self.saved_views.clear();
+            self.saved_view_form = None;
             crate::model::set_custom_statuses(Vec::new());
             self.board_columns.clear();
             self.time.clear();
@@ -924,6 +932,7 @@ impl Lattice {
 
         self.tasks = self.db.load_tasks(account).unwrap_or_default();
         self.templates = self.db.task_templates(account).unwrap_or_default();
+        self.saved_views = self.db.saved_views(account).unwrap_or_default();
         self.habits = self.db.load_habits(account).unwrap_or_default();
         self.logs = self.db.load_logs().unwrap_or_default();
         self.moods = self.db.load_moods(account).unwrap_or_default();
@@ -1006,6 +1015,7 @@ impl Lattice {
                 })
                 .map(|w| w.id);
         }
+        let _ = self.db.rebuild_search_index(account);
     }
 
     pub(crate) fn pal(&self) -> crate::theme::Palette {
@@ -2099,6 +2109,116 @@ impl Lattice {
         if let Some(editor) = self.editor.as_mut() {
             editor.blocked_by.push(candidate);
         }
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------ smart lists
+
+    fn default_saved_view_name(&self) -> String {
+        if !self.search.trim().is_empty() {
+            self.search.trim().chars().take(40).collect()
+        } else {
+            match self.filter {
+                TaskFilter::Open => "Open tasks".to_string(),
+                TaskFilter::Settled => "Settled tasks".to_string(),
+                TaskFilter::All => "All tasks".to_string(),
+            }
+        }
+    }
+
+    pub(crate) fn open_saved_view_form(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.saved_view_form.is_some() {
+            self.saved_view_form = None;
+            cx.notify();
+            return;
+        }
+        self.saved_view_form = Some(self.default_saved_view_name());
+        self.saved_view_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_saved_view(&mut self, cx: &mut Context<Self>) {
+        self.saved_view_form = None;
+        cx.notify();
+    }
+
+    pub(crate) fn submit_saved_view(&mut self, cx: &mut Context<Self>) {
+        let Some(raw_name) = self.saved_view_form.take() else {
+            return;
+        };
+        let name = raw_name.trim().to_string();
+        if name.is_empty() {
+            self.flash("Give the smart list a name first", cx);
+            cx.notify();
+            return;
+        }
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let view = SavedView {
+            id: 0,
+            name: name.clone(),
+            query: self.search.trim().to_string(),
+            filter: match self.filter {
+                TaskFilter::All => "all".to_string(),
+                TaskFilter::Open => "open".to_string(),
+                TaskFilter::Settled => "settled".to_string(),
+            },
+            priority: self
+                .priority_filter
+                .map(|priority| priority.key().to_string())
+                .unwrap_or_default(),
+            project_id: self.project_filter,
+            tag: self.tag_filter.iter().next().cloned().unwrap_or_default(),
+        };
+        match self.db.save_saved_view(account, &view) {
+            Ok(_) => {
+                self.saved_views = self.db.saved_views(account).unwrap_or_default();
+                self.flash(format!("Smart list saved · {name}"), cx);
+            }
+            Err(err) => self.flash(format!("Could not save smart list: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn apply_saved_view(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(view) = self.saved_views.iter().find(|view| view.id == id).cloned() else {
+            return;
+        };
+        if self.view != Page::Tasks {
+            self.go(Page::Tasks, cx);
+        }
+        self.search = view.query;
+        self.search_open = false;
+        self.filter = match view.filter.as_str() {
+            "open" => TaskFilter::Open,
+            "settled" => TaskFilter::Settled,
+            _ => TaskFilter::All,
+        };
+        self.priority_filter = if view.priority.trim().is_empty() {
+            None
+        } else {
+            Some(TaskPriority::from_key(&view.priority))
+        };
+        self.project_filter = view.project_id;
+        self.tag_filter.clear();
+        if !view.tag.trim().is_empty() {
+            self.tag_filter.insert(view.tag.trim().to_lowercase());
+        }
+        self.flash(format!("Smart list · {}", view.name), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn delete_saved_view(&mut self, id: i64, cx: &mut Context<Self>) {
+        let _ = self.db.delete_saved_view(id);
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            self.saved_views = self.db.saved_views(account).unwrap_or_default();
+        }
+        self.flash("Smart list removed", cx);
         cx.notify();
     }
 

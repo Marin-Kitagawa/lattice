@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::model::{
     Account, Attachment, Category, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, NotificationItem,
     Profile, Project, ReadingItem, ReadingList, Reminder, Snapshot, Status, TaskItem, TaskPriority,
-    TaskTemplate, TimeEntry, CustomStatusDef,
+    SavedView, TaskTemplate, TimeEntry, CustomStatusDef,
     TrashItem, TrashKind, Workspace,
 };
 
@@ -303,6 +303,22 @@ CREATE TABLE IF NOT EXISTS attachments (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_owner ON attachments(kind, owner_id, day);
+CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
+    account_id UNINDEXED,
+    entity_kind UNINDEXED,
+    entity_id UNINDEXED,
+    title,
+    body,
+    tokenize='unicode61'
+);
+CREATE TABLE IF NOT EXISTS saved_views (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    name        TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    UNIQUE(account_id, name)
+);
 CREATE TABLE IF NOT EXISTS task_templates (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id  INTEGER NOT NULL,
@@ -1843,6 +1859,220 @@ impl Database {
             "DELETE FROM task_templates WHERE account_id=?1 AND name=?2",
             params![account, name],
         )?;
+        Ok(())
+    }
+
+    // --------------------------------------------------------- full-text & views
+
+    /// Rebuild the FTS5 index for one account from the live tables.
+    pub fn rebuild_search_index(&self, account: i64) -> Result<()> {
+        let mut entries: Vec<(&'static str, i64, String, String)> = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id,title,description,note FROM tasks WHERE account_id=?1",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            for (id, title, description, note) in rows.flatten() {
+                entries.push(("task", id, title, format!("{description} {note}")));
+            }
+        }
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id,name,note FROM habits WHERE account_id=?1")?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            for (id, name, note) in rows.flatten() {
+                entries.push(("habit", id, name, note));
+            }
+        }
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id,title,note,highlights,url FROM reading_items WHERE account_id=?1",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })?;
+            for (id, title, note, highlights, url) in rows.flatten() {
+                entries.push(("reading-item", id, title, format!("{note} {highlights} {url}")));
+            }
+        }
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id,name,note FROM journeys WHERE account_id=?1")?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            for (id, name, note) in rows.flatten() {
+                entries.push(("journey", id, name, note));
+            }
+        }
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT e.id, e.title, e.note, e.url FROM journey_entries e
+                 JOIN journeys j ON j.id = e.journey_id
+                 WHERE j.account_id=?1",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            for (id, title, note, url) in rows.flatten() {
+                entries.push(("journey-entry", id, title, format!("{note} {url}")));
+            }
+        }
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id,key,note,emoji FROM moods WHERE account_id=?1",
+            )?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            for (id, key, note, emoji) in rows.flatten() {
+                let def = crate::model::mood_def(&key);
+                entries.push((
+                    "mood",
+                    id,
+                    format!("{emoji} {}", def.label),
+                    format!("{} {note}", def.line),
+                ));
+            }
+        }
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id,name FROM categories WHERE account_id=?1")?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for (id, name) in rows.flatten() {
+                entries.push(("category", id, name, String::new()));
+            }
+        }
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id,name FROM projects WHERE account_id=?1")?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for (id, name) in rows.flatten() {
+                entries.push(("project", id, name, String::new()));
+            }
+        }
+        self.conn.execute(
+            "DELETE FROM search_index WHERE account_id=?1",
+            params![account],
+        )?;
+        for (kind, id, title, body) in entries {
+            self.conn.execute(
+                "INSERT INTO search_index (account_id,entity_kind,entity_id,title,body)
+                 VALUES (?1,?2,?3,?4,?5)",
+                params![account, kind, id, title, body],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Ranked full-text search across titles and bodies; returns
+    /// `(kind, id, title, snippet)` with `«»` marking matched terms.
+    pub fn search_fts(
+        &self,
+        account: i64,
+        raw: &str,
+        limit: usize,
+    ) -> Vec<(String, i64, String, String)> {
+        let Some(query) = fts_match_query(raw) else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = self.conn.prepare(
+            "SELECT entity_kind, entity_id, title, snippet(search_index, 4, '«', '»', '…', 12)
+             FROM search_index
+             WHERE account_id = ?1 AND search_index MATCH ?2
+             ORDER BY bm25(search_index) LIMIT ?3",
+        ) else {
+            return Vec::new();
+        };
+        let rows = stmt.query_map(params![account, query, limit as i64], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        });
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn saved_views(&self, account: i64) -> Result<Vec<SavedView>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, payload FROM saved_views WHERE account_id=?1 ORDER BY name COLLATE NOCASE, name",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for (id, payload) in rows.flatten() {
+            if let Ok(mut view) = serde_json::from_str::<SavedView>(&payload) {
+                view.id = id;
+                out.push(view);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn save_saved_view(&self, account: i64, view: &SavedView) -> Result<i64> {
+        let mut payload_view = view.clone();
+        payload_view.id = 0;
+        let payload = serde_json::to_string(&payload_view)?;
+        self.conn.execute(
+            "INSERT INTO saved_views (account_id,name,payload,created_at) VALUES (?1,?2,?3,?4)
+             ON CONFLICT(account_id,name) DO UPDATE SET payload=excluded.payload, created_at=excluded.created_at",
+            params![account, view.name.trim(), payload, now_stamp()],
+        )?;
+        let id: i64 = self.conn.query_row(
+            "SELECT id FROM saved_views WHERE account_id=?1 AND name=?2",
+            params![account, view.name.trim()],
+            |r| r.get(0),
+        )?;
+        Ok(id)
+    }
+
+    pub fn delete_saved_view(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM saved_views WHERE id=?1", params![id])?;
         Ok(())
     }
 
@@ -4638,5 +4868,72 @@ mod template_tests {
         let back: TaskTemplate = serde_json::from_str(json).unwrap();
         assert_eq!(back.name, "Old");
         assert_eq!(back.repeat_days, 0);
+    }
+}
+
+/// Turn a raw user query into an FTS5 prefix-AND query. Only letters, numbers
+/// and underscores survive; every term is quoted as a prefix (`term*`).
+pub(crate) fn fts_match_query(raw: &str) -> Option<String> {
+    let mut terms: Vec<String> = Vec::new();
+    for word in raw.split_whitespace() {
+        let cleaned: String = word
+            .chars()
+            .filter(|ch| ch.is_alphanumeric() || *ch == '_')
+            .collect();
+        if cleaned.is_empty() {
+            continue;
+        }
+        terms.push(format!("{cleaned}*"));
+    }
+    if terms.is_empty() {
+        None
+    } else {
+        Some(terms.join(" AND "))
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::fts_match_query;
+    use crate::model::SavedView;
+
+    #[test]
+    fn every_word_becomes_a_prefix_term() {
+        assert_eq!(
+            fts_match_query("morning pages").as_deref(),
+            Some("morning* AND pages*")
+        );
+        assert_eq!(fts_match_query("  read  ").as_deref(), Some("read*"));
+    }
+
+    #[test]
+    fn punctuation_quotes_and_operators_are_stripped() {
+        assert_eq!(
+            fts_match_query("\"deep-work\" OR (notes)").as_deref(),
+            Some("deepwork* AND OR* AND notes*")
+        );
+        assert!(fts_match_query("*** !!!").is_none());
+        assert!(fts_match_query("   ").is_none());
+    }
+
+    #[test]
+    fn unicode_terms_survive() {
+        assert_eq!(fts_match_query("café 日本").as_deref(), Some("café* AND 日本*"));
+    }
+
+    #[test]
+    fn saved_view_payload_round_trips() {
+        let view = SavedView {
+            id: 0,
+            name: "High open".to_string(),
+            query: "launch".to_string(),
+            filter: "open".to_string(),
+            priority: "high".to_string(),
+            project_id: Some(9),
+            tag: "work".to_string(),
+        };
+        let json = serde_json::to_string(&view).unwrap();
+        let back: SavedView = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, view);
     }
 }

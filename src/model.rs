@@ -986,3 +986,16 @@ pub struct TaskTemplate {
     pub repeat_interval: i64,
     pub repeat_days: u8,
 }
+
+/// A saved Tasks-page filter/search combination (smart list).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SavedView {
+    #[serde(default)]
+    pub id: i64,
+    pub name: String,
+    pub query: String,
+    pub filter: String,
+    pub priority: String,
+    pub project_id: Option<i64>,
+    pub tag: String,
+}

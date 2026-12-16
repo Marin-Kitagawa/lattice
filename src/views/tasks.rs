@@ -4,6 +4,7 @@ use gpui_kit::prelude::*;
 use crate::icons;
 use crate::model::TaskPriority;
 use crate::state::*;
+use crate::text_input::{TextCallbacks, TextField};
 use crate::theme::{a, c, tone_color};
 use gpui_kit::*;
 
@@ -363,6 +364,124 @@ impl Lattice {
                 this.toggle_bulk_mode(cx)
             }));
 
+        let mut saved_strip = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(px(6.))
+            .pt(px(8.));
+        saved_strip = saved_strip.child(self.mono(
+            "SMART LISTS",
+            if brass { 6.4 } else { 7.2 },
+            c(pal.text_3),
+        ));
+        for view in self.saved_views.clone() {
+            let view_id = view.id;
+            saved_strip = saved_strip.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .h(px(23.))
+                    .px(px(8.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(a(pal.line_2, 0.9))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.accent, 0.08)).border_color(c(pal.accent)))
+                    .child(icons::icon("layers", 8.5, c(pal.accent)))
+                    .child(self.mono(
+                        view.name.to_uppercase(),
+                        if brass { 6.2 } else { 7.0 },
+                        c(pal.text_2),
+                    ))
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .p(px(1.))
+                            .child(icons::icon("x", 7.0, c(pal.text_3)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.delete_saved_view(view_id, cx)
+                                }),
+                            ),
+                    )
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        this.apply_saved_view(view_id, cx)
+                    })),
+            );
+        }
+        if let Some(form) = self.saved_view_form.clone() {
+            let focused = self.saved_view_focus.is_focused(window);
+            let input = TextField::new(
+                "tasks.saved_view",
+                form,
+                "Name this smart list",
+                self.saved_view_focus.clone(),
+                focused,
+                self.sans(),
+                10.5,
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.accent),
+                a(pal.accent, 0.22),
+            );
+            let field = self.text_input(
+                input,
+                TextCallbacks::change(|this, text| {
+                    this.saved_view_form = Some(text);
+                })
+                .on_enter(|this, _, cx| this.submit_saved_view(cx))
+                .on_escape(|this, _, cx| this.cancel_saved_view(cx)),
+                cx,
+            );
+            saved_strip = saved_strip.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w(px(230.))
+                    .px(px(8.))
+                    .py(px(3.))
+                    .rounded(px(if brass { 0. } else { 7. }))
+                    .border_1()
+                    .border_color(if focused { c(pal.accent) } else { c(pal.line_2) })
+                    .bg(if brass { a(0xFFFFFF, 0.02) } else { c(pal.bg_soft) })
+                    .child(field),
+            );
+        } else {
+            saved_strip = saved_strip.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .h(px(23.))
+                    .px(px(8.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(c(pal.line_2))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.accent, 0.08)).border_color(c(pal.accent)))
+                    .child(icons::icon("plus", 8.0, c(pal.accent)))
+                    .child(self.mono(
+                        if self.saved_views.is_empty() {
+                            "SAVE THIS VIEW AS A SMART LIST"
+                        } else {
+                            "SAVE VIEW"
+                        },
+                        if brass { 6.2 } else { 7.0 },
+                        c(pal.accent),
+                    ))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.open_saved_view_form(window, cx)
+                        }),
+                    ),
+            );
+        }
+
         let mut list_card = self
             .panel()
             .p(px(if brass { 18. } else { 20. }))
@@ -393,6 +512,13 @@ impl Lattice {
                     .border_t_1()
                     .border_color(a(pal.line, 0.7))
                     .child(facets),
+            )
+            .child(
+                div()
+                    .pb(px(6.))
+                    .border_t_1()
+                    .border_color(a(pal.line, 0.7))
+                    .child(saved_strip),
             );
         if self.bulk_mode {
             let mut bulk_bar = div()

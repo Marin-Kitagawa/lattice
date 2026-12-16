@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.24.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.25.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -104,6 +104,12 @@ one search box for the whole app.
 - **Never gets in the way**: if another editor or form is open, the palette stays closed until it
   is dismissed. Opening it does not touch the page's search field. **Quick capture** and
   **Keyboard shortcuts** are also commands in the palette.
+- **Full-text matches.** Behind the fuzzy title search sits an FTS5 index rebuilt from the live
+  ledger on every reload: task titles plus descriptions and notes, habit notes, reading highlights
+  and URLs, journey moments, mood notes, categories and projects. Matching body text appears as a
+  **FULL TEXT** result with a contextual snippet, and every word is prefix-matched (`morning* AND
+  pages*`); quotes, parentheses and punctuation are stripped safely.
+- **Smart lists.** Saved Tasks views also appear in the palette as **Open smart list · name**.
 
 ---
 
@@ -652,6 +658,25 @@ snapshot restore and travel with tasks to Trash and back through the serialized 
 - **Undo.** The last bulk action is snapshotted (status, priority and snooze date per task). An
   **UNDO** button appears in the bulk bar and restores those fields exactly, including tasks that
   had been snoozed before.
+
+### Smart lists and full-text search
+
+<p align="center"><img src="assets/screenshots/smart-lists.png" alt="Command palette showing a FULL TEXT match from a task description above the Tasks smart list strip" width="100%"></p>
+
+- **Smart lists.** The Tasks page has a **SMART LISTS** strip. **SAVE THIS VIEW AS A SMART LIST**
+  (or **SAVE VIEW**) opens a name field prefilled with the current search or filter. Saving stores
+  the current search text, All/Open/Settled filter, priority, project and first tag in the
+  `saved_views` table as JSON; click a chip to restore all of them at once, or `x` to delete it.
+  Smart lists survive reloads, snapshots and account switches.
+- **Full-text search.** `rebuild_search_index` repopulates a SQLite FTS5 virtual table
+  (`search_index`) from tasks, habits, reading items, journeys, journey entries, moods, categories
+  and projects on every reload. `search_fts` ranks hits with `bm25`, returns snippets with matched
+  terms marked, and merges them into command palette results after fuzzy commands and entities,
+  deduplicated by action. The query builder (`fts_match_query`) prefix-matches every alphanumeric
+  word and strips operators so punctuation can never break the search.
+- Unit tests cover prefix-term construction, operator/punctuation stripping, Unicode terms and the
+  JSON round-trip of saved views; the live QA pass verified an FTS hit from a task description and
+  a smart list saved from the Tasks strip.
 
 ---
 

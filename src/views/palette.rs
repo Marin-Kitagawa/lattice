@@ -10,7 +10,7 @@ use crate::views::markdown::strip_markdown_inline;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum PaletteAction {
     Page(Page),
     NewTask,
@@ -26,6 +26,7 @@ pub(crate) enum PaletteAction {
     Shortcuts,
     ExportInsights,
     NewFromTemplate(String),
+    ApplyView(i64),
     Mention { kind: &'static str, id: i64 },
 }
 
@@ -143,6 +144,15 @@ impl Lattice {
                 group: "Navigate",
                 icon: page.icon(),
                 action: PaletteAction::Page(page),
+            });
+        }
+        for view in &self.saved_views {
+            items.push(PaletteItem {
+                label: format!("Open smart list · {}", view.name),
+                hint: "Apply a saved Tasks search and filter combination".to_string(),
+                group: "Smart lists",
+                icon: "layers",
+                action: PaletteAction::ApplyView(view.id),
             });
         }
         for template in &self.templates {
@@ -419,6 +429,54 @@ impl Lattice {
         items
     }
 
+    fn palette_fts_items(&self) -> Vec<PaletteItem> {
+        let (commands_only, needle) = palette_parse_query(&self.palette_query);
+        if commands_only || needle.is_empty() {
+            return Vec::new();
+        }
+        let Some(account) = self.account.as_ref().map(|account| account.id) else {
+            return Vec::new();
+        };
+        self.db
+            .search_fts(account, needle, 14)
+            .into_iter()
+            .filter_map(|(kind, id, title, snippet)| {
+                let clean_title = strip_markdown_inline(&title).trim().to_string();
+                if clean_title.is_empty() {
+                    return None;
+                }
+                let (kind_static, icon, label) = match kind.as_str() {
+                    "task" => ("task", "check", "Task"),
+                    "habit" => ("habit", "trend", "Habit"),
+                    "reading-item" => ("reading-item", "book", "Reading"),
+                    "journey" => ("journey", "route", "Journey"),
+                    "journey-entry" => ("journey-entry", "flag", "Moment"),
+                    "mood" => ("mood", "smile", "Mood"),
+                    "category" => ("category", "shapes", "Category"),
+                    "project" => ("project", "folder", "Project"),
+                    _ => return None,
+                };
+                let clean_snippet = snippet.replace(['«', '»'], "").replace('…', " · ");
+                let clean_snippet = clean_snippet.trim().trim_matches('·').trim();
+                let hint = if clean_snippet.is_empty() {
+                    label.to_string()
+                } else {
+                    format!("{label} · {clean_snippet}")
+                };
+                Some(PaletteItem {
+                    label: clean_title,
+                    hint,
+                    group: "Full text",
+                    icon,
+                    action: PaletteAction::Mention {
+                        kind: kind_static,
+                        id,
+                    },
+                })
+            })
+            .collect()
+    }
+
     pub(crate) fn palette_results(&self) -> Vec<PaletteItem> {
         let (commands_only, needle) = palette_parse_query(&self.palette_query);
         if needle.is_empty() {
@@ -430,7 +488,18 @@ impl Lattice {
         } else {
             self.palette_entity_items()
         };
-        rank_palette_items(commands, entities, &self.palette_query)
+        let mut results = rank_palette_items(commands, entities, &self.palette_query);
+        if !commands_only {
+            for hit in self.palette_fts_items() {
+                if results.len() >= PALETTE_LIMIT {
+                    break;
+                }
+                if !results.iter().any(|item| item.action == hit.action) {
+                    results.push(hit);
+                }
+            }
+        }
+        results
     }
 
     pub(crate) fn run_palette_action(
@@ -456,6 +525,7 @@ impl Lattice {
             PaletteAction::NewFromTemplate(name) => {
                 self.open_template_editor(&name, window, cx)
             }
+            PaletteAction::ApplyView(id) => self.apply_saved_view(id, cx),
             PaletteAction::Mention { kind, id } => self.open_mention(kind, id, window, cx),
         }
     }
