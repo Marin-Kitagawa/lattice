@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Lattice 1.0 — Feature Tour</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: 'Bricolage'; src: url('assets/fonts/Bricolage-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; }
+      @font-face { font-family: 'Bricolage'; src: url('assets/fonts/Bricolage-Medium.ttf') format('truetype'); font-weight: 500; font-style: normal; }
+      @font-face { font-family: 'Bricolage'; src: url('assets/fonts/Bricolage-SemiBold.ttf') format('truetype'); font-weight: 600; font-style: normal; }
+      @font-face { font-family: 'Bricolage'; src: url('assets/fonts/Bricolage-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; }
+      @font-face { font-family: 'Instrument'; src: url('assets/fonts/InstrumentSerif-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; }
+      @font-face { font-family: 'Instrument'; src: url('assets/fonts/InstrumentSerif-Italic.ttf') format('truetype'); font-weight: 400; font-style: italic; }
+      @font-face { font-family: 'DMMono'; src: url('assets/fonts/DMMono-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; }
+      @font-face { font-family: 'DMMono'; src: url('assets/fonts/DMMono-Medium.ttf') format('truetype'); font-weight: 500; font-style: normal; }
+
+      :root {
+        --cream: #FBF3E9;
+        --surface: #FFFBF5;
+        --ink: #372A22;
+        --muted: #7A6555;
+        --line: #DFCEB8;
+        --soft: #F3E8D9;
+        --clay: #9D4B2E;
+        --clay-soft: #C4643F;
+        --teal: #5F8398;
+        --olive: #7A8450;
+        --plum: #8C5A82;
+        --blue: #6478A0;
+        --night: #0B0E13;
+        --night2: #131922;
+        --brass: #C9A961;
+        --paper: #F2E7D5;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--cream); }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--cream);
+        font-family: 'Bricolage', sans-serif;
+        color: var(--ink);
+      }
+      .scene { position: absolute; inset: 0; overflow: hidden; background: var(--cream); color: var(--ink); }
+      .dark { background: var(--night); color: var(--paper); }
+      .kicker { font-family: 'DMMono', monospace; font-size: 17px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+      .dark .kicker { color: var(--brass); }
+      .h1 { font-family: 'Instrument', serif; font-weight: 400; line-height: 0.98; letter-spacing: -0.018em; }
+      .italic { font-family: 'Instrument', serif; font-style: italic; color: var(--clay); }
+      .dark .italic { color: var(--brass); }
+      .lead { font-family: 'Bricolage', sans-serif; font-size: 27px; line-height: 1.42; color: var(--muted); font-weight: 400; }
+      .dark .lead { color: #B7AB99; }
+      .mono { font-family: 'DMMono', monospace; }
+      .frame { position: absolute; overflow: hidden; border-radius: 18px; border: 1px solid rgba(55,42,34,0.16); box-shadow: 0 30px 80px rgba(55,42,34,0.20), 0 3px 0 rgba(255,255,255,0.6) inset; background: #fff; }
+      .dark .frame { border-color: rgba(201,169,97,0.28); box-shadow: 0 34px 100px rgba(0,0,0,0.55); }
+      .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .pill { display: inline-flex; align-items: center; gap: 10px; font-family: 'DMMono', monospace; font-size: 18px; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,251,245,0.7); color: var(--ink); letter-spacing: 0.03em; white-space: nowrap; }
+      .dark .pill { background: rgba(255,255,255,0.04); border-color: rgba(201,169,97,0.35); color: var(--paper); }
+      .pill.accent { border-color: var(--clay); color: var(--clay); background: rgba(168,82,51,0.07); }
+      .dark .pill.accent { border-color: var(--brass); color: var(--brass); background: rgba(201,169,97,0.08); }
+      .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+      .card { position: absolute; border-radius: 18px; border: 1px solid var(--line); background: rgba(255,251,245,0.82); padding: 22px 24px; box-shadow: 0 12px 34px rgba(55,42,34,0.07); }
+      .dark .card { background: rgba(255,255,255,0.035); border-color: rgba(201,169,97,0.26); box-shadow: none; }
+      .card .mini { font-family: 'DMMono', monospace; font-size: 14px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+      .dark .card .mini { color: var(--brass); }
+      .card .ttl { font-family: 'Bricolage', sans-serif; font-weight: 600; font-size: 24px; line-height: 1.2; margin-bottom: 6px; }
+      .card .txt { font-family: 'Bricolage', sans-serif; font-size: 19px; line-height: 1.34; color: var(--muted); }
+      .dark .card .txt { color: #B7AB99; }
+      .key { display: inline-flex; align-items: center; justify-content: center; font-family: 'DMMono', monospace; font-size: 19px; padding: 7px 13px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); border-bottom-width: 3px; color: var(--ink); }
+      .dark .key { background: #141A23; border-color: rgba(201,169,97,0.35); color: var(--paper); }
+      .grain { position: absolute; inset: 0; background-image: radial-gradient(rgba(55,42,34,0.10) 1px, transparent 1px); background-size: 36px 36px; opacity: 0.28; }
+      .dark .grain { background-image: radial-gradient(rgba(201,169,97,0.16) 1px, transparent 1px); opacity: 0.35; }
+      .glow { position: absolute; border-radius: 50%; pointer-events: none; }
+
+      /* S1 */
+      #s1 .logo { position: absolute; left: 92px; top: 88px; width: 110px; height: 110px; border-radius: 26px; box-shadow: 0 18px 44px rgba(55,42,34,0.16); background: var(--surface); }
+      #s1 .logo img { width: 100%; height: 100%; object-fit: contain; }
+      #s1 .k1 { position: absolute; left: 224px; top: 118px; }
+      #s1 .word { position: absolute; left: 224px; top: 142px; font-family: 'Instrument', serif; font-size: 44px; }
+      #s1 .title { position: absolute; left: 92px; top: 290px; font-size: 146px; }
+      #s1 .sub { position: absolute; left: 100px; top: 650px; width: 1180px; }
+      #s1 .pills { position: absolute; left: 100px; top: 900px; display: flex; gap: 14px; }
+      #s1 .ring { position: absolute; border-radius: 50%; border: 1px solid rgba(168,82,51,0.34); }
+      #s1 .tag { position: absolute; right: 96px; top: 150px; text-align: right; }
+      #s1 .tag .big { font-family: 'DMMono', monospace; font-size: 17px; line-height: 1.8; color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; }
+
+      /* S2 */
+      #s2 .k2 { position: absolute; left: 1346px; top: 128px; }
+      #s2 .title2 { position: absolute; left: 1340px; top: 178px; font-size: 78px; }
+      #s2 .body2 { position: absolute; left: 1346px; top: 378px; width: 510px; display: flex; flex-direction: column; gap: 22px; }
+      #s2 .item2 { display: flex; gap: 16px; align-items: flex-start; font-size: 24px; line-height: 1.38; color: var(--muted); }
+      #s2 .item2 b { color: var(--ink); font-weight: 600; }
+      #s2 .keys2 { position: absolute; left: 1346px; top: 872px; display: flex; gap: 10px; flex-wrap: wrap; width: 520px; }
+      #s2 .brass { position: absolute; left: 890px; top: 690px; width: 350px; height: 225px; z-index: 5; }
+      #s2 .brasslabel { position: absolute; left: 891px; top: 924px; z-index: 6; font-family: 'DMMono', monospace; font-size: 15px; letter-spacing: 0.14em; color: var(--clay); background: var(--surface); border: 1px solid var(--line); padding: 7px 13px; border-radius: 999px; }
+      #s2 .caption { position: absolute; left: 78px; top: 968px; font-family: 'DMMono', monospace; font-size: 16px; letter-spacing: 0.12em; color: var(--muted); }
+
+      /* S3 */
+      #s3 .g3a { width: 820px; height: 820px; left: -280px; top: -300px; background: radial-gradient(circle, rgba(201,169,97,0.15), rgba(201,169,97,0) 68%); }
+      #s3 .g3b { width: 780px; height: 780px; right: -260px; bottom: -320px; background: radial-gradient(circle, rgba(100,120,160,0.16), rgba(100,120,160,0) 68%); }
+      #s3 .k3 { position: absolute; left: 70px; top: 62px; }
+      #s3 .title3 { position: absolute; left: 64px; top: 88px; font-size: 78px; color: var(--paper); white-space: nowrap; }
+      #s3 .sub3 { position: absolute; left: 70px; top: 192px; width: 840px; font-size: 22px; line-height: 1.35; color: #B7AB99; white-space: normal; }
+      #s3 .flowcopy { position: absolute; left: 70px; top: 790px; width: 1150px; display: flex; flex-direction: column; gap: 2px; font-size: 18.5px; line-height: 1.34; color: #D9C9B2; }
+      #s3 .flowcopy b { color: var(--paper); font-weight: 500; }
+      #s3 .keys3 { position: absolute; left: 70px; top: 1004px; display: flex; gap: 10px; }
+
+      /* S4 */
+      #s4 .k4 { position: absolute; left: 68px; top: 70px; }
+      #s4 .title4 { position: absolute; left: 64px; top: 108px; font-size: 78px; }
+      #s4 .feat { position: absolute; left: 64px; display: flex; gap: 16px; align-items: flex-start; width: 630px; }
+      #s4 .num { font-family: 'DMMono', monospace; font-size: 15px; color: var(--clay); padding-top: 5px; width: 28px; flex: none; }
+      #s4 .fttl { font-weight: 600; font-size: 24px; margin-bottom: 3px; }
+      #s4 .ftxt { font-size: 19px; line-height: 1.36; color: var(--muted); }
+
+      /* S5 */
+      #s5 .k5 { position: absolute; left: 1234px; top: 112px; }
+      #s5 .title5 { position: absolute; left: 1228px; top: 152px; width: 620px; font-size: 66px; }
+      #s5 .feat5 { position: absolute; left: 1234px; width: 600px; display: flex; gap: 14px; align-items: flex-start; font-size: 22px; line-height: 1.36; color: var(--muted); }
+      #s5 .feat5 b { color: var(--ink); font-weight: 600; }
+      #s5 .strip { position: absolute; left: 64px; top: 982px; display: flex; gap: 10px; }
+
+      /* S6 */
+      #s6 .k6 { position: absolute; left: 68px; top: 66px; }
+      #s6 .title6 { position: absolute; left: 64px; top: 102px; font-size: 76px; }
+      #s6 .feat6 { position: absolute; left: 64px; width: 560px; display: flex; gap: 13px; align-items: flex-start; font-size: 20px; line-height: 1.35; color: var(--muted); }
+      #s6 .feat6 b { color: var(--ink); font-weight: 600; }
+      #s6 .band { position: absolute; left: 64px; top: 990px; display: flex; gap: 10px; }
+
+      /* S7 */
+      #s7 .k7 { position: absolute; left: 68px; top: 74px; }
+      #s7 .title7 { position: absolute; left: 64px; top: 112px; font-size: 76px; }
+      #s7 .feat7 { position: absolute; left: 1110px; width: 720px; display: flex; gap: 14px; align-items: flex-start; font-size: 20px; line-height: 1.34; color: var(--muted); }
+      #s7 .feat7 b { color: var(--ink); font-weight: 600; }
+
+      /* S8 */
+      #s8 .k8 { position: absolute; left: 68px; top: 66px; }
+      #s8 .title8 { position: absolute; left: 64px; top: 104px; font-size: 68px; color: var(--paper); }
+      #s8 .lead8 { position: absolute; left: 68px; top: 320px; width: 590px; font-size: 22px; line-height: 1.38; color: #B7AB99; }
+
+      /* S9 */
+      #s9 .k9 { position: absolute; left: 68px; top: 70px; }
+      #s9 .title9 { position: absolute; left: 64px; top: 108px; font-size: 78px; }
+      #s9 .feat9 { position: absolute; left: 64px; width: 780px; display: flex; gap: 14px; align-items: flex-start; font-size: 22px; line-height: 1.35; color: var(--muted); }
+      #s9 .feat9 b { color: var(--ink); font-weight: 600; }
+      #s9 .terminal { position: absolute; left: 930px; top: 724px; width: 900px; height: 278px; border-radius: 18px; background: #121821; border: 1px solid rgba(201,169,97,0.3); box-shadow: 0 26px 70px rgba(11,14,19,0.35); padding: 22px 26px; overflow: hidden; }
+      #s9 .termhead { display: flex; align-items: center; gap: 9px; font-family: 'DMMono', monospace; font-size: 14px; color: #8FA0B4; margin-bottom: 16px; letter-spacing: 0.08em; }
+      #s9 .termline { font-family: 'DMMono', monospace; font-size: 20px; line-height: 1.6; color: #E8DCC8; white-space: nowrap; }
+      #s9 .termline .dim { color: #8998AA; }
+      #s9 .termline .ok { color: #A9C08D; }
+      #s9 .keys9 { position: absolute; left: 64px; top: 956px; display: flex; gap: 10px; }
+
+      /* S10 */
+      #s10 .glow10 { width: 1180px; height: 1180px; left: 370px; top: -220px; background: radial-gradient(circle, rgba(201,169,97,0.22), rgba(201,169,97,0) 66%); }
+      #s10 .logo10 { position: absolute; left: 50%; top: 92px; width: 104px; height: 104px; margin-left: -52px; border-radius: 26px; background: rgba(255,251,245,0.94); padding: 13px; box-shadow: 0 22px 60px rgba(0,0,0,0.45); }
+      #s10 .logo10 img { width: 100%; height: 100%; object-fit: contain; }
+      #s10 .title10 { position: absolute; left: 0; top: 236px; width: 1920px; text-align: center; font-size: 150px; color: var(--paper); line-height: 1; }
+      #s10 .sub10 { position: absolute; left: 0; top: 422px; width: 1920px; text-align: center; font-family: 'Instrument', serif; font-style: italic; font-size: 48px; color: var(--brass); }
+      #s10 .lead10 { position: absolute; left: 260px; top: 546px; width: 1400px; text-align: center; font-size: 28px; line-height: 1.45; color: #B7AB99; }
+      #s10 .stats10 { position: absolute; left: 0; top: 706px; width: 1920px; display: flex; justify-content: center; gap: 14px; }
+      #s10 .foot10 { position: absolute; left: 0; top: 856px; width: 1920px; text-align: center; font-family: 'DMMono', monospace; font-size: 18px; letter-spacing: 0.12em; color: var(--brass); text-transform: uppercase; }
+      #s10 .tiny10 { position: absolute; left: 0; top: 906px; width: 1920px; text-align: center; font-size: 22px; color: #8FA0B4; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="111" data-width="1920" data-height="1080">
+
+      <!-- ============================== 01 · TITLE ============================== -->
+      <section id="s1" class="clip scene" data-start="0" data-duration="6" data-track-index="0">
+        <div class="grain"></div>
+        <div class="glow" style="width:900px;height:900px;left:1020px;top:-260px;background:radial-gradient(circle, rgba(168,82,51,0.20), rgba(168,82,51,0) 68%);"></div>
+        <div class="glow" style="width:760px;height:760px;left:1180px;top:420px;background:radial-gradient(circle, rgba(122,132,80,0.16), rgba(122,132,80,0) 68%);"></div>
+        <div class="ring" style="width:560px;height:560px;right:110px;top:220px;"></div>
+        <div class="ring" style="width:760px;height:760px;right:10px;top:120px;border-color:rgba(168,82,51,0.16);"></div>
+        <div class="ring" style="width:360px;height:360px;right:210px;top:320px;border-style:dashed;"></div>
+        <div class="tag">
+          <div class="big"><div>Native Rust + GPUI</div><div>One SQLite file</div><div>Offline-first</div></div>
+        </div>
+        <div class="logo">
+          <img src="assets/logo_lattice.png" alt="Lattice logo" />
+        </div>
+        <div class="kicker k1">LATTICE 1.0.0 · A CALM NATIVE DESK</div>
+        <div class="word">Grow gently.</div>
+        <div class="h1 title" id="s1a">A quiet place</div>
+        <div class="h1 title" id="s1b" style="top: 432px;">for what matters.</div>
+        <div class="lead sub" id="s1c" style="font-size: 31px; color: var(--muted);">
+          Tasks, habits, moods, reading, journeys and weekly reviews — one local ledger,
+          two finished skins, zero telemetry.
+        </div>
+        <div class="pills" id="s1d">
+          <div class="pill accent">Rust + GPUI</div>
+          <div class="pill">One SQLite ledger</div>
+          <div class="pill">17 pages</div>
+          <div class="pill">2 skins</div>
+          <div class="pill">101 tests</div>
+        </div>
+      </section>
+
+      <!-- ============================== 02 · OVERVIEW / SHELL ============================== -->
+      <section id="s2" class="clip scene" data-start="6" data-duration="12" data-track-index="1">
+        <div class="grain"></div>
+        <div class="glow" style="width:760px;height:760px;left:-260px;top:420px;background:radial-gradient(circle, rgba(168,82,51,0.13), rgba(168,82,51,0) 68%);"></div>
+        <div class="frame" id="s2shot" style="left:64px;top:126px;width:1210px;height:779px;">
+          <img src="assets/shots/overview.png" alt="Lattice Overview dashboard" />
+        </div>
+        <div class="caption" id="s2cap">ORGANICO SKIN · LANDING PAGE: OVERVIEW</div>
+        <div class="frame brass" id="s2brass">
+          <img src="assets/shots/today-brass.png" alt="Midnight Brass skin" />
+        </div>
+        <div class="brasslabel" id="s2label">MIDNIGHT BRASS · SAME ROWS, SECOND SKIN</div>
+        <div class="kicker k2" id="s2k">01 · THE DESK</div>
+        <div class="h1 title2" id="s2t">Your day,</div>
+        <div class="h1 title2" id="s2t2" style="top: 254px;">quietly measured.</div>
+        <div class="body2">
+          <div class="item2" id="s2i1"><span class="dot" style="background: var(--clay); margin-top: 11px;"></span><div><b>Overview widgets.</b> This week's settled count, rhythm %, 7-day mood and a Weekly review shortcut — toggled from the palette and persisted per account.</div></div>
+          <div class="item2" id="s2i2"><span class="dot" style="background: var(--olive); margin-top: 11px;"></span><div><b>One calm instrument panel.</b> Today's mood, 30-day mood chart, every top-level habit's ring, focus for the week and status-family donut.</div></div>
+          <div class="item2" id="s2i3"><span class="dot" style="background: var(--plum); margin-top: 11px;"></span><div><b>Seventeen pages, one shell.</b> Sidebar navigation and live counts, command bar, right rail with profiles, workspaces and projects, search and page-aware New action.</div></div>
+        </div>
+        <div class="keys2" id="s2keys">
+          <span class="key">Ctrl + K</span><span class="pill" style="padding: 9px 16px;">palette</span>
+          <span class="key">Alt + 1…9</span><span class="pill" style="padding: 9px 16px;">pages</span>
+          <span class="key">F1</span><span class="pill" style="padding: 9px 16px;">shortcuts</span>
+        </div>
+      </section>
+
+      <!-- ============================== 03 · FLOW ============================== -->
+      <section id="s3" class="clip scene dark" data-start="18" data-duration="13" data-track-index="0">
+        <div class="grain"></div>
+        <div class="glow g3a"></div>
+        <div class="glow g3b"></div>
+        <div class="kicker k3">02 · FLOW</div>
+        <div class="h1 title3" id="s3t">Capture anything. Find everything.</div>
+        <div class="lead sub3" id="s3s" style="color: #B7AB99;">Command palette · Quick capture · Shortcut sheet · FTS5 search · Saved smart lists</div>
+        <div class="frame" id="s3pal" style="left:64px;top:252px;width:800px;height:515px;">
+          <img src="assets/shots/palette.png" alt="Command palette searching Walk" />
+        </div>
+        <div class="frame" id="s3qc" style="left:954px;top:252px;width:800px;height:515px;">
+          <img src="assets/shots/quick-capture.png" alt="Quick capture with live preview chips" />
+        </div>
+        <div class="frame" id="s3sl" style="left:1290px;top:780px;width:450px;height:290px;">
+          <img src="assets/shots/smart-lists.png" alt="Smart lists and full-text palette hit" />
+        </div>
+        <div class="flowcopy" id="s3copy">
+          <div><b>Ctrl+K palette</b> — fuzzy commands + live entities; <b>&gt;</b> commands only; FTS5 <b>FULL TEXT</b> snippets merged and deduped; cap 60.</div>
+          <div><b>Quick capture</b> — <b>#tag</b> <b>!p0–!p5</b> <b>@project</b> <b>due:tomorrow</b> <b>start:today</b>; live chips, Enter captures, Esc clears.</div>
+          <div><b>Smart lists</b> store search + filters + priority + project + tag; <b>F1</b> sheet covers Global, Pages, Palette, Capture, Editors.</div>
+        </div>
+        <div class="keys3" id="s3keys">
+          <span class="key">Ctrl + K</span><span class="key">Ctrl + Shift + Space</span><span class="key">Alt + 1…9</span><span class="key">F1 / Ctrl + /</span>
+        </div>
+      </section>
+
+      <!-- ============================== 04 · PLANNING ============================== -->
+      <section id="s4" class="clip scene" data-start="31" data-duration="14" data-track-index="1">
+        <div class="grain"></div>
+        <div class="glow" style="width:840px;height:840px;right:-260px;top:300px;background:radial-gradient(circle, rgba(140,90,130,0.14), rgba(140,90,130,0) 68%);"></div>
+        <div class="kicker k4">03 · PLANNING</div>
+        <div class="h1 title4" id="s4t">From a typed date</div>
+        <div class="h1 title4" id="s4t2" style="top: 184px;">to a calm agenda.</div>
+        <div class="frame" id="s4plan" style="left:780px;top:104px;width:720px;height:463px;">
+          <img src="assets/shots/task-planning.png" alt="Task editor PLANNING section" />
+        </div>
+        <div class="frame" id="s4dep" style="left:1090px;top:548px;width:730px;height:469px;">
+          <img src="assets/shots/task-dependencies.png" alt="Today agenda with due, blocked and snoozed badges" />
+        </div>
+        <div class="feat" id="s4f1" style="top: 360px;">
+          <div class="num">01</div>
+          <div><div class="fttl">Due &amp; start dates</div><div class="ftxt">Strict YYYY-MM-DD, quick chips, start ≤ due validation; row badges from 4d late → Today → In 4d → Dec 24.</div></div>
+        </div>
+        <div class="feat" id="s4f2" style="top: 480px;">
+          <div class="num">02</div>
+          <div><div class="fttl">Today agenda</div><div class="ftxt">Open, started, not snoozed and due within 7 days; overdue first, then due date and manual order; overdue count in the header.</div></div>
+        </div>
+        <div class="feat" id="s4f3" style="top: 612px;">
+          <div class="num">03</div>
+          <div><div class="fttl">Snooze &amp; dependencies</div><div class="ftxt">Snooze 1d/3d hides from Agenda until its date; task_dependencies records blockers, refuses loops by DFS and shows BLOCKED · N.</div></div>
+        </div>
+        <div class="feat" id="s4f4" style="top: 750px;">
+          <div class="num">04</div>
+          <div><div class="fttl">Templates &amp; bulk actions</div><div class="ftxt">Save/apply JSON templates or open “New from template”; SELECT rows → Complete, Reopen, Snooze 1D, High priority — with snapshot Undo.</div></div>
+        </div>
+        <div class="feat" id="s4f5" style="top: 888px;">
+          <div class="num">05</div>
+          <div><div class="fttl">Automations on save</div><div class="ftxt">Per-account toggles: P0/P1 → #focus, due ≤ tomorrow → #due-soon, P0 → pin. Tags are added without clearing existing ones.</div></div>
+        </div>
+      </section>
+
+      <!-- ============================== 05 · TASKS & BOARD ============================== -->
+      <section id="s5" class="clip scene" data-start="45" data-duration="11" data-track-index="0">
+        <div class="grain"></div>
+        <div class="glow" style="width:820px;height:820px;left:-300px;top:-260px;background:radial-gradient(circle, rgba(95,131,152,0.15), rgba(95,131,152,0) 68%);"></div>
+        <div class="frame" id="s5board" style="left:64px;top:152px;width:1136px;height:730px;">
+          <img src="assets/shots/board.png" alt="Board with status columns" />
+        </div>
+        <div class="kicker k5" id="s5k">04 · TASKS &amp; BOARD</div>
+        <div class="h1 title5" id="s5t">A board that bends to your workflow.</div>
+        <div class="feat5" id="s5f1" style="top: 372px;">
+          <span class="dot" style="background: var(--clay); margin-top: 11px;"></span>
+          <div><b>22 built-in statuses + custom statuses.</b> Every custom status auto-creates its board column; custom icons from the searchable 111-glyph vector library, groups, tones and settled flag.</div>
+        </div>
+        <div class="feat5" id="s5f2" style="top: 512px;">
+          <span class="dot" style="background: var(--teal); margin-top: 11px;"></span>
+          <div><b>Unlimited nesting.</b> Subtasks carry their own projects, tags, priority, notes and time; dragging cards changes status; nested count badges keep the board calm.</div>
+        </div>
+        <div class="feat5" id="s5f3" style="top: 640px;">
+          <span class="dot" style="background: var(--olive); margin-top: 11px;"></span>
+          <div><b>Markdown everywhere.</b> Titles and notes render bold, italic, strikethrough, code, links and clickable @kind-id mentions; fenced code gets syntax highlighting in FiraCode Nerd Font ligatures.</div>
+        </div>
+        <div class="feat5" id="s5f4" style="top: 794px;">
+          <span class="dot" style="background: var(--plum); margin-top: 11px;"></span>
+          <div><b>Daily details.</b> Priorities P0–P5, AND-combined tags, categories, time tracking, recurring copies, dated reminders, in-app toasts and the notification bell with unread dot + 300-entry log.</div>
+        </div>
+        <div class="strip" id="s5strip">
+          <span class="pill accent">22 statuses + custom</span>
+          <span class="pill">Board drag &amp; drop</span>
+          <span class="pill">Subtasks</span>
+          <span class="pill">Markdown + FiraCode</span>
+          <span class="pill">@mentions</span>
+          <span class="pill">Time · tags · categories</span>
+          <span class="pill">Reminders · bell log</span>
+        </div>
+      </section>
+
+      <!-- ============================== 06 · HABITS & WELLBEING ============================== -->
+      <section id="s6" class="clip scene" data-start="56" data-duration="14" data-track-index="1">
+        <div class="grain"></div>
+        <div class="glow" style="width:760px;height:760px;left:-220px;top:560px;background:radial-gradient(circle, rgba(122,132,80,0.16), rgba(122,132,80,0) 68%);"></div>
+        <div class="kicker k6">05 · HABITS &amp; WELLBEING</div>
+        <div class="h1 title6" id="s6t">Small things,</div>
+        <div class="h1 title6" id="s6t2" style="top: 180px;">kept gently.</div>
+        <div class="frame" id="s6hab" style="left:660px;top:112px;width:640px;height:412px;">
+          <img src="assets/shots/habits.png" alt="Habits page" />
+        </div>
+        <div class="frame" id="s6rd" style="left:1320px;top:112px;width:544px;height:350px;">
+          <img src="assets/shots/reading-progress.png" alt="Reading progress and highlights" />
+        </div>
+        <div class="frame" id="s6mood" style="left:1320px;top:478px;width:544px;height:350px;">
+          <img src="assets/shots/mood.png" alt="Mood journal" />
+        </div>
+        <div class="frame" id="s6heat" style="left:660px;top:540px;width:640px;height:150px;">
+          <img src="assets/shots/habit-heatmap.png" alt="Habit heatmap" />
+        </div>
+        <div class="feat6" id="s6f1" style="top: 332px;">
+          <span class="dot" style="background: var(--clay); margin-top: 10px;"></span>
+          <div><b>Three modes.</b> Quantity (unit, goal, step), Boolean (one tap) and Checklist whose items are real nested habits; backfilled month calendar accepts 1900–2200.</div>
+        </div>
+        <div class="feat6" id="s6f2" style="top: 458px;">
+          <span class="dot" style="background: var(--teal); margin-top: 10px;"></span>
+          <div><b>Grace 0–3, skip &amp; pause.</b> Grace drops the lowest days of the weekly rate (at least one stays); skips and account-wide pause ranges count exempt days as kept.</div>
+        </div>
+        <div class="feat6" id="s6f3" style="top: 584px;">
+          <span class="dot" style="background: var(--olive); margin-top: 10px;"></span>
+          <div><b>Thirty-week heatmap.</b> Five intensity levels, month labels, weekday markers, today outline, perfect-day count and average over logged days only.</div>
+        </div>
+        <div class="feat6" id="s6f4" style="top: 710px;">
+          <span class="dot" style="background: var(--plum); margin-top: 10px;"></span>
+          <div><b>Reading &amp; mood.</b> Reading progress bar 0–100% (±10, auto-read at 100) with one inline highlight per item; 78 moods, notes with #tags, mood journal CSV.</div>
+        </div>
+        <div class="feat6" id="s6f5" style="top: 836px;">
+          <span class="dot" style="background: var(--blue); margin-top: 10px;"></span>
+          <div><b>Reminders.</b> Multiple daily habit times and dated task reminders fire while incomplete; every toast lands in the persistent notification log.</div>
+        </div>
+        <div class="band" id="s6band">
+          <span class="pill accent">Quantity · Boolean · Checklist</span>
+          <span class="pill">Calendar · 1900–2200</span>
+          <span class="pill">Heatmap 30 weeks</span>
+          <span class="pill">Reading ±10 + highlights</span>
+          <span class="pill">Mood #tags → CSV</span>
+        </div>
+      </section>
+
+      <!-- ============================== 07 · INSIGHTS / REVIEW ============================== -->
+      <section id="s7" class="clip scene" data-start="70" data-duration="12" data-track-index="0">
+        <div class="grain"></div>
+        <div class="glow" style="width:820px;height:820px;right:-300px;top:-240px;background:radial-gradient(circle, rgba(100,120,160,0.16), rgba(100,120,160,0) 68%);"></div>
+        <div class="kicker k7">06 · INSIGHTS &amp; REVIEW</div>
+        <div class="h1 title7" id="s7t">Numbers that tell the truth.</div>
+        <div class="frame" id="s7ins" style="left:64px;top:230px;width:1000px;height:644px;">
+          <img src="assets/shots/insights.png" alt="Insights page" />
+        </div>
+        <div class="frame" id="s7rev" style="left:1460px;top:742px;width:400px;height:257px;">
+          <img src="assets/shots/weekly-review.png" alt="Weekly review overlay" />
+        </div>
+        <div class="feat7" id="s7f1" style="top: 304px;">
+          <span class="dot" style="background: var(--clay); margin-top: 11px;"></span>
+          <div><b>Correlations.</b> Pearson r across the last 30 days between daily mood and habit completion or settled tasks; labels from strong to near zero, or “Not enough shared days yet”.</div>
+        </div>
+        <div class="feat7" id="s7f2" style="top: 412px;">
+          <span class="dot" style="background: var(--olive); margin-top: 11px;"></span>
+          <div><b>Exports.</b> Insights CSV (metrics, every status, habits, 30-day moods) and a 1040×620 offline PNG infographic with bitmap font, status bars, mood line and heatmap.</div>
+        </div>
+        <div class="feat7" id="s7f3" style="top: 520px;">
+          <span class="dot" style="background: var(--plum); margin-top: 11px;"></span>
+          <div><b>Weekly review.</b> Opens to Monday's week: settled this week, open, overdue, rhythm, 7-day mood and a multi-line reflection saved to the reviews table per account.</div>
+        </div>
+        <div class="feat7" id="s7f4" style="top: 628px;">
+          <span class="dot" style="background: var(--teal); margin-top: 11px;"></span>
+          <div><b>Overview widget strip.</b> THIS WEEK settled · rhythm · 7-day mood · WEEKLY REVIEW shortcut; toggle and persist per account from the palette.</div>
+        </div>
+      </section>
+
+      <!-- ============================== 08 · SAFETY & PORTABILITY ============================== -->
+      <section id="s8" class="clip scene dark" data-start="82" data-duration="11" data-track-index="0">
+        <div class="grain"></div>
+        <div class="glow" style="width:900px;height:900px;left:-280px;top:-320px;background:radial-gradient(circle, rgba(201,169,97,0.14), rgba(201,169,97,0) 68%);"></div>
+        <div class="kicker k8">07 · SAFETY &amp; PORTABILITY</div>
+        <div class="h1 title8" id="s8t"><div>Verified backups.</div><div>Portable archives.</div><div>A repairable ledger.</div></div>
+        <div class="lead lead8" id="s8l">
+          Nothing important lives in one place: snapshots, integrity checks, a complete JSON archive,
+          a repair pass and a previous-row revision log — all local-first and inspectable.
+        </div>
+        <div class="card" id="s8c1" style="left:720px;top:104px;width:554px;height:158px;">
+          <div class="mini">SNAPSHOTS</div>
+          <div class="ttl">VACUUM INTO · verify · rotate</div>
+          <div class="txt">VACUUM INTO snapshots · CHECK LIVE / per-row CHECK / VERIFY LATEST · KEEP 8 only app snapshots; manual files stay.</div>
+        </div>
+        <div class="card" id="s8c2" style="left:1294px;top:104px;width:562px;height:158px;">
+          <div class="mini">PORTABLE ARCHIVE</div>
+          <div class="ttl">lattice-archive-v1 JSON</div>
+          <div class="txt">lattice-archive-v1 JSON export of every user table; IMPORT LATEST snapshots first, intersects columns, imports transactionally, rebuilds FTS.</div>
+        </div>
+        <div class="card" id="s8c3" style="left:720px;top:276px;width:554px;height:158px;">
+          <div class="mini">REPAIR DATABASE</div>
+          <div class="ttl">Reindex · clean orphans · vacuum</div>
+          <div class="txt">REINDEX · remove orphan task links, dependencies, reminders, notifications, dangling list ids · VACUUM · report integrity before → after.</div>
+        </div>
+        <div class="card" id="s8c4" style="left:1294px;top:276px;width:562px;height:158px;">
+          <div class="mini">REVISIONS &amp; CLOUD COPIES</div>
+          <div class="ttl">Conflict-ready history</div>
+          <div class="txt">Previous task row saved per edit (80 kept) · optional Drive / OneDrive / Dropbox / WebDAV / folder sync moves snapshots.</div>
+        </div>
+        <div class="frame" id="s8shot1" style="left:64px;top:464px;width:760px;height:489px;">
+          <img src="assets/shots/backup-health.png" alt="Backups card with verify and rotate actions" />
+        </div>
+        <div class="frame" id="s8shot2" style="left:868px;top:474px;width:770px;height:496px;">
+          <img src="assets/shots/backup-archive.png" alt="Portable archive and repair actions" />
+        </div>
+        <div class="card" id="s8strip" style="left:64px;top:974px;width:1700px;height:62px;display:flex;align-items:center;gap:18px;padding:0 22px;">
+          <span class="mini" style="margin:0;">GUARANTEES</span>
+          <span class="txt" style="font-size:19px;">Pre-action safety snapshot · read-only verification · column-intersection upgrades · 34 user tables + FTS5 · exports/, backups/, attachments/, avatars/</span>
+        </div>
+      </section>
+
+      <!-- ============================== 09 · PLATFORM & AUTOMATION ============================== -->
+      <section id="s9" class="clip scene" data-start="93" data-duration="10" data-track-index="1">
+        <div class="grain"></div>
+        <div class="glow" style="width:760px;height:760px;left:-240px;top:-260px;background:radial-gradient(circle, rgba(95,131,152,0.15), rgba(95,131,152,0) 68%);"></div>
+        <div class="kicker k9">08 · PLATFORM &amp; AUTOMATION</div>
+        <div class="h1 title9" id="s9t">Quiet leverage,</div>
+        <div class="h1 title9" id="s9t2" style="top: 184px;">programmable.</div>
+        <div class="frame" id="s9auto" style="left:900px;top:88px;width:900px;height:579px;">
+          <img src="assets/shots/automations.png" alt="Automations overlay" />
+        </div>
+        <div class="feat9" id="s9f1" style="top: 356px;">
+          <span class="dot" style="background: var(--plum); margin-top: 10px;"></span>
+          <div><b>Automation rules.</b> Per-account toggles for #focus on P0/P1, #due-soon for due ≤ tomorrow and pinning P0 — applied when an open task editor saves.</div>
+        </div>
+        <div class="feat9" id="s9f2" style="top: 486px;">
+          <span class="dot" style="background: var(--clay); margin-top: 10px;"></span>
+          <div><b>Keyboard &amp; pages.</b> Alt+1…9 jumps pages, Ctrl+K palette, Ctrl+Shift+Space quick capture, F1 / Ctrl+/ shortcut sheet, wrap-around palette selection.</div>
+        </div>
+        <div class="feat9" id="s9f3" style="top: 616px;">
+          <span class="dot" style="background: var(--teal); margin-top: 10px;"></span>
+          <div><b>CLI + browser bridge.</b> --version, --help and --capture write straight to SQLite with the same grammar; Chrome MV3 / Firefox MV2 popups use the token-guarded 127.0.0.1:47822 bridge.</div>
+        </div>
+        <div class="feat9" id="s9f4" style="top: 746px;">
+          <span class="dot" style="background: var(--olive); margin-top: 10px;"></span>
+          <div><b>Engineered for calm.</b> WAL, synchronous=NORMAL, 8 MB cache, temp_store=MEMORY, targeted indexes and PRAGMA optimize; 101 tests including temp-SQLite integration and fresh-install smoke.</div>
+        </div>
+        <div class="terminal" id="s9term">
+          <div class="termhead"><span class="dot" style="background:#D97757;width:9px;height:9px;"></span><span class="dot" style="background:#C9A961;width:9px;height:9px;"></span><span class="dot" style="background:#7A8450;width:9px;height:9px;"></span><span style="margin-left:10px;">lattice.exe · command line</span></div>
+          <div class="termline"><span class="dim">C:\&gt;</span> lattice --version</div>
+          <div class="termline"><span class="ok">1.0.0</span></div>
+          <div class="termline"><span class="dim">C:\&gt;</span> lattice --capture "Outline launch #work !p1 @Inbox due:tomorrow"</div>
+          <div class="termline"><span class="ok">Captured #60</span> <span class="dim">· task + tag + project + due_date written to lattice.db</span></div>
+        </div>
+        <div class="keys9" id="s9keys">
+          <span class="key">Alt + 1…9</span><span class="key">Ctrl + K</span><span class="key">Ctrl + Shift + Space</span><span class="key">101 tests</span>
+        </div>
+      </section>
+
+      <!-- ============================== 10 · FINALE ============================== -->
+      <section id="s10" class="clip scene dark" data-start="103" data-duration="8" data-track-index="0">
+        <div class="grain"></div>
+        <div class="glow glow10"></div>
+        <div class="logo10" id="s10logo">
+          <img src="assets/logo_lattice_close.png" alt="Lattice logo" />
+        </div>
+        <div class="h1 title10" id="s10t">Lattice 1.0.0</div>
+        <div class="sub10" id="s10s">grow gently.</div>
+        <div class="lead10" id="s10l">
+          A calm, native desk for the tasks, habits and feelings that make a life.
+          One account · one SQLite file · two skins · no browser engine · no telemetry.
+        </div>
+        <div class="stats10" id="s10stats">
+          <span class="pill accent">17 pages</span>
+          <span class="pill">34 tables + FTS5</span>
+          <span class="pill">101 tests</span>
+          <span class="pill">2 skins</span>
+          <span class="pill">1 SQLite file</span>
+          <span class="pill">0 telemetry</span>
+        </div>
+        <div class="foot10" id="s10f">github.com/Marin-Kitagawa/lattice · tag v1.0.0 · Windows-first, source builds for Linux / macOS / Android</div>
+        <div class="tiny10" id="s10tiny">Rust 2024 · GPUI + gpui-kit 0.12 · SQLite with FTS5 · built with a certain affection for paper.</div>
+      </section>
+
+      <audio id="bgm" src="assets/bgm.mp3" data-start="0" data-duration="111" data-track-index="2" data-volume="0.32"></audio>
+    </div>
+
+    <script>
+      const tl = gsap.timeline({ paused: true });
+
+      tl.fromTo("#s1 .logo", { opacity: 0, y: 24, scale: 0.92 }, { opacity: 1, y: 0, scale: 1, duration: 0.7, ease: "power3.out" }, 0.15);
+      tl.fromTo("#s1 .ring", { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 1.6, stagger: 0.12, ease: "power2.out" }, 0.1);
+      tl.fromTo("#s1a", { opacity: 0.55, y: 60 }, { opacity: 1, y: 0, duration: 0.9, ease: "power3.out" }, 0.0);
+      tl.fromTo("#s1b", { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 0.9, ease: "power3.out" }, 0.5);
+      tl.fromTo("#s1 .k1, #s1 .word, #s1 .tag", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.7, stagger: 0.08, ease: "power2.out" }, 0.75);
+      tl.fromTo("#s1c", { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.8, ease: "power2.out" }, 1.05);
+      tl.fromTo("#s1d .pill", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.55, stagger: 0.08, ease: "power2.out" }, 1.45);
+
+      tl.fromTo("#s2shot", { opacity: 0, x: -46, y: 12 }, { opacity: 1, x: 0, y: 0, duration: 0.9, ease: "power3.out" }, 6.15);
+      tl.fromTo("#s2cap", { opacity: 0 }, { opacity: 1, duration: 0.6 }, 6.9);
+      tl.fromTo("#s2k", { opacity: 0, x: 28 }, { opacity: 1, x: 0, duration: 0.6, ease: "power2.out" }, 6.35);
+      tl.fromTo("#s2t", { opacity: 0, y: 44 }, { opacity: 1, y: 0, duration: 0.8, ease: "power3.out" }, 6.5);
+      tl.fromTo("#s2t2", { opacity: 0, y: 44 }, { opacity: 1, y: 0, duration: 0.8, ease: "power3.out" }, 6.7);
+      tl.fromTo("#s2i1, #s2i2, #s2i3", { opacity: 0, x: 26 }, { opacity: 1, x: 0, duration: 0.65, stagger: 0.16, ease: "power2.out" }, 6.95);
+      tl.fromTo("#s2keys .key, #s2keys .pill", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, stagger: 0.06, ease: "power2.out" }, 7.7);
+      tl.fromTo("#s2brass, #s2label", { opacity: 0, y: 28, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.8, ease: "power3.out" }, 9.5);
+      tl.fromTo("#s2shot", { scale: 1 }, { scale: 1.022, duration: 11, ease: "sine.inOut" }, 6.2);
+
+      tl.fromTo("#s3t", { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.8, ease: "power3.out" }, 18.2);
+      tl.fromTo("#s3s", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.65, ease: "power2.out" }, 18.45);
+      tl.fromTo("#s3pal", { opacity: 0, y: 44, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.85, ease: "power3.out" }, 18.55);
+      tl.fromTo("#s3qc", { opacity: 0, y: 36, x: 26 }, { opacity: 1, y: 0, x: 0, duration: 0.8, ease: "power3.out" }, 19.15);
+      tl.fromTo("#s3sl", { opacity: 0, y: 32 }, { opacity: 1, y: 0, duration: 0.75, ease: "power3.out" }, 19.9);
+      tl.fromTo("#s3copy > div", { opacity: 0, x: -22 }, { opacity: 1, x: 0, duration: 0.6, stagger: 0.15, ease: "power2.out" }, 20.2);
+      tl.fromTo("#s3keys .key", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, stagger: 0.08, ease: "power2.out" }, 20.85);
+      tl.fromTo("#s3qc img", { scale: 1 }, { scale: 1.04, duration: 11, ease: "sine.inOut" }, 19.4);
+
+      tl.fromTo("#s4t", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.75, ease: "power3.out" }, 31.2);
+      tl.fromTo("#s4t2", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.75, ease: "power3.out" }, 31.38);
+      tl.fromTo("#s4plan", { opacity: 0, x: 46, y: -16 }, { opacity: 1, x: 0, y: 0, duration: 0.85, ease: "power3.out" }, 31.55);
+      tl.fromTo("#s4dep", { opacity: 0, y: 44 }, { opacity: 1, y: 0, duration: 0.85, ease: "power3.out" }, 32.35);
+      tl.fromTo("#s4f1, #s4f2, #s4f3, #s4f4, #s4f5", { opacity: 0, x: -26 }, { opacity: 1, x: 0, duration: 0.55, stagger: 0.14, ease: "power2.out" }, 32.7);
+      tl.fromTo("#s4dep img", { scale: 1 }, { scale: 1.035, duration: 9, ease: "sine.inOut" }, 32.6);
+      tl.fromTo("#s4plan img", { scale: 1 }, { scale: 1.03, duration: 10.5, ease: "sine.inOut" }, 32.0);
+
+      tl.fromTo("#s5k", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.55, ease: "power2.out" }, 45.15);
+      tl.fromTo("#s5t", { opacity: 0, y: 36 }, { opacity: 1, y: 0, duration: 0.75, ease: "power3.out" }, 45.3);
+      tl.fromTo("#s5board", { opacity: 0, x: -40, y: 12 }, { opacity: 1, x: 0, y: 0, duration: 0.85, ease: "power3.out" }, 45.5);
+      tl.fromTo("#s5f1, #s5f2, #s5f3, #s5f4", { opacity: 0, x: 26 }, { opacity: 1, x: 0, duration: 0.55, stagger: 0.13, ease: "power2.out" }, 45.95);
+      tl.fromTo("#s5strip .pill", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.05, ease: "power2.out" }, 46.85);
+      tl.fromTo("#s5board img", { scale: 1 }, { scale: 1.03, duration: 9, ease: "sine.inOut" }, 45.5);
+
+      tl.fromTo("#s6t", { opacity: 0, y: 38 }, { opacity: 1, y: 0, duration: 0.75, ease: "power3.out" }, 56.18);
+      tl.fromTo("#s6t2", { opacity: 0, y: 38 }, { opacity: 1, y: 0, duration: 0.75, ease: "power3.out" }, 56.36);
+      tl.fromTo("#s6hab", { opacity: 0, y: 30, x: 24 }, { opacity: 1, y: 0, x: 0, duration: 0.75, ease: "power3.out" }, 56.5);
+      tl.fromTo("#s6rd", { opacity: 0, y: 28 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, 57.0);
+      tl.fromTo("#s6mood", { opacity: 0, y: 28 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, 57.35);
+      tl.fromTo("#s6heat", { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, 57.7);
+      tl.fromTo("#s6f1, #s6f2, #s6f3, #s6f4, #s6f5", { opacity: 0, x: -22 }, { opacity: 1, x: 0, duration: 0.5, stagger: 0.12, ease: "power2.out" }, 57.15);
+      tl.fromTo("#s6band .pill", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.06, ease: "power2.out" }, 58.3);
+      tl.fromTo("#s6mood img", { scale: 1 }, { scale: 1.04, duration: 11, ease: "sine.inOut" }, 57.4);
+      tl.fromTo("#s6hab img", { scale: 1 }, { scale: 1.03, duration: 11, ease: "sine.inOut" }, 57.0);
+
+      tl.fromTo("#s7t", { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.75, ease: "power3.out" }, 70.18);
+      tl.fromTo("#s7ins", { opacity: 0, y: 34, x: -16 }, { opacity: 1, y: 0, x: 0, duration: 0.85, ease: "power3.out" }, 70.4);
+      tl.fromTo("#s7f1, #s7f2, #s7f3, #s7f4", { opacity: 0, x: 24 }, { opacity: 1, x: 0, duration: 0.55, stagger: 0.14, ease: "power2.out" }, 70.75);
+      tl.fromTo("#s7rev", { opacity: 0, y: 34, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.8, ease: "power3.out" }, 72.1);
+      tl.fromTo("#s7ins img", { scale: 1 }, { scale: 1.035, duration: 10.5, ease: "sine.inOut" }, 70.4);
+
+      tl.fromTo("#s8t", { opacity: 0, y: 36 }, { opacity: 1, y: 0, duration: 0.8, ease: "power3.out" }, 82.2);
+      tl.fromTo("#s8l", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.7, ease: "power2.out" }, 82.45);
+      tl.fromTo("#s8c1, #s8c2, #s8c3, #s8c4", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.55, stagger: 0.12, ease: "power2.out" }, 82.65);
+      tl.fromTo("#s8shot1", { opacity: 0, y: 34, x: -16 }, { opacity: 1, y: 0, x: 0, duration: 0.8, ease: "power3.out" }, 82.95);
+      tl.fromTo("#s8shot2", { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.8, ease: "power3.out" }, 83.25);
+      tl.fromTo("#s8strip", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.55, ease: "power2.out" }, 83.6);
+      tl.fromTo("#s8shot1 img", { scale: 1 }, { scale: 1.025, duration: 8.5, ease: "sine.inOut" }, 83.0);
+      tl.fromTo("#s8shot2 img", { scale: 1 }, { scale: 1.03, duration: 8.2, ease: "sine.inOut" }, 83.3);
+
+      tl.fromTo("#s9t", { opacity: 0, y: 36 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, 93.15);
+      tl.fromTo("#s9t2", { opacity: 0, y: 36 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, 93.32);
+      tl.fromTo("#s9auto", { opacity: 0, x: 34, y: -12 }, { opacity: 1, x: 0, y: 0, duration: 0.8, ease: "power3.out" }, 93.4);
+      tl.fromTo("#s9f1, #s9f2, #s9f3, #s9f4", { opacity: 0, x: -22 }, { opacity: 1, x: 0, duration: 0.5, stagger: 0.13, ease: "power2.out" }, 93.65);
+      tl.fromTo("#s9term", { opacity: 0, y: 32 }, { opacity: 1, y: 0, duration: 0.75, ease: "power3.out" }, 94.0);
+      tl.fromTo("#s9term .termline", { opacity: 0, x: -14 }, { opacity: 1, x: 0, duration: 0.38, stagger: 0.18, ease: "power2.out" }, 94.35);
+      tl.fromTo("#s9keys .key", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.06, ease: "power2.out" }, 94.2);
+      tl.fromTo("#s9auto img", { scale: 1 }, { scale: 1.035, duration: 9, ease: "sine.inOut" }, 94.0);
+
+      tl.fromTo("#s10logo", { opacity: 0, y: 22, scale: 0.92 }, { opacity: 1, y: 0, scale: 1, duration: 0.7, ease: "power3.out" }, 103.15);
+      tl.fromTo("#s10t", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.85, ease: "power3.out" }, 103.3);
+      tl.fromTo("#s10s", { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.75, ease: "power2.out" }, 103.55);
+      tl.fromTo("#s10l", { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.75, ease: "power2.out" }, 103.75);
+      tl.fromTo("#s10stats .pill", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, stagger: 0.06, ease: "power2.out" }, 104.1);
+      tl.fromTo("#s10f, #s10tiny", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.6, stagger: 0.12, ease: "power2.out" }, 104.45);
+      tl.to("#s10 .glow10", { scale: 1.08, duration: 7.5, ease: "sine.inOut" }, 103.2);
+      tl.fromTo("#s1 .glow", { opacity: 0.55, scale: 0.92 }, { opacity: 1, scale: 1.08, duration: 5.2, ease: "sine.inOut" }, 0.5);
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

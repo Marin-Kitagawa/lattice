@@ -1,108 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" role="img" aria-labelledby="architecture-title architecture-desc">
-  <title id="architecture-title">Lattice architecture: shell, views, state, SQLite, snapshots and cloud</title>
-  <desc id="architecture-desc">A local-first desktop app where GPUI views talk to one in-memory state, which reads and writes a single SQLite file; snapshots are copied to cloud APIs and restored back to disk.</desc>
-  <defs>
-    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-      <polygon points="0 0, 8 3, 0 6" fill="#6E5B4C"/>
-    </marker>
-    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-      <polygon points="0 0, 8 3, 0 6" fill="#A85233"/>
-    </marker>
-  </defs>
-
-  <rect width="960" height="560" fill="#FBF3E9"/>
-
-  <text x="32" y="30" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" letter-spacing="0.18em">ARCHITECTURE · LATTICE</text>
-  <text x="32" y="58" fill="#372A22" font-family="'Instrument Serif',Georgia,serif" font-size="28">One desk, four honest layers.</text>
-  <text x="928" y="34" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" text-anchor="end">LOCAL-FIRST · NATIVE · ONE BINARY</text>
-
-  <!-- zones -->
-  <g>
-    <rect x="32" y="128" width="228" height="272" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
-    <rect x="40" y="132" width="66" height="13" rx="2" fill="#FBF3E9"/>
-    <text x="43" y="142" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">GPUI WINDOW</text>
-
-    <rect x="316" y="160" width="258" height="160" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
-    <rect x="324" y="164" width="44" height="13" rx="2" fill="#FBF3E9"/>
-    <text x="327" y="174" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">STATE</text>
-
-    <rect x="622" y="120" width="290" height="288" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
-    <rect x="630" y="124" width="46" height="13" rx="2" fill="#FBF3E9"/>
-    <text x="633" y="134" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">LOCAL DISK</text>
-
-    <rect x="622" y="408" width="290" height="112" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
-    <rect x="630" y="412" width="78" height="13" rx="2" fill="#FBF3E9"/>
-    <text x="633" y="422" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">NETWORK</text>
-  </g>
-
-  <!-- connectors first -->
-  <g fill="none" stroke="#6E5B4C" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M146,232 V288" marker-end="url(#arrow)"/>
-    <path d="M236,324 H447 Q455,324 455,316 V280" marker-end="url(#arrow)"/>
-    <path d="M550,240 H600 Q608,240 608,232 V208 Q608,200 616,200 H650" marker-end="url(#arrow)"/>
-    <path d="M760,240 V300" marker-end="url(#arrow)"/>
-    <path d="M740,380 V440" stroke="#A85233" marker-end="url(#arrow-accent)"/>
-    <path d="M700,440 V380" stroke-dasharray="5,4" stroke-width="1" marker-end="url(#arrow)"/>
-  </g>
-
-  <!-- labels with masks, beside their strokes -->
-  <g>
-    <rect x="768" y="266" width="82" height="14" rx="2" fill="#FBF3E9"/>
-    <text x="772" y="277" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5" letter-spacing="0.06em">VACUUM INTO</text>
-
-    <rect x="746" y="404" width="46" height="14" rx="2" fill="#FBF3E9"/>
-    <text x="750" y="415" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5" letter-spacing="0.06em">UPLOAD</text>
-  </g>
-
-  <!-- nodes -->
-  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
-    <!-- shell -->
-    <rect x="56" y="160" width="180" height="72" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
-    <rect x="66" y="170" width="38" height="12" rx="2" fill="#F6ECDF"/>
-    <text x="70" y="179" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">FRAME</text>
-    <text x="66" y="198" fill="#372A22" font-size="12.5" font-weight="600">Shell</text>
-    <text x="66" y="214" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">sidebar · top bar · rail</text>
-
-    <!-- views -->
-    <rect x="56" y="288" width="180" height="96" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
-    <rect x="66" y="298" width="38" height="12" rx="2" fill="#F6ECDF"/>
-    <text x="70" y="307" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">VIEWS</text>
-    <text x="66" y="326" fill="#372A22" font-size="12.5" font-weight="600">Fifteen pages</text>
-    <text x="66" y="340" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Overview · Today · Tasks</text>
-    <text x="66" y="350" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Board · Habits · Mood · Reading</text>
-    <text x="66" y="360" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Journeys · Insights · Structure</text>
-    <text x="66" y="370" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Trash · Profile · Sync</text>
-    <text x="66" y="380" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">Settings · About</text>
-
-    <!-- state -->
-    <rect x="360" y="200" width="190" height="80" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
-    <rect x="370" y="210" width="42" height="12" rx="2" fill="#F6ECDF"/>
-    <text x="374" y="219" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">RUNTIME</text>
-    <text x="370" y="238" fill="#372A22" font-size="12.5" font-weight="600">Lattice state</text>
-    <text x="370" y="254" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">drafts · filters · timers</text>
-    <text x="370" y="266" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">every mutation</text>
-
-    <!-- sqlite focal -->
-    <rect x="650" y="160" width="220" height="80" rx="6" fill="rgba(168,82,51,0.08)" stroke="#A85233"/>
-    <rect x="660" y="170" width="50" height="12" rx="2" fill="#FBF3E9"/>
-    <text x="664" y="179" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">STORE</text>
-    <text x="660" y="198" fill="#372A22" font-size="12.5" font-weight="600">SQLite</text>
-    <text x="660" y="214" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">one file · WAL · portable</text>
-    <text x="660" y="226" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">lattice.db</text>
-
-    <!-- snapshots -->
-    <rect x="650" y="300" width="220" height="80" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
-    <rect x="660" y="310" width="50" height="12" rx="2" fill="#F6ECDF"/>
-    <text x="664" y="319" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">BACKUP</text>
-    <text x="660" y="338" fill="#372A22" font-size="12.5" font-weight="600">Snapshots</text>
-    <text x="660" y="354" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">backups/ · dated .db files</text>
-    <text x="660" y="366" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">restore = safety snapshot first</text>
-
-    <!-- cloud focal -->
-    <rect x="650" y="440" width="220" height="64" rx="6" fill="rgba(168,82,51,0.08)" stroke="#A85233"/>
-    <rect x="660" y="450" width="50" height="12" rx="2" fill="#FBF3E9"/>
-    <text x="664" y="459" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">REMOTE</text>
-    <text x="660" y="478" fill="#372A22" font-size="12.5" font-weight="600">Cloud APIs</text>
-    <text x="660" y="494" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">Drive · Graph · Dropbox · curl</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 792" role="img" aria-label="One desk, four honest layers.">
+<title>One desk, four honest layers.</title>
+<defs>
+<marker id="arr-mut" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6E5B4C"/></marker>
+<marker id="arr-acc" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#A85233"/></marker>
+<marker id="arr-teal" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5F8398"/></marker>
+<marker id="arr-plum" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#8C5A82"/></marker>
+<marker id="arr-olive" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#7A8450"/></marker>
+<marker id="arr-blue" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6478A0"/></marker>
+<filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#372A22" flood-opacity="0.06"/></filter>
+</defs>
+<rect width="1120" height="792" fill="#FBF3E9"/>
+<text x="32" y="30" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" letter-spacing="0.18em">ARCHITECTURE · LATTICE</text>
+<text x="32" y="60" fill="#372A22" font-family="'Instrument Serif',Georgia,serif" font-size="28">One desk, four honest layers.</text>
+<text x="1088" y="34" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" text-anchor="end" letter-spacing="0.12em">LOCAL-FIRST · NATIVE · ONE BINARY</text>
+<line x1="32" y1="76" x2="1088" y2="76" stroke="#DFCEB8" stroke-width="1"/>
+<rect x="32" y="96" width="324" height="566" rx="10" fill="rgba(55,42,34,0.018)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/><text x="44" y="113" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">PRESENTATION · GPUI WINDOW</text><rect x="378" y="96" width="332" height="566" rx="10" fill="rgba(55,42,34,0.018)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/><text x="390" y="113" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">RUNTIME · ONE LATTICE STATE</text><rect x="732" y="96" width="356" height="566" rx="10" fill="rgba(55,42,34,0.018)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/><text x="744" y="113" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">LOCAL STORAGE · ONE SQLITE FILE</text><rect x="46" y="124" width="296" height="118" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="46" y="124" width="296" height="3.2" rx="3" fill="#A85233"/><text x="58" y="143" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">FRAME</text><text x="58" y="161.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Shell</text><text x="58" y="177.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">titlebar · sidebar · top bar · right rail</text><text x="58" y="189.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">top bar: command button · bell + unread dot</text><text x="58" y="201.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">link · search · page-aware New button</text><text x="58" y="214.39999999999992" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Alt+1..9 jumps pages; F1 opens shortcuts</text><rect x="46" y="256" width="296" height="204" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="46" y="256" width="296" height="3.2" rx="3" fill="#5F8398"/><text x="58" y="275" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">VIEWS</text><text x="58" y="293.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Seventeen pages</text><text x="58" y="309.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Overview · Today · Tasks · Board · Habits</text><text x="58" y="321.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Mood · Reading · Journeys · Insights</text><text x="58" y="333.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Categories · Statuses · Structure · Trash</text><text x="58" y="346.3999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Profile · Sync · Settings · About</text><text x="58" y="358.7999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Each page renders from state; never owns it.</text><rect x="46" y="474" width="296" height="174" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="46" y="474" width="296" height="3.2" rx="3" fill="#8C5A82"/><text x="58" y="493" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">FOCUS + MODALS</text><text x="58" y="511.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Overlays and editors</text><text x="58" y="527.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Command palette · Quick capture</text><text x="58" y="539.6000000000001" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Shortcuts · Weekly review · Automations</text><text x="58" y="552.0000000000002" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Notifications · Task / habit / mood / status /</text><text x="58" y="564.4000000000003" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">category / reading / journey / avatar modals</text><rect x="394" y="124" width="300" height="470" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="394" y="124" width="300" height="3.2" rx="3" fill="#A85233"/><text x="406" y="143" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">RUNTIME</text><text x="406" y="161.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Lattice state</text><text x="406" y="177.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">loaded rows:</text><text x="406" y="189.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">tasks (+ blocked_by), habits, logs, moods,</text><text x="406" y="201.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">reading, journeys, org, notifications, trash,</text><text x="406" y="214.39999999999992" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">templates, saved_views, reviews, skips, pauses</text><text x="406" y="226.7999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2"></text><text x="406" y="239.19999999999987" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">draft + controller fields:</text><text x="406" y="251.59999999999985" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">editors, focus handles, pickers, filters/facets,</text><text x="406" y="263.99999999999983" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">composer, time timers, drag/drop, bulk selection,</text><text x="406" y="276.3999999999998" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">bulk undo snapshots, automation map, widgets</text><text x="406" y="288.7999999999998" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2"></text><text x="406" y="301.19999999999976" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">pure / semi-pure logic:</text><text x="406" y="313.59999999999974" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">quick-capture parser · fuzzy ranking + FTS merge</text><text x="406" y="325.9999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">cycle check · grace average · Pearson r</text><text x="406" y="338.3999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">review week start · automation hooks</text><text x="406" y="350.79999999999967" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2"></text><text x="406" y="363.19999999999965" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">reminder tick (20s) · update ticker</text><text x="406" y="375.5999999999996" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">bridge receiver (mpsc) · toasts + notifications</text><rect x="394" y="610" width="300" height="50" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="394" y="610" width="300" height="3.2" rx="3" fill="#7A8450"/><text x="406" y="629" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">RULE</text><text x="406" y="645" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="10" font-weight="600">Read state → mutate DB → reload</text><rect x="748" y="124" width="324" height="164" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="748" y="124" width="324" height="3.2" rx="3" fill="#A85233"/><text x="760" y="143" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">STORE</text><text x="760" y="161.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">SQLite · lattice.db</text><text x="760" y="177.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">WAL · foreign_keys ON · synchronous=NORMAL</text><text x="760" y="189.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">34 user tables + search_index FTS5 virtual table</text><text x="760" y="201.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">indexes on parent, habit logs, mood days,</text><text x="760" y="214.39999999999992" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">reminders, search dependencies, task links</text><text x="760" y="226.7999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">open → SCHEMA → migrate() (additive columns)</text><rect x="748" y="302" width="324" height="134" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="748" y="302" width="324" height="3.2" rx="3" fill="#6478A0"/><text x="760" y="321" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">SEARCH</text><text x="760" y="339.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">FTS5 full-text index</text><text x="760" y="355.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">search_index(account_id, entity_kind, entity_id,</text><text x="760" y="367.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">title, body) tokenize unicode61</text><text x="760" y="379.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">rebuilt on every reload; prefix AND queries;</text><text x="760" y="392.3999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">bm25 ranking; snippet(« » …); limit 14</text><rect x="748" y="450" width="324" height="144" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="748" y="450" width="324" height="3.2" rx="3" fill="#7A8450"/><text x="760" y="469" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">EVOLUTION</text><text x="760" y="487.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Cadence and migrations</text><text x="760" y="503.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">PRAGMA optimize at startup</text><text x="760" y="515.6" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">migrate() intersects old columns and backfills</text><text x="760" y="528.0000000000001" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">link tables: task_projects, task_tags,</text><text x="760" y="540.4000000000002" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">profile_workspaces, workspace_projects</text><text x="760" y="552.8000000000003" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">restore/import intersect live column sets</text><rect x="46" y="674" width="1042" height="70" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="46" y="674" width="1042" height="3.2" rx="3" fill="#5F8398"/><text x="58" y="693" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">EDGES</text><text x="58" y="711.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Outside edges</text><text x="58" y="727.0" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.0">CLI --capture / --version / --help writes directly to lattice.db   ·   Browser extension + localhost bridge 127.0.0.1:47822 (token)   ·   Drive / OneDrive / Dropbox / WebDAV / folder sync   ·   GitHub updater</text><path d="M170,242 V296" fill="none" stroke="#6E5B4C" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-mut)"/><path d="M342,360 H384 V300" fill="none" stroke="#6E5B4C" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-mut)"/><path d="M694,300 H716 Q726,300 726,310 V340 H740" fill="none" stroke="#6E5B4C" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-mut)"/><path d="M694,360 H740" fill="none" stroke="#A85233" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-acc)"/><path d="M910,288 V294" fill="none" stroke="#6E5B4C" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-mut)"/><path d="M694,500 H748" fill="none" stroke="#6E5B4C" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-mut)"/><text x="178" y="268" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.8">render</text><text x="590" y="92" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.2" text-anchor="middle">mutations → reload → notify</text><line x1="32" y1="758" x2="1088" y2="758" stroke="#DFCEB8" stroke-width="1"/><text x="32" y="776" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.2" letter-spacing="0.06em">PRESENTATION → RUNTIME → SQLITE  ·  DERIVED OUTPUTS: backups/ (.db)  ·  exports/ (.json .csv .png)  ·  attachments/  ·  avatars/</text>
 </svg>

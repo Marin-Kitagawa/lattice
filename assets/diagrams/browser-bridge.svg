@@ -1,92 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="bridge-title bridge-desc">
-  <title id="bridge-title">The browser extension writes into the same local ledger</title>
-  <desc id="bridge-desc">Chrome and Firefox popups call a token-guarded localhost bridge, which inserts reading items and journey entries into the same SQLite file the app reads.</desc>
-  <defs>
-    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-      <polygon points="0 0, 8 3, 0 6" fill="#6E5B4C"/>
-    </marker>
-    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-      <polygon points="0 0, 8 3, 0 6" fill="#A85233"/>
-    </marker>
-  </defs>
-
-  <rect width="960" height="540" fill="#FBF3E9"/>
-
-  <text x="32" y="30" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" letter-spacing="0.18em">BROWSER BRIDGE · LATTICE</text>
-  <text x="32" y="58" fill="#372A22" font-family="'Instrument Serif',Georgia,serif" font-size="28">The browser writes into the same ledger.</text>
-  <text x="928" y="34" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" text-anchor="end">LOCALHOST ONLY · TOKEN GUARDED</text>
-
-  <!-- zones -->
-  <g>
-    <rect x="32" y="112" width="252" height="300" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
-    <rect x="40" y="116" width="64" height="13" rx="2" fill="#FBF3E9"/>
-    <text x="43" y="126" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">BROWSER</text>
-
-    <rect x="332" y="178" width="286" height="184" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
-    <rect x="340" y="182" width="54" height="13" rx="2" fill="#FBF3E9"/>
-    <text x="343" y="192" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">LOCALHOST</text>
-
-    <rect x="662" y="100" width="266" height="336" rx="8" fill="rgba(55,42,34,0.02)" stroke="rgba(55,42,34,0.10)" stroke-width="0.8"/>
-    <rect x="670" y="104" width="46" height="13" rx="2" fill="#FBF3E9"/>
-    <text x="673" y="114" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7" letter-spacing="0.16em">LATTICE</text>
-  </g>
-
-  <!-- connectors -->
-  <g fill="none" stroke="#6E5B4C" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256,204 H306 Q314,204 314,212 V242 Q314,250 322,250 H356" marker-end="url(#arrow)"/>
-    <path d="M256,344 H306 Q314,344 314,336 V308 Q314,300 322,300 H356" marker-end="url(#arrow)"/>
-    <path d="M586,270 H630 Q638,270 638,262 V213 Q638,205 646,205 H686" stroke="#A85233" marker-end="url(#arrow-accent)"/>
-    <path d="M795,260 V320" marker-end="url(#arrow)"/>
-  </g>
-
-  <!-- labels -->
-  <g>
-    <rect x="260" y="214" width="44" height="14" rx="2" fill="#FBF3E9"/>
-    <text x="264" y="225" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5" letter-spacing="0.06em">FETCH</text>
-
-    <rect x="590" y="232" width="64" height="14" rx="2" fill="#FBF3E9"/>
-    <text x="594" y="243" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5" letter-spacing="0.06em">INSERT</text>
-
-    <rect x="803" y="278" width="38" height="14" rx="2" fill="#FBF3E9"/>
-    <text x="807" y="289" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.5" letter-spacing="0.06em">READ</text>
-  </g>
-
-  <!-- nodes -->
-  <g font-family="'Bricolage Grotesque','Segoe UI',sans-serif">
-    <rect x="56" y="160" width="200" height="88" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
-    <rect x="66" y="170" width="50" height="12" rx="2" fill="#F6ECDF"/>
-    <text x="70" y="179" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">CHROME</text>
-    <text x="66" y="198" fill="#372A22" font-size="12.5" font-weight="600">Chrome popup</text>
-    <text x="66" y="214" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">current tab · list · journey</text>
-    <text x="66" y="228" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">Manifest V3</text>
-
-    <rect x="56" y="300" width="200" height="88" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
-    <rect x="66" y="310" width="50" height="12" rx="2" fill="#F6ECDF"/>
-    <text x="70" y="319" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">FIREFOX</text>
-    <text x="66" y="338" fill="#372A22" font-size="12.5" font-weight="600">Firefox popup</text>
-    <text x="66" y="354" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">current tab · list · journey</text>
-    <text x="66" y="368" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">Manifest V2</text>
-
-    <rect x="356" y="220" width="230" height="100" rx="6" fill="rgba(168,82,51,0.08)" stroke="#A85233"/>
-    <rect x="366" y="230" width="52" height="12" rx="2" fill="#FBF3E9"/>
-    <text x="370" y="239" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">BRIDGE</text>
-    <text x="366" y="258" fill="#372A22" font-size="12.5" font-weight="600">Local HTTP bridge</text>
-    <text x="366" y="274" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">127.0.0.1:47822 · token</text>
-    <text x="366" y="288" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">/state · /save · /list · /journey</text>
-
-    <rect x="686" y="150" width="218" height="110" rx="6" fill="rgba(168,82,51,0.08)" stroke="#A85233"/>
-    <rect x="696" y="160" width="50" height="12" rx="2" fill="#FBF3E9"/>
-    <text x="700" y="169" fill="#A85233" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">SQLITE</text>
-    <text x="696" y="188" fill="#372A22" font-size="12.5" font-weight="600">lattice.db</text>
-    <text x="696" y="204" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">reading_lists · reading_items</text>
-    <text x="696" y="218" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">journeys · journey_entries</text>
-    <text x="696" y="232" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">attachments · tasks · habits</text>
-
-    <rect x="686" y="320" width="218" height="90" rx="6" fill="#FFFBF5" stroke="#DFCEB8"/>
-    <rect x="696" y="330" width="50" height="12" rx="2" fill="#F6ECDF"/>
-    <text x="700" y="339" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.5" letter-spacing="0.14em">VIEWS</text>
-    <text x="696" y="358" fill="#372A22" font-size="12.5" font-weight="600">Reading + Journeys</text>
-    <text x="696" y="374" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">the same rows, painted</text>
-    <text x="696" y="388" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8">without a refresh</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 660" role="img" aria-label="The browser and the terminal write into the same ledger.">
+<title>The browser and the terminal write into the same ledger.</title>
+<defs>
+<marker id="arr-mut" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6E5B4C"/></marker>
+<marker id="arr-acc" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#A85233"/></marker>
+<marker id="arr-teal" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5F8398"/></marker>
+<marker id="arr-plum" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#8C5A82"/></marker>
+<marker id="arr-olive" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#7A8450"/></marker>
+<marker id="arr-blue" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6478A0"/></marker>
+<filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#372A22" flood-opacity="0.06"/></filter>
+</defs>
+<rect width="1080" height="660" fill="#FBF3E9"/>
+<text x="32" y="30" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" letter-spacing="0.18em">BRIDGE &amp; CLI · LATTICE</text>
+<text x="32" y="60" fill="#372A22" font-family="'Instrument Serif',Georgia,serif" font-size="28">The browser and the terminal write into the same ledger.</text>
+<text x="1048" y="34" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8" text-anchor="end" letter-spacing="0.12em">TOKEN GUARDED · LOCALHOST ONLY · DIRECT SQLITE CLI</text>
+<line x1="32" y1="76" x2="1048" y2="76" stroke="#DFCEB8" stroke-width="1"/>
+<rect x="32" y="104" width="230" height="230" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="32" y="104" width="230" height="3.2" rx="3" fill="#A85233"/><text x="44" y="123" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">CLIENT</text><text x="44" y="141.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Browser extensions</text><text x="44" y="157.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Chrome popup (Manifest V3)</text><text x="44" y="169.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">Firefox popup (Manifest V2)</text><text x="44" y="181.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">reads current tab title + URL</text><text x="44" y="194.39999999999992" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">picks reading list or journey</text><text x="44" y="206.7999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">stores token from Reading page</text><rect x="312" y="104" width="314" height="282" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="312" y="104" width="314" height="3.2" rx="3" fill="#5F8398"/><text x="324" y="123" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">bridge.rs</text><text x="324" y="141.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Local HTTP bridge</text><text x="324" y="157.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">127.0.0.1:47822 bound at startup</text><text x="324" y="169.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">requests require session token</text><text x="324" y="181.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">/state → reading lists, journeys</text><text x="324" y="194.39999999999992" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">/save → add reading item or journey</text><text x="324" y="206.7999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">entry with list/journey creation</text><text x="324" y="219.19999999999987" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">/list → create reading list</text><text x="324" y="231.59999999999985" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">/journey → create journey</text><text x="324" y="243.99999999999983" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">forwards via mpsc to app event loop</text><rect x="676" y="104" width="372" height="282" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="676" y="104" width="372" height="3.2" rx="3" fill="#7A8450"/><text x="688" y="123" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">APP</text><text x="688" y="141.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Lattice state &amp; SQLite</text><text x="688" y="157.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">ensure_bridge() starts listener with</text><text x="688" y="169.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">per-install token</text><text x="688" y="181.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">handle_bridge(op) writes SQLite:</text><text x="688" y="194.39999999999992" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">reading_lists · reading_items</text><text x="688" y="206.7999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">journeys · journey_entries</text><text x="688" y="219.19999999999987" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">reload_reading updates reading views</text><text x="688" y="231.59999999999985" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">journeys &amp; entries refresh on reload</text><text x="688" y="243.99999999999983" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">same rows as desktop UI; reloads FTS</text><rect x="32" y="386" width="470" height="190" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="32" y="386" width="470" height="3.2" rx="3" fill="#8C5A82"/><text x="44" y="405" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">TERMINAL</text><text x="44" y="423.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">CLI capture (v0.29+)</text><text x="44" y="439.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">lattice --version / --help</text><text x="44" y="451.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">lattice --capture &quot;QA task #cli !p1 due:tomorrow&quot;</text><text x="44" y="463.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">opens lattice.db directly; reads settings.session</text><text x="44" y="476.3999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">loads org projects; parse_quick_capture; inserts</text><text x="44" y="488.7999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">task + tags/projects + due/start; prints Captured #id</text><text x="44" y="501.1999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">never opens a window; non-zero exit on error</text><rect x="522" y="386" width="526" height="190" rx="8" fill="#FFFBF5" stroke="#DFCEB8" stroke-width="0.9"/><rect x="522" y="386" width="526" height="3.2" rx="3" fill="#7A8450"/><text x="534" y="405" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.4" letter-spacing="0.14em">SECURITY</text><text x="534" y="423.5" fill="#372A22" font-family="'Bricolage Grotesque','Segoe UI',sans-serif" font-size="12.5" font-weight="600">Trust boundaries</text><text x="534" y="439.2" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">bridge bound to loopback only; token required; timeouts 8s</text><text x="534" y="451.59999999999997" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">no arbitrary SQL endpoint; only fixed save/list/journey ops</text><text x="534" y="463.99999999999994" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">CLI uses the same schema/migration path as the app</text><text x="534" y="476.3999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">dashboard FTS index rebuilds after reload</text><text x="534" y="488.7999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">cloud tokens stay local; network calls go through curl</text><text x="534" y="501.1999999999999" fill="#6E5B4C" font-family="'DM Mono','Cascadia Mono',monospace" font-size="8.2">all outputs (exports, backups) stay inside data directory</text><path d="M262,214 H312" fill="none" stroke="#A85233" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-acc)"/><path d="M626,244 H676" fill="none" stroke="#5F8398" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-teal)"/><text x="274" y="204" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.6">HTTP</text><text x="632" y="234" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="6.6">mpsc</text><line x1="32" y1="626" x2="1048" y2="626" stroke="#DFCEB8" stroke-width="1"/><text x="32" y="644" fill="#7A6555" font-family="'DM Mono','Cascadia Mono',monospace" font-size="7.2" letter-spacing="0.06em">EXTENSION SAVES BOOKMARKS AND JOURNEY MOMENTS  ·  CLI CAPTURES TASKS  ·  BOTH SHARE THE SINGLE SQLITE FILE</text>
 </svg>
