@@ -4,6 +4,7 @@ use chrono::Local;
 use gpui_kit::prelude::*;
 use crate::app::group_color;
 use crate::charts;
+use crate::icons;
 use crate::state::*;
 use crate::theme::{a, c};
 use gpui_kit::*;
@@ -89,6 +90,46 @@ impl Lattice {
                                     this.export_insights_csv(cx);
                                 }),
                             ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .px(px(10.))
+                            .py(px(6.))
+                            .rounded(px(if brass { 1. } else { 8. }))
+                            .border_1()
+                            .border_color(c(pal.line))
+                            .bg(c(pal.surface))
+                            .cursor_pointer()
+                            .hover(move |s| s.border_color(c(pal.accent)).bg(a(pal.accent, 0.08)))
+                            .child(icons::icon("book", 11.0, c(pal.accent)))
+                            .child(self.mono("PNG", if brass { 6.6 } else { 7.4 }, c(pal.text_2)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.export_insights_png(cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .px(px(10.))
+                            .py(px(6.))
+                            .rounded(px(if brass { 1. } else { 8. }))
+                            .border_1()
+                            .border_color(c(pal.line))
+                            .bg(c(pal.surface))
+                            .cursor_pointer()
+                            .hover(move |s| s.border_color(c(pal.accent)).bg(a(pal.accent, 0.08)))
+                            .child(icons::icon("calendar", 11.0, c(pal.accent)))
+                            .child(self.mono("REVIEW", if brass { 6.6 } else { 7.4 }, c(pal.text_2)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.open_review(window, cx);
+                            })),
                     )
                     .child(self.mono(
                         format!("{} DAYS TRACKED", 30),
@@ -699,6 +740,58 @@ impl Lattice {
                     .child(heat_cols),
             );
 
+        let habit_corr = self.mood_habit_correlation();
+        let task_corr = self.mood_task_correlation();
+        let mut corr_rows = div().flex().flex_col();
+        for (label, value) in [
+            ("Mood ↔ habits kept", habit_corr),
+            ("Mood ↔ tasks settled", task_corr),
+        ] {
+            let (reading, tone) = match value {
+                Some(r) => (
+                    format!("r {:+.2} · {}", r, crate::views::review::correlation_label(r)),
+                    if r.abs() >= 0.4 {
+                        c(pal.accent)
+                    } else {
+                        c(pal.text_2)
+                    },
+                ),
+                None => ("Not enough shared days yet".to_string(), c(pal.text_3)),
+            };
+            corr_rows = corr_rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .py(px(7.))
+                    .border_t_1()
+                    .border_color(a(pal.line, 0.6))
+                    .child(self.t(label, if brass { 12.0 } else { 12.5 }, c(pal.text)))
+                    .child(self.mono(reading, if brass { 6.8 } else { 7.6 }, tone)),
+            );
+        }
+        let corr_card = self
+            .card()
+            .p(px(if brass { 16. } else { 18. }))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .mb(px(6.))
+                    .child(
+                        self.t(
+                            if brass { "Correlations, last 30 days" } else { "How mood moves with routines" },
+                            14.0,
+                            c(pal.text),
+                        )
+                        .font_family(if brass { self.serif() } else { self.sans() })
+                        .font_weight(if brass { FontWeight::NORMAL } else { FontWeight::SEMIBOLD }),
+                    )
+                    .child(self.mono("MOOD ↔ ROUTINES", if brass { 6.8 } else { 7.6 }, c(pal.text_3))),
+            )
+            .child(corr_rows);
+
         let _ = cx;
         div()
             .flex()
@@ -710,6 +803,7 @@ impl Lattice {
             .child(middle)
             .child(mood_card)
             .child(heat_card)
+            .child(corr_card)
             .into_any_element()
     }
 }

@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.27.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.28.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -942,6 +942,29 @@ clipboard, and confirms both in a toast.
   target, 7-day completion and days kept; and the last 30 days of moods with scores and notes.
 - Repeated exports within one second get a numeric suffix so nothing overwrites; an unwritable
   folder reports an error toast instead of crashing.
+
+### Weekly review, correlations, PNG export and widgets
+
+<p align="center"><img src="assets/screenshots/weekly-review.png" alt="Weekly review overlay with week stats and a multi-line reflection field" width="100%"></p>
+
+- **Weekly review.** **Open weekly review** in the palette (or the Overview widget, or the REVIEW
+  pill on Insights) opens a calm overlay anchored to the Monday of the current week. It shows
+  settled-this-week, open, overdue, week rhythm and 7-day mood stats, plus a multi-line reflection
+  field. Saving upserts the note into the `reviews` table by `(account, week_start)`; earlier
+  reflections stay visible in the overlay and across reloads/snapshots.
+- **Correlations.** The bottom of Insights reads **How mood moves with routines**: Pearson `r`
+  between each day's mood average and that day's habit completion, and between mood and settled
+  tasks, across the last 30 days where a mood was logged. Fewer than three shared days or a
+  constant series shows "Not enough shared days yet"; otherwise a directional strength label
+  ("strong positive", "moderate negative" and so on) accompanies the value. Pearson math, edge
+  cases and labels are unit-tested.
+- **PNG export.** **EXPORT PNG** on Insights (or the palette command) renders a standalone
+  1040×620 infographic with a tiny built-in bitmap font: four headline tiles, top status bars, a
+  30-day mood line chart and the habit heatmap. The file lands in
+  `exports/lattice-insights-YYYYMMDD-HHMMSS.png` with no GPU or browser involved.
+- **Overview widgets.** Overview carries a **THIS WEEK** widget strip with the week's settled
+  count, rhythm and 7-day mood, plus a **WEEKLY REVIEW** shortcut. Toggle it from the palette
+  (**Toggle Overview widgets**); the choice is stored per account.
 
 ---
 

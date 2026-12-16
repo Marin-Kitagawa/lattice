@@ -29,6 +29,72 @@ impl Lattice {
             ),
         ));
 
+        if self.overview_widgets {
+            let week = crate::views::review::week_start_iso(chrono::Local::now().date_naive());
+            let done_week = self.tasks_settled_this_week();
+            let rhythm = self.week_rhythm() * 100.0;
+            let mood7 = self.mood_avg(7);
+            let widgets = div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    self.card()
+                        .flex_1()
+                        .p(px(if brass { 12. } else { 13. }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(self.mono("THIS WEEK", 6.4, c(pal.text_3)))
+                                .child(self.mono(format!("W/C {week}"), 6.2, c(pal.text_3)))
+                                .child(self.t(format!("{done_week} settled"), 12.0, c(pal.text))),
+                        ),
+                )
+                .child(
+                    self.card()
+                        .w(px(170.))
+                        .p(px(if brass { 12. } else { 13. }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(self.mono("RHYTHM", 6.4, c(pal.text_3)))
+                                .child(self.t(format!("{rhythm:.0}%"), 12.0, c(pal.text))),
+                        ),
+                )
+                .child(
+                    self.card()
+                        .w(px(170.))
+                        .p(px(if brass { 12. } else { 13. }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(self.mono("MOOD 7D", 6.4, c(pal.text_3)))
+                                .child(self.t(format!("{mood7:.1}"), 12.0, c(pal.text))),
+                        ),
+                )
+                .child(
+                    div()
+                        .cursor_pointer()
+                        .px(px(10.))
+                        .py(px(8.))
+                        .rounded(px(if brass { 1. } else { 9. }))
+                        .border_1()
+                        .border_color(c(pal.accent))
+                        .hover(move |s| s.bg(crate::theme::a(pal.accent, 0.10)))
+                        .child(self.mono("WEEKLY REVIEW", 6.8, c(pal.accent)))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                            this.open_review(window, cx)
+                        })),
+                );
+            col = col.child(widgets);
+        }
+
         let left = div()
             .flex()
             .flex_col()

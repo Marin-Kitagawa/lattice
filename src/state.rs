@@ -482,6 +482,11 @@ pub(crate) struct Lattice {
     pub(crate) saved_views: Vec<SavedView>,
     pub(crate) saved_view_form: Option<String>,
     pub(crate) saved_view_focus: FocusHandle,
+    pub(crate) reviews: Vec<ReviewEntry>,
+    pub(crate) review_open: bool,
+    pub(crate) review_note: String,
+    pub(crate) review_focus: FocusHandle,
+    pub(crate) overview_widgets: bool,
 
     pub(crate) journeys: Vec<Journey>,
     pub(crate) journey_entries: Vec<JourneyEntry>,
@@ -742,6 +747,11 @@ impl Lattice {
             saved_views: Vec::new(),
             saved_view_form: None,
             saved_view_focus: cx.focus_handle(),
+            reviews: Vec::new(),
+            review_open: false,
+            review_note: String::new(),
+            review_focus: cx.focus_handle(),
+            overview_widgets: true,
             journeys: Vec::new(),
             journey_entries: Vec::new(),
             journey: None,
@@ -928,6 +938,9 @@ impl Lattice {
             self.bulk_undo = None;
             self.saved_views.clear();
             self.saved_view_form = None;
+            self.reviews.clear();
+            self.review_open = false;
+            self.review_note.clear();
             crate::model::set_custom_statuses(Vec::new());
             self.board_columns.clear();
             self.time.clear();
@@ -940,6 +953,12 @@ impl Lattice {
         self.tasks = self.db.load_tasks(account).unwrap_or_default();
         self.templates = self.db.task_templates(account).unwrap_or_default();
         self.saved_views = self.db.saved_views(account).unwrap_or_default();
+        self.reviews = self.db.reviews(account).unwrap_or_default();
+        self.overview_widgets = self
+            .db
+            .get_setting(&format!("overview_widgets_{account}"))
+            .map(|value| value != "0")
+            .unwrap_or(true);
         self.habits = self.db.load_habits(account).unwrap_or_default();
         self.logs = self.db.load_logs().unwrap_or_default();
         self.habit_skips = self
@@ -1140,6 +1159,7 @@ impl Lattice {
             || self.avatar_crop.is_some()
             || self.column_edit.is_some()
             || self.column_move.is_some()
+            || self.review_open
     }
 
     pub(crate) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2124,6 +2144,132 @@ impl Lattice {
             editor.blocked_by.push(candidate);
         }
         cx.notify();
+    }
+
+    // ---------------------------------------------------------- review & widgets
+
+    pub(crate) fn open_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay_blocked() || self.palette_open || self.quick_capture_open || self.shortcuts_open {
+            return;
+        }
+        let week = crate::views::review::week_start_iso(Local::now().date_naive());
+        self.review_note = self
+            .reviews
+            .iter()
+            .find(|review| review.week_start == week)
+            .map(|review| review.note.clone())
+            .unwrap_or_default();
+        self.review_open = true;
+        self.review_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_review(&mut self, cx: &mut Context<Self>) {
+        self.review_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn save_review(&mut self, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let week = crate::views::review::week_start_iso(Local::now().date_naive());
+        let note = self.review_note.trim().to_string();
+        match self.db.save_review(account, &week, &note) {
+            Ok(()) => {
+                self.reviews = self.db.reviews(account).unwrap_or_default();
+                self.review_open = false;
+                self.flash(format!("Weekly review saved · week of {week}"), cx);
+            }
+            Err(err) => self.flash(format!("Could not save review: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_overview_widgets(&mut self, cx: &mut Context<Self>) {
+        self.overview_widgets = !self.overview_widgets;
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            self.db.set_setting(
+                &format!("overview_widgets_{account}"),
+                if self.overview_widgets { "1" } else { "0" },
+            );
+        }
+        self.flash(
+            format!(
+                "Overview widgets {}",
+                if self.overview_widgets {
+                    "shown"
+                } else {
+                    "hidden"
+                }
+            ),
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub(crate) fn tasks_settled_this_week(&self) -> usize {
+        let monday = crate::views::review::week_start_iso(Local::now().date_naive());
+        self.tasks
+            .iter()
+            .filter(|task| {
+                task.status.settled()
+                    && task
+                        .done_at
+                        .as_ref()
+                        .is_some_and(|done| done.as_str() >= monday.as_str())
+            })
+            .count()
+    }
+
+    fn mood_pairs(&self, metric: impl Fn(&str) -> f32) -> (Vec<f32>, Vec<f32>) {
+        let mut xs = Vec::new();
+        let mut ys = Vec::new();
+        for offset in (0..30i64).rev() {
+            let day = day_of(offset);
+            let scores: Vec<f32> = self
+                .moods
+                .iter()
+                .filter(|mood| mood.day == day)
+                .map(|mood| crate::model::mood_def(&mood.key).score as f32)
+                .collect();
+            if scores.is_empty() {
+                continue;
+            }
+            xs.push(scores.iter().sum::<f32>() / scores.len() as f32);
+            ys.push(metric(&day));
+        }
+        (xs, ys)
+    }
+
+    pub(crate) fn mood_habit_correlation(&self) -> Option<f32> {
+        let roots = self.root_habits();
+        let (xs, ys) = self.mood_pairs(|day| {
+            if roots.is_empty() {
+                0.0
+            } else {
+                roots
+                    .iter()
+                    .map(|habit| self.habit_day_ratio(habit.id, day))
+                    .sum::<f32>()
+                    / roots.len() as f32
+            }
+        });
+        crate::views::review::pearson(&xs, &ys)
+    }
+
+    pub(crate) fn mood_task_correlation(&self) -> Option<f32> {
+        let (xs, ys) = self.mood_pairs(|day| {
+            self.tasks
+                .iter()
+                .filter(|task| {
+                    task.done_at
+                        .as_ref()
+                        .is_some_and(|done| done.starts_with(day))
+                })
+                .count() as f32
+        });
+        crate::views::review::pearson(&xs, &ys)
     }
 
     // ------------------------------------------------------------ smart lists
@@ -5443,6 +5589,82 @@ impl Lattice {
             },
             cx,
         );
+        cx.notify();
+    }
+
+    pub(crate) fn export_insights_png(&mut self, cx: &mut Context<Self>) {
+        use crate::views::png_export::{rgba_from_hsla, render_insights_png, InsightsPngData};
+        let pal = self.pal();
+        let rgba = |color: gpui_kit::Hsla| rgba_from_hsla(color.h, color.s, color.l, color.a);
+        let total = self.tasks.len();
+        let settled = self.settled_count();
+        let roots = self.root_habits();
+        let heat = crate::views::heatmap::build_heatmap(Local::now().date_naive(), 30, |day| {
+            if roots.is_empty() {
+                0.0
+            } else {
+                roots
+                    .iter()
+                    .map(|habit| self.habit_day_ratio(habit.id, day))
+                    .sum::<f32>()
+                    / roots.len() as f32
+            }
+        });
+        let data = InsightsPngData {
+            bg: rgba(crate::theme::c(pal.bg)),
+            surface: rgba(crate::theme::c(pal.surface)),
+            line: rgba(crate::theme::c(pal.line)),
+            text: rgba(crate::theme::c(pal.text)),
+            muted: rgba(crate::theme::c(pal.text_3)),
+            accent: rgba(crate::theme::c(pal.accent)),
+            olive: rgba(crate::theme::c(pal.olive)),
+            teal: rgba(crate::theme::c(pal.teal)),
+            blue: rgba(crate::theme::c(pal.blue)),
+            plum: rgba(crate::theme::c(pal.plum)),
+            tasks_total: total,
+            settled,
+            habits_done: self.habits_done_today(),
+            habits_total: self.root_habit_count(),
+            mood_avg: self.mood_avg(30),
+            week_rhythm: self.week_rhythm(),
+            statuses: self
+                .status_counts()
+                .into_iter()
+                .map(|(status, count)| (status.label().to_string(), count))
+                .collect(),
+            mood_series: self.mood_series(30),
+            heatmap: heat
+                .columns
+                .iter()
+                .map(|column| {
+                    column
+                        .iter()
+                        .map(|cell| if cell.active { cell.level } else { u8::MAX })
+                        .collect()
+                })
+                .collect(),
+        };
+        let img = render_insights_png(&data);
+        let dir = self.db.exports_dir();
+        let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let result = std::fs::create_dir_all(&dir).map_err(|err| err.to_string()).and_then(|_| {
+            let mut name = format!("lattice-insights-{stamp}.png");
+            let mut suffix = 1;
+            while dir.join(&name).exists() {
+                name = format!("lattice-insights-{stamp}-{suffix}.png");
+                suffix += 1;
+            }
+            img.save(dir.join(&name))
+                .map(|_| name)
+                .map_err(|err| err.to_string())
+        });
+        match result {
+            Ok(name) => self.flash(
+                format!("Insights PNG exported · exports/{name} · {}x{}", crate::views::png_export::PNG_W, crate::views::png_export::PNG_H),
+                cx,
+            ),
+            Err(err) => self.flash(format!("Could not export PNG: {err}"), cx),
+        }
         cx.notify();
     }
 

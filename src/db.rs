@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::model::{
     Account, Attachment, Category, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, NotificationItem,
     Profile, Project, ReadingItem, ReadingList, Reminder, Snapshot, Status, TaskItem, TaskPriority,
-    HabitPause, SavedView, TaskTemplate, TimeEntry, CustomStatusDef,
+    HabitPause, ReviewEntry, SavedView, TaskTemplate, TimeEntry, CustomStatusDef,
     TrashItem, TrashKind, Workspace,
 };
 
@@ -341,6 +341,14 @@ CREATE TABLE IF NOT EXISTS wellbeing_pauses (
     end_day     TEXT NOT NULL,
     label       TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reviews (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    week_start  TEXT NOT NULL,
+    note        TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    UNIQUE(account_id, week_start)
 );
 CREATE TABLE IF NOT EXISTS task_templates (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2097,6 +2105,28 @@ impl Database {
     pub fn delete_saved_view(&self, id: i64) -> Result<()> {
         self.conn
             .execute("DELETE FROM saved_views WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn reviews(&self, account: i64) -> Result<Vec<ReviewEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT week_start, note FROM reviews WHERE account_id=?1 ORDER BY week_start DESC LIMIT 60",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(ReviewEntry {
+                week_start: r.get(0)?,
+                note: r.get(1)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn save_review(&self, account: i64, week_start: &str, note: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO reviews (account_id,week_start,note,created_at) VALUES (?1,?2,?3,?4)
+             ON CONFLICT(account_id,week_start) DO UPDATE SET note=excluded.note, created_at=excluded.created_at",
+            params![account, week_start, note.trim(), now_stamp()],
+        )?;
         Ok(())
     }
 

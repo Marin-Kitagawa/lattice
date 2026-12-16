@@ -31,6 +31,9 @@ pub(crate) enum PaletteAction {
     PauseHabits,
     ResumeHabits,
     ExportMoodCsv,
+    OpenReview,
+    ToggleOverviewWidgets,
+    ExportInsightsPng,
     Mention { kind: &'static str, id: i64 },
 }
 
@@ -150,6 +153,30 @@ impl Lattice {
                 action: PaletteAction::Page(page),
             });
         }
+        items.push(PaletteItem {
+            label: "Open weekly review".to_string(),
+            hint: "Summarise the week and write a reflection".to_string(),
+            group: "Actions",
+            icon: "book",
+            action: PaletteAction::OpenReview,
+        });
+        items.push(PaletteItem {
+            label: "Export insights PNG".to_string(),
+            hint: "Render a shareable Insights infographic to exports/".to_string(),
+            group: "Actions",
+            icon: "book",
+            action: PaletteAction::ExportInsightsPng,
+        });
+        items.push(PaletteItem {
+            label: "Toggle Overview widgets".to_string(),
+            hint: format!(
+                "Currently {} — this-week widget strip on Overview",
+                if self.overview_widgets { "shown" } else { "hidden" }
+            ),
+            group: "Actions",
+            icon: "layers",
+            action: PaletteAction::ToggleOverviewWidgets,
+        });
         let today_key = chrono::Local::now().format("%Y-%m-%d").to_string();
         for habit in self.root_habits() {
             let skipped = self.habit_skips.contains(&(habit.id, today_key.clone()));
@@ -579,6 +606,9 @@ impl Lattice {
             PaletteAction::PauseHabits => self.pause_habits(7, cx),
             PaletteAction::ResumeHabits => self.resume_habits(cx),
             PaletteAction::ExportMoodCsv => self.export_mood_journal_csv(cx),
+            PaletteAction::OpenReview => self.open_review(window, cx),
+            PaletteAction::ToggleOverviewWidgets => self.toggle_overview_widgets(cx),
+            PaletteAction::ExportInsightsPng => self.export_insights_png(cx),
             PaletteAction::Mention { kind, id } => self.open_mention(kind, id, window, cx),
         }
     }

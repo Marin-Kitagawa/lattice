@@ -1009,3 +1009,9 @@ pub struct HabitPause {
     pub end_day: String,
     pub label: String,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ReviewEntry {
+    pub week_start: String,
+    pub note: String,
+}
