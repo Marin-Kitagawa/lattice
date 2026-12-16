@@ -21,6 +21,7 @@ pub(crate) mod mood_edit;
 pub(crate) mod notifications;
 pub(crate) mod overview;
 pub(crate) mod palette;
+pub(crate) mod planning;
 pub(crate) mod quick_capture;
 pub(crate) mod profile;
 pub(crate) mod reading;
@@ -289,6 +290,33 @@ impl Lattice {
                 if brass { 8. } else { 9. },
                 c(pal.text_3),
             ));
+        }
+        if let Some((label, tone)) = crate::views::planning::due_badge(
+            &task.due_date,
+            chrono::Local::now().date_naive(),
+        ) {
+            use crate::views::planning::DueTone;
+            let (fg, bg) = match tone {
+                DueTone::Overdue => (c(pal.accent), a(pal.accent, 0.12)),
+                DueTone::Today => (c(pal.plum), a(pal.plum, 0.13)),
+                DueTone::Soon => (c(pal.teal), a(pal.teal, 0.10)),
+                DueTone::Later => (c(pal.text_3), a(pal.text_3, 0.08)),
+            };
+            let due_chip = div()
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .px(px(if brass { 4. } else { 6. }))
+                .py(px(1.))
+                .rounded(px(if brass { 0. } else { 5. }))
+                .bg(bg)
+                .child(icons::icon("calendar", 8.5, fg))
+                .child(self.mono(
+                    label.to_uppercase(),
+                    if brass { 6.4 } else { 7.2 },
+                    fg,
+                ));
+            meta = meta.child(due_chip);
         }
 
         let pc = priority_color(&pal, task.priority);

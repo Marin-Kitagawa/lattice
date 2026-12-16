@@ -109,6 +109,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     repeat_interval INTEGER NOT NULL DEFAULT 1,
     repeat_days INTEGER NOT NULL DEFAULT 0,
     repeat_anchor TEXT NOT NULL DEFAULT '',
+    due_date    TEXT NOT NULL DEFAULT '',
+    start_date  TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
     done_at     TEXT
@@ -395,7 +397,7 @@ impl Database {
     /// losing data. The link tables become the truth; the old *_id columns are
     /// kept as a mirror so nothing that reads them breaks.
     fn migrate(&mut self) -> Result<()> {
-        let columns: [(&str, &str); 29] = [
+        let columns: [(&str, &str); 31] = [
             ("tasks", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("profiles", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("workspaces", "account_id INTEGER NOT NULL DEFAULT 1"),
@@ -425,6 +427,8 @@ impl Database {
             ("custom_statuses", "icon TEXT NOT NULL DEFAULT ''"),
             ("reading_items", "progress INTEGER NOT NULL DEFAULT 0"),
             ("reading_items", "highlights TEXT NOT NULL DEFAULT ''"),
+            ("tasks", "due_date TEXT NOT NULL DEFAULT ''"),
+            ("tasks", "start_date TEXT NOT NULL DEFAULT ''"),
         ];
         for (table, decl) in columns {
             let mut present = false;
@@ -1403,7 +1407,7 @@ impl Database {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT t.id,t.parent_id,t.title,t.description,t.status,t.priority,t.time_label,t.note,
                     t.position,t.created_at,t.updated_at,t.done_at,t.pinned,t.category_id,
-                    t.repeat,t.repeat_interval,t.repeat_days,t.repeat_anchor
+                    t.repeat,t.repeat_interval,t.repeat_days,t.repeat_anchor,t.due_date,t.start_date
              FROM tasks t
              WHERE t.account_id = ?1
              ORDER BY {order}",
@@ -1430,6 +1434,8 @@ impl Database {
                 repeat_interval: r.get::<_, i64>(15).unwrap_or(1),
                 repeat_days: r.get::<_, i64>(16).unwrap_or(0) as u8,
                 repeat_anchor: r.get(17)?,
+                due_date: r.get(18)?,
+                start_date: r.get(19)?,
                 created_at: r.get(9)?,
                 updated_at: r.get(10)?,
                 done_at: r.get(11)?,
@@ -1759,6 +1765,15 @@ impl Database {
                 now_stamp(),
                 id
             ],
+        )?;
+        Ok(())
+    }
+
+    /// Store a task's optional due date and start date (`YYYY-MM-DD` or empty).
+    pub fn set_task_planning(&self, id: i64, due_date: &str, start_date: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET due_date=?1, start_date=?2, updated_at=?3 WHERE id=?4",
+            params![due_date.trim(), start_date.trim(), now_stamp(), id],
         )?;
         Ok(())
     }
@@ -2893,7 +2908,7 @@ impl Database {
     fn task_node(&self, id: i64) -> Result<TaskNode> {
         let mut node = self.conn.query_row(
             "SELECT id,parent_id,title,description,status,priority,area,tag,time_label,note,position,
-                    created_at,updated_at,done_at
+                    created_at,updated_at,done_at,due_date,start_date
              FROM tasks WHERE id=?1",
             params![id],
             |r| {
@@ -2912,6 +2927,8 @@ impl Database {
                     created_at: r.get(11)?,
                     updated_at: r.get(12)?,
                     done_at: r.get(13)?,
+                    due_date: r.get(14)?,
+                    start_date: r.get(15)?,
                     project_ids: Vec::new(),
                     tags: Vec::new(),
                 })
@@ -3294,8 +3311,8 @@ impl Database {
                     remap.insert(node.id, id);
                     self.conn.execute(
                         "INSERT INTO tasks (id,account_id,parent_id,project_id,title,description,status,priority,
-                                            area,tag,time_label,note,position,created_at,updated_at,done_at)
-                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+                                            area,tag,time_label,note,position,created_at,updated_at,done_at,due_date,start_date)
+                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
                         params![
                             id,
                             account,
@@ -3312,7 +3329,9 @@ impl Database {
                             node.position,
                             node.created_at,
                             node.updated_at,
-                            node.done_at
+                            node.done_at,
+                            node.due_date,
+                            node.start_date
                         ],
                     )?;
                     let projects = if node.project_ids.is_empty() {
@@ -4219,6 +4238,10 @@ struct TaskNode {
     created_at: String,
     updated_at: String,
     done_at: Option<String>,
+    #[serde(default)]
+    due_date: String,
+    #[serde(default)]
+    start_date: String,
     project_ids: Vec<i64>,
     tags: Vec<String>,
 }

@@ -15,6 +15,8 @@ pub(crate) struct QuickCapture {
     pub tags: Vec<String>,
     pub priority: TaskPriority,
     pub project_ids: Vec<i64>,
+    pub due_date: String,
+    pub start_date: String,
 }
 
 /// Parse one capture line. Every token is optional except a non-empty title.
@@ -29,8 +31,23 @@ pub(crate) fn parse_quick_capture(raw: &str, projects: &[Project]) -> Option<Qui
     let mut tags: Vec<String> = Vec::new();
     let mut project_ids: Vec<i64> = Vec::new();
     let mut priority = TaskPriority::Unset;
+    let mut due_date = String::new();
+    let mut start_date = String::new();
+    let today = chrono::Local::now().date_naive();
     for word in raw.split_whitespace() {
-        if let Some(tag) = word.strip_prefix('#') {
+        if let Some(value) = word.strip_prefix("due:") {
+            if let Some(date) = crate::views::planning::resolve_date_token(value, today) {
+                due_date = date;
+            } else {
+                words.push(word);
+            }
+        } else if let Some(value) = word.strip_prefix("start:") {
+            if let Some(date) = crate::views::planning::resolve_date_token(value, today) {
+                start_date = date;
+            } else {
+                words.push(word);
+            }
+        } else if let Some(tag) = word.strip_prefix('#') {
             let tag = tag.trim().to_lowercase();
             if !tag.is_empty() && !tags.contains(&tag) {
                 tags.push(tag);
@@ -72,6 +89,8 @@ pub(crate) fn parse_quick_capture(raw: &str, projects: &[Project]) -> Option<Qui
         tags,
         priority,
         project_ids,
+        due_date,
+        start_date,
     })
 }
 
@@ -208,9 +227,31 @@ impl Lattice {
                     brass,
                 ));
             }
+            if !parsed.due_date.is_empty() {
+                preview_row = preview_row.child(chip(
+                    format!("DUE {}", parsed.due_date),
+                    c(pal.plum),
+                    a(pal.plum, 0.09),
+                    a(pal.plum, 0.35),
+                    self,
+                    brass,
+                ));
+            }
+            if !parsed.start_date.is_empty() {
+                preview_row = preview_row.child(chip(
+                    format!("START {}", parsed.start_date),
+                    c(pal.teal),
+                    a(pal.teal, 0.09),
+                    a(pal.teal, 0.35),
+                    self,
+                    brass,
+                ));
+            }
             if parsed.tags.is_empty()
                 && parsed.priority == TaskPriority::Unset
                 && parsed.project_ids.is_empty()
+                && parsed.due_date.is_empty()
+                && parsed.start_date.is_empty()
             {
                 preview_row = preview_row.child(self.mono(
                     "FILES TO INBOX",
@@ -428,6 +469,24 @@ mod tests {
         assert!(parse_quick_capture("   #tag !p1 @inbox   ", &projects()).is_none());
         assert!(parse_quick_capture("", &projects()).is_none());
         assert!(parse_quick_capture("!p0", &projects()).is_none());
+    }
+
+    #[test]
+    fn due_and_start_tokens_are_parsed_and_removed_from_the_title() {
+        let got = parsed("Submit report due:tomorrow start:today #work");
+        assert_eq!(got.title, "Submit report");
+        let today = chrono::Local::now().date_naive();
+        assert_eq!(got.due_date, (today + chrono::Duration::days(1)).format("%Y-%m-%d").to_string());
+        assert_eq!(got.start_date, today.format("%Y-%m-%d").to_string());
+        assert_eq!(got.tags, vec!["work".to_string()]);
+    }
+
+    #[test]
+    fn invalid_date_tokens_stay_in_the_title() {
+        let got = parsed("Book flights due:someday start:2026-02-30");
+        assert_eq!(got.title, "Book flights due:someday start:2026-02-30");
+        assert!(got.due_date.is_empty());
+        assert!(got.start_date.is_empty());
     }
 
     #[test]

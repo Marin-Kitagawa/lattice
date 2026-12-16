@@ -16,7 +16,7 @@ impl Lattice {
             return div().into_any_element();
         }
 
-        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, _preview, pinned, category_id, repeat, repeat_interval, repeat_days, repeat_anchor, subtask, minutes, error) = {
+        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, _preview, pinned, category_id, repeat, repeat_interval, repeat_days, repeat_anchor, subtask, minutes, error, due_date, start_date) = {
             let e = self.editor.as_ref().unwrap();
             (
                 e.id,
@@ -39,6 +39,8 @@ impl Lattice {
                 e.subtask.clone(),
                 e.minutes.clone(),
                 e.error.clone(),
+                e.due_date.clone(),
+                e.start_date.clone(),
             )
         };
         let total = id_opt.map(|id| self.time_for_task(id)).unwrap_or(0);
@@ -413,6 +415,206 @@ impl Lattice {
             ));
         }
         body = body.child(self.ed_section("REPEAT", repeat_row));
+
+        // planning: due date and start date
+        let today_date = chrono::Local::now().date_naive();
+        let date_iso = |offset: i64| {
+            (today_date + chrono::Duration::days(offset))
+                .format("%Y-%m-%d")
+                .to_string()
+        };
+        let due_focused = self.editor_due_focus.is_focused(window);
+        let start_focused = self.editor_start_focus.is_focused(window);
+        let due_input = TextField::new(
+            "editor.planning.due",
+            due_date.clone(),
+            "YYYY-MM-DD",
+            self.editor_due_focus.clone(),
+            due_focused,
+            self.mono_font(),
+            if brass { 9.6 } else { 10.2 },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.plum),
+            a(pal.plum, 0.22),
+        )
+        .filter(|ch| ch.is_ascii_digit() || ch == '-')
+        .max_chars(10);
+        let due_callbacks = TextCallbacks::change(|this, text| {
+            if let Some(editor) = this.editor.as_mut() {
+                editor.due_date = text;
+            }
+        })
+        .on_escape(|this, _, cx| this.close_editor(cx))
+        .on_enter(|this, _, cx| this.save_editor(cx))
+        .on_tab(|_, backward, window, cx| {
+            if backward {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
+        });
+        let start_input = TextField::new(
+            "editor.planning.start",
+            start_date.clone(),
+            "YYYY-MM-DD",
+            self.editor_start_focus.clone(),
+            start_focused,
+            self.mono_font(),
+            if brass { 9.6 } else { 10.2 },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.teal),
+            a(pal.teal, 0.22),
+        )
+        .filter(|ch| ch.is_ascii_digit() || ch == '-')
+        .max_chars(10);
+        let start_callbacks = TextCallbacks::change(|this, text| {
+            if let Some(editor) = this.editor.as_mut() {
+                editor.start_date = text;
+            }
+        })
+        .on_escape(|this, _, cx| this.close_editor(cx))
+        .on_enter(|this, _, cx| this.save_editor(cx))
+        .on_tab(|_, backward, window, cx| {
+            if backward {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
+        });
+        let date_box = |focused: bool,
+                        color: gpui_kit::Hsla,
+                        field: Div,
+                        this: &Self| {
+            div()
+                .flex()
+                .items_center()
+                .w(px(118.))
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(if brass { 1. } else { 8. }))
+                .border_1()
+                .border_color(if focused {
+                    color
+                } else {
+                    c(pal.line_2)
+                })
+                .bg(if brass {
+                    a(0xFFFFFF, 0.02)
+                } else {
+                    c(pal.bg_soft)
+                })
+                .cursor_text()
+                .child(field)
+                .font_family(this.mono_font())
+        };
+        let mut plan_row = div().flex().items_center().gap(px(7.));
+        plan_row = plan_row
+            .child(self.mono(
+                "DUE",
+                if brass { 6.4 } else { 7.2 },
+                c(pal.plum),
+            ))
+            .child(date_box(
+                due_focused,
+                c(pal.plum),
+                self.text_input(due_input, due_callbacks, cx),
+                self,
+            ))
+            .child(self.mono(
+                "START",
+                if brass { 6.4 } else { 7.2 },
+                c(pal.teal),
+            ))
+            .child(date_box(
+                start_focused,
+                c(pal.teal),
+                self.text_input(start_input, start_callbacks, cx),
+                self,
+            ));
+        if let Some(badge) = crate::views::planning::due_badge(&due_date, today_date) {
+            plan_row = plan_row.child(self.mono(
+                badge.0.to_uppercase(),
+                if brass { 6.4 } else { 7.2 },
+                if badge.1 == crate::views::planning::DueTone::Overdue {
+                    c(pal.accent)
+                } else if badge.1 == crate::views::planning::DueTone::Later {
+                    c(pal.text_3)
+                } else {
+                    c(pal.plum)
+                },
+            ));
+        }
+        let mut chip_row = div().flex().items_center().flex_wrap().gap(px(5.));
+        for (label, value, tone) in [
+            ("TODAY", date_iso(0), c(pal.plum)),
+            ("TOMORROW", date_iso(1), c(pal.plum)),
+            ("NEXT WEEK", date_iso(7), c(pal.plum)),
+            ("CLEAR DUE", String::new(), c(pal.text_3)),
+        ] {
+            chip_row = chip_row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(22.))
+                    .px(px(8.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(c(pal.line_2))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.plum, 0.1)).border_color(c(pal.plum)))
+                    .child(self.mono(label, if brass { 5.8 } else { 6.6 }, tone))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = this.editor.as_mut() {
+                            editor.due_date = value.clone();
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        chip_row = chip_row.child(
+            div().w(px(8.)).h(px(1.)).bg(a(pal.line, 0.8)),
+        );
+        for (label, value, tone) in [
+            ("START TODAY", date_iso(0), c(pal.teal)),
+            ("START TOMORROW", date_iso(1), c(pal.teal)),
+            ("CLEAR START", String::new(), c(pal.text_3)),
+        ] {
+            chip_row = chip_row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(22.))
+                    .px(px(8.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(c(pal.line_2))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.teal, 0.1)).border_color(c(pal.teal)))
+                    .child(self.mono(label, if brass { 5.8 } else { 6.6 }, tone))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = this.editor.as_mut() {
+                            editor.start_date = value.clone();
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        body = body.child(self.ed_section(
+            "PLANNING",
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(7.))
+                .child(plan_row)
+                .child(chip_row)
+                .child(self.mono(
+                    "DUE DATES FEED THE TODAY AGENDA · START HIDES A TASK FROM THE AGENDA UNTIL THAT DAY",
+                    if brass { 6.0 } else { 6.8 },
+                    c(pal.text_3),
+                )),
+        ));
 
         // reminders: multiple dated moments per task
         let mut reminder_rows = div().flex().flex_col().gap(px(6.));

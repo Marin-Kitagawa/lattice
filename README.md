@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.21.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.22.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -120,6 +120,8 @@ palette). Type one line; the preview strips the grammar and shows the task that 
 - `@project` files the task under a matching project; `Deep Work` matches `@deep-work`,
   `@deep_work` or `@deepwork`. Without a match, or without an `@project`, the task lands in the
   current workspace's first project (usually Inbox).
+- `due:today`, `due:tomorrow`, `due:next-week` or `due:2026-12-24` sets the due date; the same
+  tokens work with `start:` for the start date. Invalid tokens stay in the title.
 - `Enter` creates the task, closes the box, refreshes the page counts and shows a `Captured · #id`
   toast (also recorded in the notification center). `Esc`, the backdrop or clicking outside closes
   it and clears the line.
@@ -594,6 +596,27 @@ Any task can repeat. Open the task editor and use the **REPEAT** section:
 - **No backlog flood.** The next date is computed from the anchor (or today, whichever is later),
   so completing an overdue task creates one future occurrence, not a pile of missed ones.
 - Recurring tasks carry a teal repeat badge on their row, e.g. `WEEKLY · Mo/We/Fr` or `EVERY 2 WEEKS`.
+
+---
+
+### Due dates, start dates and the agenda
+
+<p align="center"><img src="assets/screenshots/task-planning.png" alt="Task editor PLANNING section with due and start date fields, quick date chips and due badge" width="100%"></p>
+
+The task editor carries a **PLANNING** section right after Repeat. **DUE** and **START** accept strict
+`YYYY-MM-DD` dates, with quick chips for today, tomorrow, next week and clearing either field. Dates
+are validated before saving: bad shapes are rejected with a toast/error, and a start date after the
+due date is refused. Both fields are stored on the task (`due_date`, `start_date`), survive
+snapshot restore and travel with tasks to Trash and back through the serialized task nodes.
+
+- Every task row shows a compact due chip: `4d late` / `Yesterday` in the accent red, `Today`,
+  `Tomorrow` / `In 4d` in plum or teal, and `Dec 24` / `Jan 2 2027` in muted ink for later dates.
+- The **Today** page gains an **Agenda** card listing every open, started task due in the past,
+  today or within the next seven days — overdue first, then by due date and manual order. Settled
+  tasks and tasks whose start date is still in the future stay out of the agenda. The header counts
+  overdue and due-within-7-day tasks, and `New dated task` opens the task editor.
+- Quick capture parses `due:` and `start:` tokens into the same fields (shown as live `DUE` and
+  `START` preview chips).
 
 ---
 

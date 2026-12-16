@@ -535,6 +535,8 @@ pub struct TaskItem {
     pub repeat_interval: i64,
     pub repeat_days: u8,
     pub repeat_anchor: String,
+    pub due_date: String,
+    pub start_date: String,
     pub created_at: String,
     pub updated_at: String,
     pub done_at: Option<String>,

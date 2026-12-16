@@ -301,6 +301,8 @@ pub(crate) struct TaskEditor {
     pub repeat_interval: i64,
     pub repeat_days: u8,
     pub repeat_anchor: String,
+    pub due_date: String,
+    pub start_date: String,
     pub reminders: Vec<TaskReminderDraft>,
     pub error: Option<String>,
 }
@@ -572,6 +574,8 @@ pub(crate) struct Lattice {
     pub(crate) editor_tags_focus: FocusHandle,
     pub(crate) editor_subtask_focus: FocusHandle,
     pub(crate) editor_minutes_focus: FocusHandle,
+    pub(crate) editor_due_focus: FocusHandle,
+    pub(crate) editor_start_focus: FocusHandle,
 }
 
 impl Lattice {
@@ -807,6 +811,8 @@ impl Lattice {
             editor_tags_focus: cx.focus_handle(),
             editor_subtask_focus: cx.focus_handle(),
             editor_minutes_focus: cx.focus_handle(),
+            editor_due_focus: cx.focus_handle(),
+            editor_start_focus: cx.focus_handle(),
         };
         cx.bind_keys([
             KeyBinding::new("ctrl-k", OpenCommandPalette, None),
@@ -1145,6 +1151,11 @@ impl Lattice {
             &parsed.tags,
         ) {
             Ok(id) => {
+                if !parsed.due_date.is_empty() || !parsed.start_date.is_empty() {
+                    let _ = self
+                        .db
+                        .set_task_planning(id, &parsed.due_date, &parsed.start_date);
+                }
                 self.quick_capture_query.clear();
                 self.quick_capture_open = false;
                 self.reload();
@@ -2013,6 +2024,34 @@ impl Lattice {
         cx.notify();
     }
 
+    /// Open tasks with a due date in the past, today or the next seven days,
+    /// not yet started (start date in the future) and not settled. Overdue
+    /// first, then soonest due date, then manual order.
+    pub(crate) fn agenda_tasks(&self) -> Vec<TaskItem> {
+        let today = Local::now().date_naive();
+        let today_str = today.format("%Y-%m-%d").to_string();
+        let horizon = (today + Duration::days(7)).format("%Y-%m-%d").to_string();
+        let mut rows: Vec<TaskItem> = self
+            .tasks
+            .iter()
+            .filter(|task| {
+                !task.status.settled()
+                    && !task.due_date.trim().is_empty()
+                    && task.due_date.as_str() <= horizon.as_str()
+                    && (task.start_date.trim().is_empty()
+                        || task.start_date.as_str() <= today_str.as_str())
+            })
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| {
+            a.due_date
+                .cmp(&b.due_date)
+                .then(a.position.cmp(&b.position))
+                .then(a.id.cmp(&b.id))
+        });
+        rows
+    }
+
     pub(crate) fn open_editor(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = self.tasks.iter().find(|t| t.id == id).cloned() else {
             return;
@@ -2047,6 +2086,8 @@ impl Lattice {
             repeat_interval: task.repeat_interval.max(1),
             repeat_days: task.repeat_days,
             repeat_anchor: task.repeat_anchor,
+            due_date: task.due_date,
+            start_date: task.start_date,
             reminders: reminder_drafts,
             error: None,
         });
@@ -2095,6 +2136,8 @@ impl Lattice {
             repeat_interval: 1,
             repeat_days: 0,
             repeat_anchor: String::new(),
+            due_date: String::new(),
+            start_date: String::new(),
             reminders: Vec::new(),
             error: None,
         });
@@ -2128,6 +2171,16 @@ impl Lattice {
         let repeat = editor.repeat.clone();
         let repeat_interval = editor.repeat_interval.max(1);
         let repeat_days = editor.repeat_days;
+        let due_date = editor.due_date.trim().to_string();
+        let start_date = editor.start_date.trim().to_string();
+        if let Err(message) = crate::views::planning::validate_plan_dates(&due_date, &start_date) {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.error = Some(message.to_string());
+            }
+            self.flash(message, cx);
+            cx.notify();
+            return;
+        }
         let reminder_items: Vec<(String, String)> = editor
             .reminders
             .iter()
@@ -2205,6 +2258,10 @@ impl Lattice {
         }
         if let Err(err) = self.db.set_task_category(id, category_id) {
             self.flash(format!("Could not save the category: {err}"), cx);
+            return;
+        }
+        if let Err(err) = self.db.set_task_planning(id, &due_date, &start_date) {
+            self.flash(format!("Could not save dates: {err}"), cx);
             return;
         }
         if let Err(err) = self

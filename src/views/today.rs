@@ -318,6 +318,86 @@ impl Lattice {
                 ),
         );
 
+        // agenda: dated open tasks due now or in the next week
+        let agenda = self.agenda_tasks();
+        let overdue_count = agenda
+            .iter()
+            .filter(|task| task.due_date.as_str() < chrono::Local::now().date_naive().format("%Y-%m-%d").to_string().as_str())
+            .count();
+        let mut agenda_list = div().flex().flex_col();
+        for task in agenda.iter().take(8) {
+            let id = task.id;
+            agenda_list = agenda_list.child(self.task_row(task, 0, window, cx));
+            if self.picker == Some(id) {
+                agenda_list = agenda_list.child(self.status_chooser(id, 0, cx));
+            }
+        }
+        if agenda.is_empty() {
+            agenda_list = agenda_list.child(
+                div()
+                    .py(px(14.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(self.t("Nothing dated in the next seven days.", 12.0, c(pal.text_2)))
+                    .child(self.mono(
+                        "ADD A DUE DATE IN THE TASK EDITOR OR TYPE due:tomorrow IN QUICK CAPTURE",
+                        7.5,
+                        c(pal.text_3),
+                    )),
+            );
+        } else if agenda.len() > 8 {
+            agenda_list = agenda_list.child(
+                div()
+                    .pt(px(8.))
+                    .pl(px(26.))
+                    .cursor_pointer()
+                    .child(self.mono(
+                        format!("+{} more dated — view all tasks", agenda.len() - 8),
+                        if brass { 7.2 } else { 8.2 },
+                        c(pal.accent),
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.go(Page::Tasks, cx)
+                    })),
+            );
+        }
+        let agenda_card = self
+            .panel()
+            .p(px(if brass { 18. } else { 20. }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(self.section_title(
+                        if brass { "Agenda" } else { "Agenda" },
+                        if brass { "What is coming" } else { "Due now and next" },
+                        format!(
+                            "{} overdue · {} due within 7 days",
+                            overdue_count,
+                            agenda.len()
+                        ),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .cursor_pointer()
+                            .child(self.mono(
+                                "New dated task",
+                                if brass { 8. } else { 9. },
+                                c(pal.accent),
+                            ))
+                            .child(icons::icon("calendar", 11.0, c(pal.accent)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                this.open_new_task(window, cx)
+                            })),
+                    ),
+            )
+            .child(div().mt(px(if brass { 10. } else { 12. })).child(agenda_list));
+
         div()
             .flex()
             .flex_col()
@@ -325,6 +405,7 @@ impl Lattice {
             .child(hero)
             .child(stats)
             .child(card)
+            .child(agenda_card)
             .child(strip)
             .into_any_element()
     }
