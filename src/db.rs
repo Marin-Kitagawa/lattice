@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::model::{
-    Account, Attachment, Category, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, Profile,
-    Project, ReadingItem, ReadingList, Reminder, Snapshot, Status, TaskItem, TaskPriority, TimeEntry,
-    CustomStatusDef,
+    Account, Attachment, Category, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, NotificationItem,
+    Profile, Project, ReadingItem, ReadingList, Reminder, Snapshot, Status, TaskItem, TaskPriority,
+    TimeEntry, CustomStatusDef,
     TrashItem, TrashKind, Workspace,
 };
 
@@ -211,6 +211,18 @@ CREATE TABLE IF NOT EXISTS custom_statuses (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_custom_statuses_account ON custom_statuses(account_id);
+
+-- Every toast and reminder fired for an account; the bell shows a red dot
+-- until they are read. Kept as a scrollable notification log.
+CREATE TABLE IF NOT EXISTS notifications (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    kind        TEXT NOT NULL DEFAULT 'toast',
+    text        TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    read        INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_account ON notifications(account_id, id);
 
 -- Tracked time, one row per span. ended_at NULL means the timer is running.
 CREATE TABLE IF NOT EXISTS task_time (
@@ -2516,6 +2528,63 @@ impl Database {
         self.conn.execute(
             "DELETE FROM board_columns WHERE account_id=?1 AND status=?2",
             params![account, status.key()],
+        )?;
+        Ok(())
+    }
+
+    // --------------------------------------------------------- notifications
+
+    pub fn load_notifications(&self, account: i64) -> Result<Vec<NotificationItem>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,kind,text,at,read FROM notifications
+             WHERE account_id=?1 ORDER BY id DESC LIMIT 300",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(NotificationItem {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                text: r.get(2)?,
+                at: r.get(3)?,
+                read: r.get::<_, i64>(4)? != 0,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn add_notification(
+        &self,
+        account: i64,
+        kind: &str,
+        text: &str,
+        at: &str,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO notifications (account_id,kind,text,at,read) VALUES (?1,?2,?3,?4,0)",
+            params![account, kind, text, at],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        self.conn.execute(
+            "DELETE FROM notifications
+             WHERE account_id=?1 AND id NOT IN (
+                 SELECT id FROM notifications WHERE account_id=?1 ORDER BY id DESC LIMIT 300
+             )",
+            params![account],
+        )?;
+        Ok(id)
+    }
+
+    pub fn mark_notifications_read(&self, account: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE notifications SET read=1 WHERE account_id=?1 AND read=0",
+            params![account],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_notifications(&self, account: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM notifications WHERE account_id=?1",
+            params![account],
         )?;
         Ok(())
     }

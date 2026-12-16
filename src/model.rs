@@ -933,6 +933,15 @@ pub struct Reminder {
 }
 
 #[derive(Clone, Debug)]
+pub struct NotificationItem {
+    pub id: i64,
+    pub kind: String,
+    pub text: String,
+    pub at: String,
+    pub read: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct Category {
     pub id: i64,
     pub name: String,

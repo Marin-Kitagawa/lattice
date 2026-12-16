@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.14.2-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.15.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -688,6 +688,27 @@ whole hour. Each row is independent; remove it with the bin.
 - Reminders belong to the account and are deleted with a habit (including nested checklist items)
   or when a task goes to Trash.
 - In-app only: there is no OS notification service.
+
+### Notification center
+
+<p align="center"><img src="assets/screenshots/notifications.png" alt="Notification center with reminders and toast log" width="100%"></p>
+
+Every toast the app shows - quiet reminder alerts, saved confirmations, copies, imports and error
+messages - is also collected in a notification log. A bell button sits in the top bar beside search:
+
+- **Red dot for unread activity.** When a toast or reminder fires, the bell shows a red dot and the
+  button border tints red. Opening the center marks everything read and clears the dot; new toasts
+  that arrive while the panel is open turn the dot back on immediately.
+- **Scrollable log, newest first.** Each row has its type icon (a red bell for `REMINDER`, accent
+  sparkles for `NOTIFICATION`), a type label, the timestamp and the full message text. The last 300
+  entries are kept per account in the `notifications` SQLite table, so the history survives closing
+  and reopening the app and switching accounts.
+- **Always visible.** The bell lives in the top bar on every page, including Settings and About.
+  Click it again, click the backdrop, or press `Esc` to close the panel; **CLEAR ALL** deletes the
+  saved log for the current account, and **MARK READ** appears if new unread entries arrived while
+  the panel was open.
+- **Toasts still behave normally.** The brief bottom toast still appears and fades after a couple of
+  seconds exactly as before; the notification center is an additional durable log, not a replacement.
 
 ---
 

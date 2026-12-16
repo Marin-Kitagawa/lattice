@@ -293,6 +293,9 @@ impl Lattice {
         );
 
         let mut root = root;
+        if self.notifications_open {
+            root = root.child(self.notifications_overlay(window, cx));
+        }
         if self.view == Page::Habits && self.habit_calendar_picker_open {
             root = root.child(self.habit_date_picker_overlay(window, cx));
         }
@@ -1476,7 +1479,10 @@ impl Lattice {
                 }))
         };
 
-        let row = row.child(search).child(new_btn);
+        let row = row
+            .child(self.notification_bell(cx))
+            .child(search)
+            .child(new_btn);
         if self.view == Page::Board && self.board_new_open {
             div()
                 .flex()

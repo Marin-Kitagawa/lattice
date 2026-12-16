@@ -405,6 +405,8 @@ pub(crate) struct Lattice {
     pub(crate) reading_items: Vec<ReadingItem>,
     pub(crate) categories: Vec<Category>,
     pub(crate) reminders: Vec<Reminder>,
+    pub(crate) notifications: Vec<NotificationItem>,
+    pub(crate) notifications_open: bool,
     pub(crate) category_form: Option<CategoryForm>,
     pub(crate) custom_statuses: Vec<CustomStatusDef>,
     pub(crate) status_form: Option<StatusForm>,
@@ -641,6 +643,8 @@ impl Lattice {
             reading_items: Vec::new(),
             categories: Vec::new(),
             reminders: Vec::new(),
+            notifications: Vec::new(),
+            notifications_open: false,
             category_form: None,
             custom_statuses: Vec::new(),
             status_form: None,
@@ -838,6 +842,8 @@ impl Lattice {
             self.workspaces.clear();
             self.projects.clear();
             self.custom_statuses.clear();
+            self.notifications.clear();
+            self.notifications_open = false;
             crate::model::set_custom_statuses(Vec::new());
             self.board_columns.clear();
             self.time.clear();
@@ -857,6 +863,7 @@ impl Lattice {
         self.board_columns = self.db.load_board_columns(account).unwrap_or_default();
         self.time = self.db.load_time(account).unwrap_or_default();
         self.reminders = self.db.load_reminders(account).unwrap_or_default();
+        self.notifications = self.db.load_notifications(account).unwrap_or_default();
         self.pinned_first = self.db.pinned_first();
         let _ = self.db.ensure_categories(account);
         self.categories = self.db.categories(account).unwrap_or_default();
@@ -950,7 +957,31 @@ impl Lattice {
     }
 
     pub(crate) fn flash(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
-        self.toast = Some(msg.into());
+        let msg = msg.into();
+        let kind = if msg.starts_with("Reminder · ") {
+            "reminder"
+        } else {
+            "toast"
+        };
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            let at = Local::now().format("%Y-%m-%d %H:%M").to_string();
+            if let Ok(id) = self.db.add_notification(account, kind, &msg, &at) {
+                self.notifications.insert(
+                    0,
+                    NotificationItem {
+                        id,
+                        kind: kind.to_string(),
+                        text: msg.clone(),
+                        at,
+                        read: false,
+                    },
+                );
+                if self.notifications.len() > 300 {
+                    self.notifications.truncate(300);
+                }
+            }
+        }
+        self.toast = Some(msg);
         self.toast_gen = self.toast_gen.wrapping_add(1);
         let stamp = self.toast_gen;
         self._toast_task = Some(cx.spawn(async move |this, cx| {
@@ -971,6 +1002,38 @@ impl Lattice {
     pub(crate) fn toggle_skin(&mut self, cx: &mut Context<Self>) {
         self.skin = self.skin.next();
         self.db.set_setting("skin", self.skin.key());
+        cx.notify();
+    }
+
+    pub(crate) fn unread_notifications(&self) -> usize {
+        self.notifications.iter().filter(|n| !n.read).count()
+    }
+
+    pub(crate) fn mark_notifications_read(&mut self, cx: &mut Context<Self>) {
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            let _ = self.db.mark_notifications_read(account);
+        }
+        for note in self.notifications.iter_mut() {
+            note.read = true;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn open_notifications(&mut self, cx: &mut Context<Self>) {
+        self.notifications_open = true;
+        self.mark_notifications_read(cx);
+    }
+
+    pub(crate) fn close_notifications(&mut self, cx: &mut Context<Self>) {
+        self.notifications_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn clear_notifications(&mut self, cx: &mut Context<Self>) {
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            let _ = self.db.clear_notifications(account);
+        }
+        self.notifications.clear();
         cx.notify();
     }
 
