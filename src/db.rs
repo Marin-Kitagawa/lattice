@@ -446,12 +446,15 @@ fn ts_at(days_ago: i64, hour: u32, minute: u32) -> String {
 impl Database {
     pub fn open() -> Result<Self> {
         let dir = data_dir();
-        let path = dir.join("lattice.db");
-        let conn = Connection::open(&path)?;
+        Self::open_at(&dir.join("lattice.db"))
+    }
+
+    fn open_at(path: &Path) -> Result<Self> {
+        let conn = Connection::open(path)?;
         conn.execute_batch(
             "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -8000; PRAGMA temp_store = MEMORY;",
         )?;
-        let mut db = Self { conn, path };
+        let mut db = Self { conn, path: path.to_path_buf() };
         db.conn.execute_batch(SCHEMA)?;
         db.migrate()?;
         let _ = db.conn.execute_batch(
@@ -5415,5 +5418,202 @@ mod archive_tests {
         let json = sql_value_to_json(value.clone());
         assert_eq!(json["__hex"], "000fff10");
         assert_eq!(json_to_sql_value(&json), value);
+    }
+}
+
+#[cfg(test)]
+mod integration_tests {
+    use super::Database;
+    use crate::model::{SavedView, Status, TaskPriority, TaskTemplate};
+
+    fn temp_db(label: &str) -> (Database, std::path::PathBuf) {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "lattice-it-{}-{}-{}",
+            std::process::id(),
+            label,
+            nanos
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lattice.db");
+        let db = Database::open_at(&path).expect("open temp database");
+        (db, dir)
+    }
+
+    fn first_account(db: &Database) -> i64 {
+        db.conn
+            .query_row("SELECT id FROM accounts ORDER BY id LIMIT 1", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn archive_round_trip_preserves_tasks_planning_revisions_and_templates() {
+        let (mut db, dir) = temp_db("archive");
+        let account = first_account(&db);
+        let id = db
+            .insert_task(account, None, &[], "Archive target", TaskPriority::High, &["keep".to_string()])
+            .unwrap();
+        db.set_task_planning(id, "2026-12-24", "2026-12-18").unwrap();
+        db.set_task_snooze(id, "2026-12-20").unwrap();
+        db.record_task_revision(account, id).unwrap();
+        db.add_task_tag(id, "focus").unwrap();
+        let template = TaskTemplate {
+            name: "Tpl".to_string(),
+            title: "Tpl title".to_string(),
+            description: String::new(),
+            notes: String::new(),
+            status_key: "todo".to_string(),
+            priority_key: "unset".to_string(),
+            tags: vec!["one".to_string()],
+            project_ids: vec![],
+            category_id: None,
+            repeat: "none".to_string(),
+            repeat_interval: 1,
+            repeat_days: 0,
+        };
+        db.save_task_template(account, &template).unwrap();
+        let archive = db.export_archive_json().unwrap();
+        assert!(archive.contains("lattice-archive-v1"));
+
+        // Mutate the live database after taking the archive.
+        let extra = db
+            .insert_task(account, None, &[], "After archive", TaskPriority::Low, &[])
+            .unwrap();
+        assert!(extra > id);
+        db.set_task_planning(id, "", "").unwrap();
+        db.delete_task_template(account, "Tpl").unwrap();
+
+        let written = db.import_archive_json(&archive).unwrap();
+        assert!(written > 5, "import should write rows");
+        let count: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM tasks WHERE title='After archive'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0, "post-archive task must disappear after import");
+        let task = db
+            .load_tasks(account)
+            .unwrap()
+            .into_iter()
+            .find(|task| task.id == id)
+            .expect("archived task");
+        assert_eq!(task.due_date, "2026-12-24");
+        assert_eq!(task.start_date, "2026-12-18");
+        assert_eq!(task.snooze_until, "2026-12-20");
+        assert!(task.tags.contains(&"focus".to_string()));
+        assert_eq!(db.task_templates(account).unwrap().len(), 1);
+        let revisions: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM revisions WHERE entity_id=?1", [id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(revisions, 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn archive_rejects_foreign_json() {
+        let (mut db, dir) = temp_db("bad-archive");
+        assert!(db.import_archive_json("{\"hello\":1}").is_err());
+        assert!(db.import_archive_json("not json").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn full_text_index_finds_description_words_and_prefixes() {
+        let (db, dir) = temp_db("fts");
+        let account = first_account(&db);
+        let id = db
+            .insert_task(account, None, &[], "Untitled alpha", TaskPriority::Unset, &[])
+            .unwrap();
+        db.update_task_details(
+            id,
+            "Untitled alpha",
+            "unique_xylophone_token lives here",
+            "",
+            Status::Todo,
+            TaskPriority::Unset,
+        )
+        .unwrap();
+        db.rebuild_search_index(account).unwrap();
+        let hits = db.search_fts(account, "xylophone", 10);
+        assert!(hits.iter().any(|(kind, hit_id, title, _)| {
+            kind == "task" && *hit_id == id && title == "Untitled alpha"
+        }));
+        assert!(db.search_fts(account, "untitl", 10).iter().any(|(_, hit_id, _, _)| *hit_id == id));
+        assert!(db.search_fts(account, "zzzznomatch", 10).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saved_views_upsert_and_delete() {
+        let (db, dir) = temp_db("views");
+        let account = first_account(&db);
+        let view = SavedView {
+            id: 0,
+            name: "Open high".to_string(),
+            query: "launch".to_string(),
+            filter: "open".to_string(),
+            priority: "high".to_string(),
+            project_id: Some(1),
+            tag: "work".to_string(),
+        };
+        let id = db.save_saved_view(account, &view).unwrap();
+        let mut updated = view.clone();
+        updated.query = "updated".to_string();
+        let id2 = db.save_saved_view(account, &updated).unwrap();
+        assert_eq!(id, id2, "same name upserts");
+        let loaded = db.saved_views(account).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].query, "updated");
+        assert_eq!(loaded[0].id, id);
+        db.delete_saved_view(id).unwrap();
+        assert!(db.saved_views(account).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn snapshots_verify_and_same_second_rotation() {
+        let (db, dir) = temp_db("snapshots");
+        let first = db.create_snapshot().unwrap();
+        let second = db.create_snapshot().unwrap();
+        let third = db.create_snapshot().unwrap();
+        assert_eq!(db.verify_snapshot(std::path::Path::new(&third.path)).unwrap(), "ok");
+        assert!(db
+            .verify_snapshot(std::path::Path::new("C:/outside/evil.db"))
+            .is_err());
+        let removed = db.prune_snapshots(2).unwrap();
+        assert_eq!(removed, 1, "only the oldest of three lattice snapshots goes");
+        let left: Vec<String> = db.list_snapshots().into_iter().map(|s| s.name).collect();
+        assert!(!left.contains(&first.name));
+        assert!(left.contains(&second.name) || left.contains(&third.name));
+        assert_eq!(left.len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn repair_removes_orphans_and_leaves_good_rows() {
+        let (db, dir) = temp_db("repair");
+        let account = first_account(&db);
+        let id = db
+            .insert_task(account, None, &[], "Healthy task", TaskPriority::Unset, &["ok".to_string()])
+            .unwrap();
+        db.conn.execute_batch("PRAGMA foreign_keys=OFF;").unwrap();
+        db.conn
+            .execute("INSERT INTO task_tags (task_id,tag_id) VALUES (999999,999999)", [])
+            .unwrap();
+        db.conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        let report = db.repair_database().unwrap();
+        assert!(report.contains("cleaned 1 orphan rows"), "{report}");
+        assert!(report.contains("integrity ok"), "{report}");
+        let task = db.load_tasks(account).unwrap().into_iter().find(|t| t.id == id).unwrap();
+        assert_eq!(task.tags, vec!["ok".to_string()]);
+        let orphans: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM task_tags WHERE task_id=999999", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(orphans, 0);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
