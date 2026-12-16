@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.25.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.26.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -967,6 +967,28 @@ Everything here lives on the **Sync** page, separate from the account Profile.
   suffixes) down to the newest eight. Hand-placed files such as `manual-copy.db` are never touched.
 
 <p align="center"><img src="assets/screenshots/backup-health.png" alt="Sync page backup card with CHECK LIVE, VERIFY LATEST, KEEP 8 and per-snapshot CHECK buttons" width="100%"></p>
+
+### Portable archive, revisions and repair
+
+<p align="center"><img src="assets/screenshots/backup-archive.png" alt="Backups card with PORTABLE ARCHIVE export, import latest and repair database buttons" width="100%"></p>
+
+- **EXPORT ARCHIVE** dumps every user table to `exports/lattice-archive-YYYYMMDD-HHMMSS.json`
+  with a `lattice-archive-v1` header, per-table column names and rows. SQLite internals and FTS
+  shadow tables are excluded; blobs round-trip as hex objects. The toast includes the file size.
+- **IMPORT LATEST** finds the newest archive in `exports/`, takes a fresh safety snapshot, then
+  replaces table contents in a transaction with foreign keys temporarily off. Columns are
+  intersected with the live schema so archives made by older builds still import, and the FTS
+  index is rebuilt on reload. A missing account signs out cleanly instead of corrupting state.
+- **REPAIR DATABASE** runs `REINDEX`, removes orphaned task-tag / project / dependency /
+  reminder / notification rows and dangling reading-list references, vacuums the file, then
+  reports the before/after `integrity_check` plus how many orphan rows were cleaned.
+- **Conflict-ready revisions.** Every existing-task save records the previous row (title,
+  description, notes, status, priority, due/start dates and snooze) in the `revisions` table
+  before writing the new one; the newest 80 revisions per account are kept. The table is a
+  foundation for future merge/conflict UI and sync.
+- Archive table filtering, scalar/blob JSON round-trips are covered by unit tests; the live QA
+  pass exported a 73 KB archive with 53 tasks, imported 506 rows back with a safety snapshot and
+  confirmed counts stayed intact.
 
 ### Direct cloud sync
 

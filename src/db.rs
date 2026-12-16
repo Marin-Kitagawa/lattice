@@ -311,6 +311,15 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
     body,
     tokenize='unicode61'
 );
+CREATE TABLE IF NOT EXISTS revisions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    kind        TEXT NOT NULL,
+    entity_id   INTEGER NOT NULL,
+    payload     TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_revisions_entity ON revisions(kind, entity_id, id);
 CREATE TABLE IF NOT EXISTS saved_views (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id  INTEGER NOT NULL,
@@ -2074,6 +2083,225 @@ impl Database {
         self.conn
             .execute("DELETE FROM saved_views WHERE id=?1", params![id])?;
         Ok(())
+    }
+
+    // ------------------------------------------------- archive, revisions, repair
+
+    fn user_tables(&self) -> Result<Vec<(String, Vec<String>)>> {
+        let names: Vec<String> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT name FROM sqlite_master
+                 WHERE type='table' AND name NOT LIKE 'sqlite_%'
+                   AND name NOT LIKE 'search_index%'
+                 ORDER BY name",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.flatten()
+                .filter(|name| is_user_table(name))
+                .collect()
+        };
+        Ok(names
+            .into_iter()
+            .map(|name| {
+                let cols = table_columns(&self.conn, "main", &name);
+                (name, cols)
+            })
+            .collect())
+    }
+
+    /// Dump every user table (including header metadata) as a portable JSON archive.
+    pub fn export_archive_json(&self) -> Result<String> {
+        let mut tables = serde_json::Map::new();
+        for (table, cols) in self.user_tables()? {
+            let col_list = cols
+                .iter()
+                .map(|col| format!("\"{}\"", col.replace('"', "\"\"")))
+                .collect::<Vec<_>>()
+                .join(",");
+            let mut stmt = self
+                .conn
+                .prepare(&format!("SELECT {col_list} FROM \"{table}\""))?;
+            let mut rows: Vec<serde_json::Value> = Vec::new();
+            {
+                let mapped = stmt.query_map([], |row| {
+                    let mut values = Vec::new();
+                    for index in 0..cols.len() {
+                        let value: rusqlite::types::Value = row.get(index)?;
+                        values.push(sql_value_to_json(value));
+                    }
+                    Ok(serde_json::Value::Array(values))
+                })?;
+                for row in mapped.flatten() {
+                    rows.push(row);
+                }
+            }
+            tables.insert(
+                table,
+                serde_json::json!({ "columns": cols, "rows": rows }),
+            );
+        }
+        let archive = serde_json::json!({
+            "format": "lattice-archive-v1",
+            "exported_at": now_stamp(),
+            "tables": serde_json::Value::Object(tables),
+        });
+        Ok(serde_json::to_string_pretty(&archive)?)
+    }
+
+    /// Import a JSON archive over the live tables. Columns are intersected so
+    /// archives from older builds load cleanly. Returns the number of rows written.
+    pub fn import_archive_json(&mut self, text: &str) -> Result<usize> {
+        let archive: serde_json::Value = serde_json::from_str(text)?;
+        if archive.get("format").and_then(|v| v.as_str()) != Some("lattice-archive-v1") {
+            anyhow::bail!("Not a Lattice archive");
+        }
+        let Some(tables) = archive.get("tables").and_then(|v| v.as_object()) else {
+            anyhow::bail!("Archive has no tables");
+        };
+        let existing = self.user_tables()?;
+        self.conn.execute_batch("PRAGMA foreign_keys=OFF;")?;
+        let result = (|| -> Result<usize> {
+            let tx = self.conn.transaction()?;
+            let mut total = 0usize;
+            for (table, existing_cols) in &existing {
+                let Some(entry) = tables.get(table) else {
+                    continue;
+                };
+                let archive_cols: Vec<String> =
+                    serde_json::from_value(entry.get("columns").cloned().unwrap_or_default())
+                        .unwrap_or_default();
+                let common: Vec<String> = archive_cols
+                    .iter()
+                    .filter(|col| existing_cols.contains(col))
+                    .cloned()
+                    .collect();
+                if common.is_empty() {
+                    continue;
+                }
+                let indexes: Vec<usize> = common
+                    .iter()
+                    .map(|col| archive_cols.iter().position(|a| a == col).unwrap())
+                    .collect();
+                tx.execute(&format!("DELETE FROM \"{table}\""), [])?;
+                let col_sql = common
+                    .iter()
+                    .map(|col| format!("\"{}\"", col.replace('"', "\"\"")))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let placeholders = (1..=common.len())
+                    .map(|i| format!("?{i}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let sql = format!("INSERT INTO \"{table}\" ({col_sql}) VALUES ({placeholders})");
+                let rows = entry.get("rows").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                for row in rows {
+                    let Some(values) = row.as_array() else {
+                        continue;
+                    };
+                    let sql_values: Vec<rusqlite::types::Value> = indexes
+                        .iter()
+                        .map(|index| {
+                            json_to_sql_value(values.get(*index).unwrap_or(&serde_json::Value::Null))
+                        })
+                        .collect();
+                    let refs: Vec<&dyn rusqlite::ToSql> = sql_values
+                        .iter()
+                        .map(|value| value as &dyn rusqlite::ToSql)
+                        .collect();
+                    tx.execute(&sql, refs.as_slice())?;
+                    total += 1;
+                }
+            }
+            tx.commit()?;
+            Ok(total)
+        })();
+        let _ = self.conn.execute_batch("PRAGMA foreign_keys=ON;");
+        result
+    }
+
+    /// Snapshot the current state of a task into `revisions` before it changes.
+    /// Keeps the newest 80 revisions per account.
+    pub fn record_task_revision(&self, account: i64, task_id: i64) -> Result<()> {
+        let row: Option<(String, String, String, String, String, String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT title,description,note,status,priority,due_date,start_date,snooze_until
+                 FROM tasks WHERE id=?1",
+                params![task_id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((title, description, note, status, priority, due_date, start_date, snooze_until)) =
+            row
+        else {
+            return Ok(());
+        };
+        let payload = serde_json::json!({
+            "title": title,
+            "description": description,
+            "note": note,
+            "status": status,
+            "priority": priority,
+            "due_date": due_date,
+            "start_date": start_date,
+            "snooze_until": snooze_until,
+        })
+        .to_string();
+        self.conn.execute(
+            "INSERT INTO revisions (account_id,kind,entity_id,payload,created_at)
+             VALUES (?1,'task',?2,?3,?4)",
+            params![account, task_id, payload, now_stamp()],
+        )?;
+        self.conn.execute(
+            "DELETE FROM revisions WHERE account_id=?1 AND id NOT IN (
+                 SELECT id FROM revisions WHERE account_id=?1 ORDER BY id DESC LIMIT 80
+             )",
+            params![account],
+        )?;
+        Ok(())
+    }
+
+    /// Reindex, remove orphaned link/reminder rows and vacuum the database.
+    pub fn repair_database(&self) -> Result<String> {
+        let before: String = self
+            .conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap_or_else(|_| "unknown".to_string());
+        self.conn.execute_batch("REINDEX;")?;
+        let mut cleaned = 0usize;
+        let cleanup = [
+            "DELETE FROM task_tags WHERE task_id NOT IN (SELECT id FROM tasks) OR tag_id NOT IN (SELECT id FROM tags)",
+            "DELETE FROM task_projects WHERE task_id NOT IN (SELECT id FROM tasks) OR project_id NOT IN (SELECT id FROM projects)",
+            "DELETE FROM task_dependencies WHERE task_id NOT IN (SELECT id FROM tasks) OR depends_on_id NOT IN (SELECT id FROM tasks)",
+            "DELETE FROM reminders WHERE kind='task' AND owner_id NOT IN (SELECT id FROM tasks)",
+            "DELETE FROM reminders WHERE kind='habit' AND owner_id NOT IN (SELECT id FROM habits)",
+            "DELETE FROM notifications WHERE account_id NOT IN (SELECT id FROM accounts)",
+            "UPDATE reading_items SET list_id=NULL WHERE list_id IS NOT NULL AND list_id NOT IN (SELECT id FROM reading_lists)",
+        ];
+        for sql in cleanup {
+            if let Ok(changed) = self.conn.execute(sql, []) {
+                cleaned += changed;
+            }
+        }
+        self.conn.execute_batch("VACUUM;")?;
+        let after: String = self
+            .conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap_or_else(|_| "unknown".to_string());
+        Ok(format!(
+            "integrity {before} → {after} · cleaned {cleaned} orphan rows · reindexed and vacuumed"
+        ))
     }
 
     pub fn set_task_snooze(&self, id: i64, until: &str) -> Result<()> {
@@ -4935,5 +5163,90 @@ mod search_tests {
         let json = serde_json::to_string(&view).unwrap();
         let back: SavedView = serde_json::from_str(&json).unwrap();
         assert_eq!(back, view);
+    }
+}
+
+pub(crate) fn is_user_table(name: &str) -> bool {
+    !name.starts_with("sqlite_")
+        && !name.starts_with("search_index")
+}
+
+fn sql_value_to_json(value: rusqlite::types::Value) -> serde_json::Value {
+    use rusqlite::types::Value;
+    match value {
+        Value::Null => serde_json::Value::Null,
+        Value::Integer(n) => serde_json::json!(n),
+        Value::Real(f) => serde_json::json!(f),
+        Value::Text(s) => serde_json::json!(s),
+        Value::Blob(bytes) => {
+            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            serde_json::json!({ "__hex": hex })
+        }
+    }
+}
+
+fn json_to_sql_value(value: &serde_json::Value) -> rusqlite::types::Value {
+    use rusqlite::types::Value;
+    match value {
+        serde_json::Value::Null => Value::Null,
+        serde_json::Value::Bool(b) => Value::Integer(if *b { 1 } else { 0 }),
+        serde_json::Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Value::Integer(i)
+            } else {
+                Value::Real(n.as_f64().unwrap_or(0.0))
+            }
+        }
+        serde_json::Value::String(s) => Value::Text(s.clone()),
+        serde_json::Value::Object(map) => {
+            if let Some(hex) = map.get("__hex").and_then(|v| v.as_str()) {
+                let bytes = (0..hex.len())
+                    .step_by(2)
+                    .filter_map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
+                    .collect();
+                Value::Blob(bytes)
+            } else {
+                Value::Text(value.to_string())
+            }
+        }
+        other => Value::Text(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::{is_user_table, json_to_sql_value, sql_value_to_json};
+    use rusqlite::types::Value;
+
+    #[test]
+    fn archive_tables_exclude_sqlite_and_fts_internals() {
+        assert!(is_user_table("tasks"));
+        assert!(is_user_table("task_templates"));
+        assert!(!is_user_table("sqlite_sequence"));
+        assert!(!is_user_table("search_index"));
+        assert!(!is_user_table("search_index_data"));
+        assert!(!is_user_table("search_index_idx"));
+    }
+
+    #[test]
+    fn scalar_values_survive_the_json_round_trip() {
+        for value in [
+            Value::Null,
+            Value::Integer(42),
+            Value::Integer(-7),
+            Value::Real(3.5),
+            Value::Text("hello «world»".to_string()),
+        ] {
+            let json = sql_value_to_json(value.clone());
+            assert_eq!(json_to_sql_value(&json), value);
+        }
+    }
+
+    #[test]
+    fn blobs_round_trip_as_hex_objects() {
+        let value = Value::Blob(vec![0, 15, 255, 16]);
+        let json = sql_value_to_json(value.clone());
+        assert_eq!(json["__hex"], "000fff10");
+        assert_eq!(json_to_sql_value(&json), value);
     }
 }

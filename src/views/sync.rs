@@ -289,7 +289,34 @@ impl Lattice {
                             }, cx)),
                     ),
             )
-            .child(div().pt(px(10.)).child(backup_list));
+            .child(div().pt(px(10.)).child(backup_list))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .pt(px(10.))
+                    .mt(px(8.))
+                    .border_t_1()
+                    .border_color(a(pal.line, 0.7))
+                    .child(self.mono(
+                        "PORTABLE ARCHIVE",
+                        if brass { 6.4 } else { 7.2 },
+                        c(pal.text_3),
+                    ))
+                    .child(self.profile_action("EXPORT ARCHIVE", false, {
+                        move |this: &mut Self, cx: &mut Context<Self>| this.export_archive(cx)
+                    }, cx))
+                    .child(self.profile_action("IMPORT LATEST", false, {
+                        move |this: &mut Self, cx: &mut Context<Self>| {
+                            this.import_latest_archive(cx)
+                        }
+                    }, cx))
+                    .child(self.profile_action("REPAIR DATABASE", false, {
+                        move |this: &mut Self, cx: &mut Context<Self>| this.repair_database(cx)
+                    }, cx)),
+            );
         col = col.child(backups);
 
         // sync

@@ -2611,6 +2611,11 @@ impl Lattice {
             }
         };
 
+        if id_opt.is_some() {
+            if let Some(account) = self.account.as_ref().map(|a| a.id) {
+                let _ = self.db.record_task_revision(account, id);
+            }
+        }
         if let Err(err) = self
             .db
             .update_task_details(id, &title, &description, &notes, status, priority)
@@ -5717,6 +5722,95 @@ impl Lattice {
             }
             Ok(false) => self.profile_error = Some("The current password is not right.".into()),
             Err(err) => self.profile_error = Some(format!("{err}")),
+        }
+        cx.notify();
+    }
+
+    // -------------------------------------------------------- archive & repair
+
+    pub(crate) fn export_archive(&mut self, cx: &mut Context<Self>) {
+        let json = match self.db.export_archive_json() {
+            Ok(json) => json,
+            Err(err) => {
+                self.flash(format!("Could not build archive: {err}"), cx);
+                cx.notify();
+                return;
+            }
+        };
+        let dir = self.db.exports_dir();
+        let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let write_result = std::fs::create_dir_all(&dir).and_then(|_| {
+            let mut name = format!("lattice-archive-{stamp}.json");
+            let mut suffix = 1;
+            while dir.join(&name).exists() {
+                name = format!("lattice-archive-{stamp}-{suffix}.json");
+                suffix += 1;
+            }
+            std::fs::write(dir.join(&name), json.as_bytes())?;
+            Ok(name)
+        });
+        match write_result {
+            Ok(name) => self.flash(
+                format!("Archive exported · exports/{name} · {}", crate::files::fmt_size(json.len() as u64)),
+                cx,
+            ),
+            Err(err) => self.flash(format!("Could not write archive: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn import_latest_archive(&mut self, cx: &mut Context<Self>) {
+        let dir = self.db.exports_dir();
+        let latest = std::fs::read_dir(&dir).ok().and_then(|entries| {
+            let mut names: Vec<String> = entries
+                .flatten()
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .filter(|name| name.starts_with("lattice-archive-") && name.ends_with(".json"))
+                .collect();
+            names.sort();
+            names.pop()
+        });
+        let Some(name) = latest else {
+            self.flash("No archive in exports/ — export one first", cx);
+            cx.notify();
+            return;
+        };
+        let path = dir.join(&name);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) => {
+                self.flash(format!("Could not read archive: {err}"), cx);
+                cx.notify();
+                return;
+            }
+        };
+        let account_id = self.account.as_ref().map(|a| a.id);
+        let _ = self.db.create_snapshot();
+        match self.db.import_archive_json(&text) {
+            Ok(rows) => {
+                self.refresh_snapshots();
+                self.account = account_id.and_then(|id| self.db.account_by_id(id).ok().flatten());
+                if self.account.is_none() {
+                    self.sign_out(cx);
+                    self.flash("Archive imported · sign in again", cx);
+                    return;
+                }
+                self.reload();
+                self.flash(format!("Archive imported · {rows} rows from {name}"), cx);
+            }
+            Err(err) => self.flash(format!("Could not import archive: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn repair_database(&mut self, cx: &mut Context<Self>) {
+        match self.db.repair_database() {
+            Ok(report) => {
+                self.refresh_snapshots();
+                self.reload();
+                self.flash(format!("Repaired · {report}"), cx);
+            }
+            Err(err) => self.flash(format!("Repair failed: {err}"), cx),
         }
         cx.notify();
     }
