@@ -17,6 +17,8 @@ use crate::bridge::{self, BridgeOp, BridgeRequest};
 use crate::text_input::EditState;
 use crate::update::{self, Update};
 
+actions!(lattice_shortcuts, [OpenCommandPalette]);
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Page {
     Overview,
@@ -407,6 +409,10 @@ pub(crate) struct Lattice {
     pub(crate) reminders: Vec<Reminder>,
     pub(crate) notifications: Vec<NotificationItem>,
     pub(crate) notifications_open: bool,
+    pub(crate) palette_open: bool,
+    pub(crate) palette_query: String,
+    pub(crate) palette_index: usize,
+    pub(crate) palette_focus: FocusHandle,
     pub(crate) category_form: Option<CategoryForm>,
     pub(crate) custom_statuses: Vec<CustomStatusDef>,
     pub(crate) status_form: Option<StatusForm>,
@@ -645,6 +651,10 @@ impl Lattice {
             reminders: Vec::new(),
             notifications: Vec::new(),
             notifications_open: false,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_index: 0,
+            palette_focus: cx.focus_handle(),
             category_form: None,
             custom_statuses: Vec::new(),
             status_form: None,
@@ -784,6 +794,7 @@ impl Lattice {
             editor_subtask_focus: cx.focus_handle(),
             editor_minutes_focus: cx.focus_handle(),
         };
+        cx.bind_keys([KeyBinding::new("ctrl-k", OpenCommandPalette, None)]);
         this.reload();
         this.check_reminders(cx);
         this.ensure_reminder_ticker(cx);
@@ -1037,10 +1048,59 @@ impl Lattice {
         cx.notify();
     }
 
+    pub(crate) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_some()
+            || self.habit_editor.is_some()
+            || self.mood_editor.is_some()
+            || self.category_form.is_some()
+            || self.status_form.is_some()
+            || self.avatar_crop.is_some()
+            || self.column_edit.is_some()
+            || self.column_move.is_some()
+        {
+            return;
+        }
+        self.palette_open = true;
+        self.palette_query.clear();
+        self.palette_index = 0;
+        self.palette_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_palette(&mut self, cx: &mut Context<Self>) {
+        self.palette_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn palette_move(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let count = self.palette_results().len();
+        if count == 0 {
+            self.palette_index = 0;
+        } else {
+            let current = self.palette_index.min(count - 1) as i32;
+            self.palette_index = (current + delta).rem_euclid(count as i32) as usize;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn palette_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let results = self.palette_results();
+        let Some(item) = results
+            .get(self.palette_index.min(results.len().saturating_sub(1)))
+            .cloned()
+        else {
+            return;
+        };
+        self.palette_open = false;
+        self.run_palette_action(item.action, window, cx);
+        cx.notify();
+    }
+
     pub(crate) fn go(&mut self, view: Page, cx: &mut Context<Self>) {
         self.view = view;
         self.picker = None;
         self.board_new_open = false;
+        self.palette_open = false;
         if view != Page::Habits {
             self.habit_calendar_picker_open = false;
         }

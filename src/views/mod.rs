@@ -18,6 +18,7 @@ pub(crate) mod mood;
 pub(crate) mod mood_edit;
 pub(crate) mod notifications;
 pub(crate) mod overview;
+pub(crate) mod palette;
 pub(crate) mod profile;
 pub(crate) mod reading;
 pub(crate) mod structure;

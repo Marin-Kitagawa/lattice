@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.15.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.16.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -29,6 +29,7 @@
 ## Contents
 
 - [The shape of the app](#the-shape-of-the-app)
+- [Command palette](#command-palette)
 - [One ledger, many memberships](#one-ledger-many-memberships)
 - [Quick start](#quick-start)
 - [The seventeen pages](#the-seventeen-pages)
@@ -80,6 +81,27 @@ draft, filter and timer; one `Database` owns SQLite.
   APIs with `curl`; WebDAV and plain folders remain available as a no-account fallback.
 - **Self-updating.** Lattice checks GitHub releases once a day and can download, replace and
   restart itself from the About page.
+
+---
+
+## Command palette
+
+<p align="center"><img src="assets/screenshots/palette.png" alt="Command palette searching for Walk across habits, tasks and commands" width="100%"></p>
+
+Press **`Ctrl+K`** anywhere (or click the command button in the top bar, beside the bell) to open
+one search box for the whole app.
+
+- **Empty query**: the command list — every page, every **New …** editor (task, habit, mood, link,
+  journey, status, category), skin toggle and notification center.
+- **Commands only**: start the query with `>` to search just pages and actions.
+- **Everything**: any other query fuzzy-searches commands plus live entities — tasks (Markdown
+  stripped), habits, reading lists and items, journeys and moments, moods, categories, projects,
+  profiles and workspaces. Multi-word queries match every word in any order; word starts and
+  contiguous runs score higher.
+- **Run**: `↑`/`↓` move the selection, `Enter` runs it, `Esc` or clicking the dimmed backdrop
+  closes. Running an entity opens it through the same mention path used by `@kind-id` chips.
+- **Never gets in the way**: if another editor or form is open, the palette stays closed until it
+  is dismissed. Opening it does not touch the page's search field.
 
 ---
 
@@ -152,7 +174,8 @@ Create more ledgers from **Begin a ledger** on the sign-in card. The session is 
 The window opens at 1464 × 944 logical pixels and is usable from 1380 × 880. Lattice lands on
 **Overview**; the left sidebar is navigation only, the right rail holds the account and org map.
 Long pages scroll;
-`Esc` closes any modal; `Ctrl/Cmd + V` pastes into token fields.
+`Esc` closes any modal; `Ctrl/Cmd + V` pastes into token fields; **`Ctrl+K`** opens the command
+palette.
 
 ---
 

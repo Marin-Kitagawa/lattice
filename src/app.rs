@@ -320,6 +320,9 @@ impl Lattice {
         if self.editor.is_some() {
             root = root.child(self.task_editor(window, cx));
         }
+        if self.palette_open {
+            root = root.child(self.palette_overlay(window, cx));
+        }
         if let Some(toast) = &self.toast {
             root = root.child(self.toast_view(toast.clone()));
         }
@@ -1480,6 +1483,7 @@ impl Lattice {
         };
 
         let row = row
+            .child(self.palette_button(cx))
             .child(self.notification_bell(cx))
             .child(search)
             .child(new_btn);
