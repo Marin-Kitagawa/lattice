@@ -26,24 +26,51 @@ fn main() {
         fonts::load(cx);
         let app = cx.new(Lattice::new);
         let palette_weak = app.downgrade();
-        cx.on_action(move |_: &state::OpenCommandPalette, cx| {
-            let weak = palette_weak.clone();
-            cx.defer(move |cx| {
-                if let Some(handle) = cx.active_window() {
-                    if let Some(window) = handle.downcast::<gpui_kit::base::Root>() {
-                        let weak = weak.clone();
-                        let _ = window.update(cx, move |_root, window, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                if this.palette_open {
-                                    this.close_palette(cx);
-                                } else {
-                                    this.open_palette(window, cx);
-                                }
-                            });
-                        });
-                    }
-                }
-            });
+        macro_rules! palette_action {
+            ($ty:ty, $body:expr) => {{
+                let weak = palette_weak.clone();
+                cx.on_action(move |_: &$ty, cx| {
+                    let weak = weak.clone();
+                    cx.defer(move |cx| {
+                        if let Some(handle) = cx.active_window() {
+                            if let Some(window) = handle.downcast::<gpui_kit::base::Root>() {
+                                let weak = weak.clone();
+                                let _ = window.update(cx, move |_root, window, cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        let handler: fn(
+                                            &mut Lattice,
+                                            &mut Window,
+                                            &mut Context<Lattice>,
+                                        ) = $body;
+                                        handler(this, window, cx);
+                                    });
+                                });
+                            }
+                        }
+                    });
+                });
+            }};
+        }
+        palette_action!(state::OpenCommandPalette, |this, window, cx| {
+            if this.palette_open {
+                this.close_palette(cx);
+            } else {
+                this.open_palette(window, cx);
+            }
+        });
+        palette_action!(state::OpenQuickCapture, |this, window, cx| {
+            if this.quick_capture_open {
+                this.close_quick_capture(cx);
+            } else {
+                this.open_quick_capture(window, cx);
+            }
+        });
+        palette_action!(state::ShowShortcuts, |this, window, cx| {
+            if this.shortcuts_open {
+                this.close_shortcuts(cx);
+            } else {
+                this.open_shortcuts(window, cx);
+            }
         });
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(1464.), px(944.)), cx)),

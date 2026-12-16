@@ -323,6 +323,12 @@ impl Lattice {
         if self.palette_open {
             root = root.child(self.palette_overlay(window, cx));
         }
+        if self.quick_capture_open {
+            root = root.child(self.quick_capture_overlay(window, cx));
+        }
+        if self.shortcuts_open {
+            root = root.child(self.shortcuts_overlay(window, cx));
+        }
         if let Some(toast) = &self.toast {
             root = root.child(self.toast_view(toast.clone()));
         }

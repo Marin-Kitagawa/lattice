@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.16.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.17.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -30,6 +30,7 @@
 
 - [The shape of the app](#the-shape-of-the-app)
 - [Command palette](#command-palette)
+- [Quick capture and shortcuts](#quick-capture-and-shortcuts)
 - [One ledger, many memberships](#one-ledger-many-memberships)
 - [Quick start](#quick-start)
 - [The seventeen pages](#the-seventeen-pages)
@@ -101,7 +102,34 @@ one search box for the whole app.
 - **Run**: `↑`/`↓` move the selection, `Enter` runs it, `Esc` or clicking the dimmed backdrop
   closes. Running an entity opens it through the same mention path used by `@kind-id` chips.
 - **Never gets in the way**: if another editor or form is open, the palette stays closed until it
-  is dismissed. Opening it does not touch the page's search field.
+  is dismissed. Opening it does not touch the page's search field. **Quick capture** and
+  **Keyboard shortcuts** are also commands in the palette.
+
+---
+
+## Quick capture and shortcuts
+
+<p align="center"><img src="assets/screenshots/quick-capture.png" alt="Quick capture overlay with live title, tag, priority and project chips" width="100%"></p>
+
+**`Ctrl+Shift+Space`** opens a compact capture box from any page (or run **Quick capture** from the
+palette). Type one line; the preview strips the grammar and shows the task that will be created:
+
+- Plain words become the task title.
+- `#tag` adds lower-cased tags to the new task.
+- `!p0` … `!p5` sets priority — critical, high, medium, low, someday or unset.
+- `@project` files the task under a matching project; `Deep Work` matches `@deep-work`,
+  `@deep_work` or `@deepwork`. Without a match, or without an `@project`, the task lands in the
+  current workspace's first project (usually Inbox).
+- `Enter` creates the task, closes the box, refreshes the page counts and shows a `Captured · #id`
+  toast (also recorded in the notification center). `Esc`, the backdrop or clicking outside closes
+  it and clears the line.
+
+<p align="center"><img src="assets/screenshots/shortcuts.png" alt="Keyboard shortcuts sheet with global, palette, capture and editor chords" width="100%"></p>
+
+**`F1`** or **`Ctrl+/`** opens the keyboard shortcut sheet, listing every chord in four groups:
+global overlays, command palette navigation, quick capture grammar and editor fields. `Esc`,
+`Enter`, `F1`, the close button or the backdrop dismisses it. Every shortcut is also reachable from
+the command palette.
 
 ---
 
@@ -175,7 +203,8 @@ The window opens at 1464 × 944 logical pixels and is usable from 1380 × 880. L
 **Overview**; the left sidebar is navigation only, the right rail holds the account and org map.
 Long pages scroll;
 `Esc` closes any modal; `Ctrl/Cmd + V` pastes into token fields; **`Ctrl+K`** opens the command
-palette.
+palette, **`Ctrl+Shift+Space`** opens quick capture and **`F1`** (or `Ctrl+/`) shows the shortcut
+sheet.
 
 ---
 

@@ -17,7 +17,7 @@ use crate::bridge::{self, BridgeOp, BridgeRequest};
 use crate::text_input::EditState;
 use crate::update::{self, Update};
 
-actions!(lattice_shortcuts, [OpenCommandPalette]);
+actions!(lattice_shortcuts, [OpenCommandPalette, OpenQuickCapture, ShowShortcuts]);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Page {
@@ -413,6 +413,11 @@ pub(crate) struct Lattice {
     pub(crate) palette_query: String,
     pub(crate) palette_index: usize,
     pub(crate) palette_focus: FocusHandle,
+    pub(crate) quick_capture_open: bool,
+    pub(crate) quick_capture_query: String,
+    pub(crate) quick_capture_focus: FocusHandle,
+    pub(crate) shortcuts_open: bool,
+    pub(crate) shortcuts_focus: FocusHandle,
     pub(crate) category_form: Option<CategoryForm>,
     pub(crate) custom_statuses: Vec<CustomStatusDef>,
     pub(crate) status_form: Option<StatusForm>,
@@ -655,6 +660,11 @@ impl Lattice {
             palette_query: String::new(),
             palette_index: 0,
             palette_focus: cx.focus_handle(),
+            quick_capture_open: false,
+            quick_capture_query: String::new(),
+            quick_capture_focus: cx.focus_handle(),
+            shortcuts_open: false,
+            shortcuts_focus: cx.focus_handle(),
             category_form: None,
             custom_statuses: Vec::new(),
             status_form: None,
@@ -794,7 +804,12 @@ impl Lattice {
             editor_subtask_focus: cx.focus_handle(),
             editor_minutes_focus: cx.focus_handle(),
         };
-        cx.bind_keys([KeyBinding::new("ctrl-k", OpenCommandPalette, None)]);
+        cx.bind_keys([
+            KeyBinding::new("ctrl-k", OpenCommandPalette, None),
+            KeyBinding::new("ctrl-shift-space", OpenQuickCapture, None),
+            KeyBinding::new("f1", ShowShortcuts, None),
+            KeyBinding::new("ctrl-/", ShowShortcuts, None),
+        ]);
         this.reload();
         this.check_reminders(cx);
         this.ensure_reminder_ticker(cx);
@@ -1048,8 +1063,8 @@ impl Lattice {
         cx.notify();
     }
 
-    pub(crate) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editor.is_some()
+    fn overlay_blocked(&self) -> bool {
+        self.editor.is_some()
             || self.habit_editor.is_some()
             || self.mood_editor.is_some()
             || self.category_form.is_some()
@@ -1057,7 +1072,10 @@ impl Lattice {
             || self.avatar_crop.is_some()
             || self.column_edit.is_some()
             || self.column_move.is_some()
-        {
+    }
+
+    pub(crate) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay_blocked() || self.quick_capture_open || self.shortcuts_open {
             return;
         }
         self.palette_open = true;
@@ -1069,6 +1087,83 @@ impl Lattice {
 
     pub(crate) fn close_palette(&mut self, cx: &mut Context<Self>) {
         self.palette_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn open_quick_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay_blocked() || self.palette_open || self.shortcuts_open {
+            return;
+        }
+        self.quick_capture_open = true;
+        self.quick_capture_query.clear();
+        self.quick_capture_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_quick_capture(&mut self, cx: &mut Context<Self>) {
+        self.quick_capture_open = false;
+        self.quick_capture_query.clear();
+        cx.notify();
+    }
+
+    pub(crate) fn quick_capture_submit(&mut self, cx: &mut Context<Self>) {
+        let raw = self.quick_capture_query.trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let Some(parsed) = crate::views::quick_capture::parse_quick_capture(&raw, &self.projects)
+        else {
+            self.flash(
+                "Add a title — #tags, !p1 and @project are optional".to_string(),
+                cx,
+            );
+            return;
+        };
+        let projects: Vec<i64> = if !parsed.project_ids.is_empty() {
+            parsed.project_ids.clone()
+        } else {
+            self.workspace_projects()
+                .first()
+                .map(|p| p.id)
+                .or_else(|| self.profile_projects().first().map(|p| p.id))
+                .map(|id| vec![id])
+                .unwrap_or_default()
+        };
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        match self.db.insert_task(
+            account,
+            None,
+            &projects,
+            &parsed.title,
+            parsed.priority,
+            &parsed.tags,
+        ) {
+            Ok(id) => {
+                self.quick_capture_query.clear();
+                self.quick_capture_open = false;
+                self.reload();
+                self.flash(format!("Captured · #{id}"), cx);
+            }
+            Err(err) => self.flash(format!("Could not capture: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn open_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay_blocked() {
+            return;
+        }
+        self.palette_open = false;
+        self.quick_capture_open = false;
+        self.shortcuts_open = true;
+        self.shortcuts_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_shortcuts(&mut self, cx: &mut Context<Self>) {
+        self.shortcuts_open = false;
         cx.notify();
     }
 

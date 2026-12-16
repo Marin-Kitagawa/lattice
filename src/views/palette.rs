@@ -22,6 +22,8 @@ pub(crate) enum PaletteAction {
     NewCategory,
     ToggleSkin,
     Notifications,
+    QuickCapture,
+    Shortcuts,
     Mention { kind: &'static str, id: i64 },
 }
 
@@ -208,6 +210,20 @@ impl Lattice {
             action: PaletteAction::ToggleSkin,
         });
         let unread = self.unread_notifications();
+        items.push(PaletteItem {
+            label: "Quick capture".to_string(),
+            hint: "Capture a task from anywhere · Ctrl+Shift+Space".to_string(),
+            group: "Actions",
+            icon: "pencil",
+            action: PaletteAction::QuickCapture,
+        });
+        items.push(PaletteItem {
+            label: "Keyboard shortcuts".to_string(),
+            hint: "Show every shortcut in one place · F1 / Ctrl+/".to_string(),
+            group: "Actions",
+            icon: "command",
+            action: PaletteAction::Shortcuts,
+        });
         items.push(PaletteItem {
             label: "Open notifications".to_string(),
             hint: if unread > 0 {
@@ -416,6 +432,8 @@ impl Lattice {
             PaletteAction::NewCategory => self.open_category_form(None, window, cx),
             PaletteAction::ToggleSkin => self.toggle_skin(cx),
             PaletteAction::Notifications => self.open_notifications(cx),
+            PaletteAction::QuickCapture => self.open_quick_capture(window, cx),
+            PaletteAction::Shortcuts => self.open_shortcuts(window, cx),
             PaletteAction::Mention { kind, id } => self.open_mention(kind, id, window, cx),
         }
     }
