@@ -3514,6 +3514,14 @@ impl Database {
             .unwrap_or_else(|| PathBuf::from("backups"))
     }
 
+    /// Where CSV exports are written, beside the database and backups.
+    pub fn exports_dir(&self) -> PathBuf {
+        self.path
+            .parent()
+            .map(|p| p.join("exports"))
+            .unwrap_or_else(|| PathBuf::from("exports"))
+    }
+
     /// A complete SQLite snapshot, written with `VACUUM INTO` so it is consistent
     /// while the app keeps running.
     pub fn create_snapshot(&self) -> Result<Snapshot> {

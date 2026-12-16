@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.18.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.19.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -808,6 +808,20 @@ ticked boolean / checklist — using the same `habit_day_ratio` the Habits page 
   left and a LESS → MORE legend on the right.
 - The header counts perfect days and the average across days with any progress, so untracked days
   never drag the number down; no habits or logs simply renders an empty grid.
+
+### Export as CSV
+
+**EXPORT CSV** in the Insights header (or the **Export insights CSV** command in the palette) writes
+`exports/lattice-insights-YYYYMMDD-HHMMSS.csv` beside the database, copies the same text to the
+clipboard, and confirms both in a toast.
+
+- CRLF line endings and standard CSV quoting (quotes doubled) keep commas, quotes and newlines in
+  habit names, custom statuses and mood notes intact in any spreadsheet.
+- Sections: timestamp and account; metrics (task totals, settled ratio, habits today, 30-day mood
+  average, week rhythm, check-in days); every status and its count; each top-level habit with mode,
+  target, 7-day completion and days kept; and the last 30 days of moods with scores and notes.
+- Repeated exports within one second get a numeric suffix so nothing overwrites; an unwritable
+  folder reports an error toast instead of crashing.
 
 ---
 

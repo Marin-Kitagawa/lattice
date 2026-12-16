@@ -24,6 +24,7 @@ pub(crate) enum PaletteAction {
     Notifications,
     QuickCapture,
     Shortcuts,
+    ExportInsights,
     Mention { kind: &'static str, id: i64 },
 }
 
@@ -223,6 +224,13 @@ impl Lattice {
             group: "Actions",
             icon: "command",
             action: PaletteAction::Shortcuts,
+        });
+        items.push(PaletteItem {
+            label: "Export insights CSV".to_string(),
+            hint: "Save a timestamped CSV to exports/ and copy it to the clipboard".to_string(),
+            group: "Actions",
+            icon: "book",
+            action: PaletteAction::ExportInsights,
         });
         items.push(PaletteItem {
             label: "Open notifications".to_string(),
@@ -434,6 +442,7 @@ impl Lattice {
             PaletteAction::Notifications => self.open_notifications(cx),
             PaletteAction::QuickCapture => self.open_quick_capture(window, cx),
             PaletteAction::Shortcuts => self.open_shortcuts(window, cx),
+            PaletteAction::ExportInsights => self.export_insights_csv(cx),
             PaletteAction::Mention { kind, id } => self.open_mention(kind, id, window, cx),
         }
     }

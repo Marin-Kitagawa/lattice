@@ -56,11 +56,46 @@ impl Lattice {
                         .line_height(px(if brass { 38. } else { 33. })),
                     ),
             )
-            .child(self.mono(
-                format!("{} DAYS TRACKED", 30),
-                if brass { 8. } else { 9. },
-                c(pal.text_3),
-            ));
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .px(px(10.))
+                            .py(px(6.))
+                            .rounded(px(if brass { 1. } else { 8. }))
+                            .border_1()
+                            .border_color(c(pal.line))
+                            .bg(c(pal.surface))
+                            .cursor_pointer()
+                            .hover(move |s| {
+                                s.border_color(c(pal.accent)).bg(a(pal.accent, 0.08))
+                            })
+                            .child(crate::icons::icon("book", 12.0, c(pal.accent)))
+                            .child(self.mono(
+                                "EXPORT CSV",
+                                if brass { 6.6 } else { 7.4 },
+                                c(pal.text_2),
+                            ))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.export_insights_csv(cx);
+                                }),
+                            ),
+                    )
+                    .child(self.mono(
+                        format!("{} DAYS TRACKED", 30),
+                        if brass { 8. } else { 9. },
+                        c(pal.text_3),
+                    )),
+            );
 
         // stat tiles
         let mut tiles = div().flex().gap(px(if brass { 10. } else { 12. }));
