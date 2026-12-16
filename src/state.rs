@@ -303,6 +303,8 @@ pub(crate) struct TaskEditor {
     pub repeat_anchor: String,
     pub due_date: String,
     pub start_date: String,
+    pub snooze_until: String,
+    pub blocked_by: Vec<i64>,
     pub reminders: Vec<TaskReminderDraft>,
     pub error: Option<String>,
 }
@@ -2024,9 +2026,65 @@ impl Lattice {
         cx.notify();
     }
 
+    /// Toggle one blocker on the open task editor draft, refusing self and
+    /// dependency cycles.
+    pub(crate) fn toggle_editor_dependency(&mut self, candidate: i64, cx: &mut Context<Self>) {
+        let Some(task_id) = self.editor.as_ref().and_then(|editor| editor.id) else {
+            return;
+        };
+        if candidate == task_id {
+            return;
+        }
+        let already = self
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.blocked_by.contains(&candidate));
+        if already {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.blocked_by.retain(|id| *id != candidate);
+            }
+            cx.notify();
+            return;
+        }
+        let mut edges: Vec<(i64, i64)> = Vec::new();
+        for task in &self.tasks {
+            if task.id == task_id {
+                continue;
+            }
+            for blocker in &task.blocked_by {
+                edges.push((task.id, *blocker));
+            }
+        }
+        if let Some(editor) = self.editor.as_ref() {
+            for blocker in &editor.blocked_by {
+                edges.push((task_id, *blocker));
+            }
+        }
+        if crate::views::planning::would_create_cycle(task_id, candidate, &edges) {
+            self.flash("That dependency would create a loop", cx);
+            return;
+        }
+        if let Some(editor) = self.editor.as_mut() {
+            editor.blocked_by.push(candidate);
+        }
+        cx.notify();
+    }
+
+    /// Open settled count of tasks: how many blockers are still open.
+    pub(crate) fn open_blocker_count(&self, task: &TaskItem) -> usize {
+        task.blocked_by
+            .iter()
+            .filter(|blocker| {
+                self.tasks
+                    .iter()
+                    .any(|other| other.id == **blocker && !other.status.settled())
+            })
+            .count()
+    }
+
     /// Open tasks with a due date in the past, today or the next seven days,
-    /// not yet started (start date in the future) and not settled. Overdue
-    /// first, then soonest due date, then manual order.
+    /// not yet started (start date in the future), not snoozed and not settled.
+    /// Overdue first, then soonest due date, then manual order.
     pub(crate) fn agenda_tasks(&self) -> Vec<TaskItem> {
         let today = Local::now().date_naive();
         let today_str = today.format("%Y-%m-%d").to_string();
@@ -2038,6 +2096,7 @@ impl Lattice {
                 !task.status.settled()
                     && !task.due_date.trim().is_empty()
                     && task.due_date.as_str() <= horizon.as_str()
+                    && !crate::views::planning::is_snoozed(&task.snooze_until, today)
                     && (task.start_date.trim().is_empty()
                         || task.start_date.as_str() <= today_str.as_str())
             })
@@ -2088,6 +2147,8 @@ impl Lattice {
             repeat_anchor: task.repeat_anchor,
             due_date: task.due_date,
             start_date: task.start_date,
+            snooze_until: task.snooze_until,
+            blocked_by: task.blocked_by,
             reminders: reminder_drafts,
             error: None,
         });
@@ -2138,6 +2199,8 @@ impl Lattice {
             repeat_anchor: String::new(),
             due_date: String::new(),
             start_date: String::new(),
+            snooze_until: String::new(),
+            blocked_by: Vec::new(),
             reminders: Vec::new(),
             error: None,
         });
@@ -2173,6 +2236,10 @@ impl Lattice {
         let repeat_days = editor.repeat_days;
         let due_date = editor.due_date.trim().to_string();
         let start_date = editor.start_date.trim().to_string();
+        let snooze_until = editor.snooze_until.trim().to_string();
+        let mut blocked_by = editor.blocked_by.clone();
+        blocked_by.sort();
+        blocked_by.dedup();
         if let Err(message) = crate::views::planning::validate_plan_dates(&due_date, &start_date) {
             if let Some(editor) = self.editor.as_mut() {
                 editor.error = Some(message.to_string());
@@ -2262,6 +2329,14 @@ impl Lattice {
         }
         if let Err(err) = self.db.set_task_planning(id, &due_date, &start_date) {
             self.flash(format!("Could not save dates: {err}"), cx);
+            return;
+        }
+        if let Err(err) = self.db.set_task_snooze(id, &snooze_until) {
+            self.flash(format!("Could not save snooze: {err}"), cx);
+            return;
+        }
+        if let Err(err) = self.db.set_task_dependencies(id, &blocked_by) {
+            self.flash(format!("Could not save dependencies: {err}"), cx);
             return;
         }
         if let Err(err) = self

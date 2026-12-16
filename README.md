@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.22.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.23.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -617,6 +617,24 @@ snapshot restore and travel with tasks to Trash and back through the serialized 
   overdue and due-within-7-day tasks, and `New dated task` opens the task editor.
 - Quick capture parses `due:` and `start:` tokens into the same fields (shown as live `DUE` and
   `START` preview chips).
+
+### Snooze and dependencies
+
+<p align="center"><img src="assets/screenshots/task-dependencies.png" alt="Today task rows and agenda showing due badges, BLOCKED counters and snoozed tasks hidden from the agenda" width="100%"></p>
+
+- **Snooze.** The PLANNING row has `SNOOZE 1D`, `SNOOZE 3D` and `CLEAR SNOOZE` chips. A snoozed
+  task is hidden from the Today agenda while its stored `snooze_until` date is in the future
+  (`is_snoozed`), then returns on the day itself. Snoozed rows outside the agenda carry a
+  `SNOOZED` label, and the editor shows `SNOOZED UNTIL <date>`.
+- **Dependencies.** Every saved task gets a **DEPENDS ON** section listing other open tasks (and
+  already-chosen blockers). Toggling a chip records that this task is blocked by the other in the
+  `task_dependencies` link table. Self-dependencies, direct loops and indirect loops are refused
+  with a toast (`would_create_cycle` walks the dependency graph); a diamond is fine.
+- Task rows count still-open blockers and show `BLOCKED · N` beside the due chip. Settled blockers
+  stop counting immediately. Dependencies and snooze survive snapshots and Trash snapshots keep
+  the same fields through `TaskNode`.
+- Quick tests cover snooze date rollover across month/year/leap boundaries, future-only snoozing
+  and cycle detection on chains, diamonds and self edges.
 
 ---
 

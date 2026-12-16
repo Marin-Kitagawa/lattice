@@ -318,6 +318,33 @@ impl Lattice {
                 ));
             meta = meta.child(due_chip);
         }
+        let open_blockers = self.open_blocker_count(task);
+        if open_blockers > 0 {
+            meta = meta.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(3.))
+                    .child(icons::icon("ban", 8.0, c(pal.plum)))
+                    .child(self.mono(
+                        format!(
+                            "BLOCKED · {open_blockers}"
+                        ),
+                        if brass { 6.4 } else { 7.2 },
+                        c(pal.plum),
+                    )),
+            );
+        }
+        if crate::views::planning::is_snoozed(
+            &task.snooze_until,
+            chrono::Local::now().date_naive(),
+        ) {
+            meta = meta.child(self.mono(
+                "SNOOZED",
+                if brass { 6.4 } else { 7.2 },
+                c(pal.text_3),
+            ));
+        }
 
         let pc = priority_color(&pal, task.priority);
         let priority_chip = div()

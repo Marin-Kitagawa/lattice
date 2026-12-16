@@ -16,7 +16,7 @@ impl Lattice {
             return div().into_any_element();
         }
 
-        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, _preview, pinned, category_id, repeat, repeat_interval, repeat_days, repeat_anchor, subtask, minutes, error, due_date, start_date) = {
+        let (id_opt, title, description, notes, status, priority, project_ids, tags, new_tags, tags_open, _preview, pinned, category_id, repeat, repeat_interval, repeat_days, repeat_anchor, subtask, minutes, error, due_date, start_date, snooze_until, blocked_by) = {
             let e = self.editor.as_ref().unwrap();
             (
                 e.id,
@@ -41,6 +41,8 @@ impl Lattice {
                 e.error.clone(),
                 e.due_date.clone(),
                 e.start_date.clone(),
+                e.snooze_until.clone(),
+                e.blocked_by.clone(),
             )
         };
         let total = id_opt.map(|id| self.time_for_task(id)).unwrap_or(0);
@@ -601,6 +603,42 @@ impl Lattice {
                     })),
             );
         }
+        chip_row = chip_row.child(div().w(px(8.)).h(px(1.)).bg(a(pal.line, 0.8)));
+        for (label, days, tone) in [
+            ("SNOOZE 1D", 1, c(pal.plum)),
+            ("SNOOZE 3D", 3, c(pal.plum)),
+            ("CLEAR SNOOZE", 0, c(pal.text_3)),
+        ] {
+            let value = if days > 0 { date_iso(days) } else { String::new() };
+            chip_row = chip_row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(22.))
+                    .px(px(8.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(c(pal.line_2))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.plum, 0.1)).border_color(c(pal.plum)))
+                    .child(self.mono(label, if brass { 5.8 } else { 6.6 }, tone))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = this.editor.as_mut() {
+                            editor.snooze_until = value.clone();
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        let snoozed_now =
+            crate::views::planning::is_snoozed(&snooze_until, today_date);
+        if snoozed_now {
+            plan_row = plan_row.child(self.mono(
+                format!("SNOOZED UNTIL {}", snooze_until),
+                if brass { 6.2 } else { 7.0 },
+                c(pal.plum),
+            ));
+        }
         body = body.child(self.ed_section(
             "PLANNING",
             div()
@@ -615,6 +653,93 @@ impl Lattice {
                     c(pal.text_3),
                 )),
         ));
+
+        // dependencies: blockers that should finish first
+        let mut dep_block = div().flex().flex_col().gap(px(6.));
+        if let Some(task_id) = id_opt {
+            let mut dep_row = div().flex().flex_wrap().gap(px(5.));
+            let candidates: Vec<(i64, String, bool)> = self
+                .tasks
+                .iter()
+                .filter(|task| {
+                    task.id != task_id
+                        && (!task.status.settled() || blocked_by.contains(&task.id))
+                })
+                .take(28)
+                .map(|task| {
+                    let clean = crate::views::markdown::strip_markdown_inline(&task.title);
+                    let mut label: String = clean.trim().chars().take(26).collect();
+                    if clean.trim().chars().count() > 26 {
+                        label.push('…');
+                    }
+                    (task.id, label, blocked_by.contains(&task.id))
+                })
+                .collect();
+            for (candidate, label, chosen) in candidates {
+                dep_row = dep_row.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .rounded(px(if brass { 0. } else { 999. }))
+                        .border_1()
+                        .border_color(if chosen {
+                            c(pal.accent)
+                        } else {
+                            a(pal.line_2, 0.9)
+                        })
+                        .bg(if chosen {
+                            a(pal.accent, 0.10)
+                        } else {
+                            a(0x000000, 0.0)
+                        })
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.accent, 0.08)))
+                        .child(icons::icon(
+                            if chosen { "check" } else { "plus" },
+                            8.0,
+                            if chosen { c(pal.accent) } else { c(pal.text_3) },
+                        ))
+                        .child(self.t(
+                            label,
+                            if brass { 10.2 } else { 10.8 },
+                            if chosen { c(pal.text) } else { c(pal.text_2) },
+                        ))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                this.toggle_editor_dependency(candidate, cx)
+                            }),
+                        ),
+                );
+            }
+            dep_block = dep_block
+                .child(dep_row)
+                .child(self.mono(
+                    "BLOCKED TASKS SHOW A BADGE ON THE ROW · LOOPS ARE REFUSED",
+                    if brass { 6.0 } else { 6.8 },
+                    c(pal.text_3),
+                ));
+            if self.tasks.iter().all(|task| {
+                task.id == task_id
+                    || (task.status.settled() && !blocked_by.contains(&task.id))
+            }) {
+                dep_block = dep_block.child(self.mono(
+                    "NO OTHER OPEN TASKS TO DEPEND ON YET",
+                    if brass { 6.2 } else { 7.0 },
+                    c(pal.text_3),
+                ));
+            }
+        } else {
+            dep_block = dep_block.child(self.mono(
+                "SAVE THE TASK FIRST TO ADD DEPENDENCIES",
+                if brass { 6.2 } else { 7.0 },
+                c(pal.text_3),
+            ));
+        }
+        body = body.child(self.ed_section("DEPENDS ON", dep_block));
 
         // reminders: multiple dated moments per task
         let mut reminder_rows = div().flex().flex_col().gap(px(6.));

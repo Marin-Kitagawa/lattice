@@ -108,10 +108,55 @@ pub(crate) fn start_note(start: &str, today: NaiveDate) -> Option<String> {
     })
 }
 
+/// Snooze a task for `days` days: it disappears from the agenda through that
+/// many days and returns once the stored date arrives.
+pub(crate) fn snooze_until(today: NaiveDate, days: i64) -> String {
+    (today + Duration::days(days.max(1)))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+pub(crate) fn is_snoozed(snooze: &str, today: NaiveDate) -> bool {
+    match parse_iso_date(snooze) {
+        Some(date) => date > today,
+        None => false,
+    }
+}
+
+/// True when adding `task -> depends_on` (task is blocked by depends_on)
+/// would close a loop, i.e. `depends_on` already transitively depends on `task`.
+pub(crate) fn would_create_cycle(
+    task: i64,
+    depends_on: i64,
+    edges: &[(i64, i64)],
+) -> bool {
+    if task == depends_on {
+        return true;
+    }
+    let mut stack = vec![depends_on];
+    let mut seen = Vec::new();
+    while let Some(current) = stack.pop() {
+        if current == task {
+            return true;
+        }
+        if seen.contains(&current) {
+            continue;
+        }
+        seen.push(current);
+        for (from, to) in edges {
+            if *from == current && !seen.contains(to) {
+                stack.push(*to);
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        due_badge, parse_iso_date, resolve_date_token, start_note, validate_plan_dates, DueTone,
+        due_badge, is_snoozed, parse_iso_date, resolve_date_token, snooze_until, start_note,
+        validate_plan_dates, would_create_cycle, DueTone,
     };
     use chrono::NaiveDate;
 
@@ -202,5 +247,79 @@ mod tests {
         assert_eq!(start_note("2026-12-17", today).as_deref(), Some("Starts tomorrow"));
         assert_eq!(start_note("2026-12-19", today).as_deref(), Some("Starts in 3 days"));
         assert_eq!(start_note("", today), None);
+    }
+}
+
+#[cfg(test)]
+mod cycle_tests {
+    use super::would_create_cycle;
+
+    #[test]
+    fn self_dependency_is_a_cycle() {
+        assert!(would_create_cycle(1, 1, &[]));
+    }
+
+    #[test]
+    fn direct_and_indirect_cycles_are_detected() {
+        // 2 already depends on 1; adding 1 -> 2 would loop.
+        let edges = vec![(2, 1)];
+        assert!(would_create_cycle(1, 2, &edges));
+        // 3 -> 2 -> 1; adding 1 -> 3 loops, adding 3 -> 2 is fine.
+        let chain = vec![(3, 2), (2, 1)];
+        assert!(would_create_cycle(1, 3, &chain));
+        assert!(!would_create_cycle(3, 1, &chain));
+    }
+
+    #[test]
+    fn unrelated_and_one_way_edges_are_allowed() {
+        let edges = vec![(4, 2), (2, 9)];
+        // 4 depends on 9 through 2, so making 9 depend on 4 closes the loop;
+        // making 1 depend on 4 or 4 depend on 9 stays acyclic.
+        assert!(!would_create_cycle(1, 4, &edges));
+        assert!(!would_create_cycle(4, 9, &edges));
+        assert!(would_create_cycle(9, 4, &edges));
+    }
+
+    #[test]
+    fn diamond_graphs_terminate() {
+        let edges = vec![(2, 3), (2, 4), (3, 5), (4, 5), (5, 6)];
+        assert!(!would_create_cycle(2, 6, &edges));
+        assert!(would_create_cycle(6, 2, &edges));
+        assert!(would_create_cycle(5, 2, &edges));
+    }
+}
+
+#[cfg(test)]
+mod snooze_tests {
+    use super::{is_snoozed, snooze_until};
+    use chrono::NaiveDate;
+
+    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn snooze_until_is_at_least_one_day_forward() {
+        let today = day(2026, 12, 16);
+        assert_eq!(snooze_until(today, 1), "2026-12-17");
+        assert_eq!(snooze_until(today, 3), "2026-12-19");
+        assert_eq!(snooze_until(today, 0), "2026-12-17");
+        assert_eq!(snooze_until(today, -5), "2026-12-17");
+    }
+
+    #[test]
+    fn snooze_crosses_month_and_year_boundaries() {
+        assert_eq!(snooze_until(day(2026, 12, 31), 1), "2027-01-01");
+        assert_eq!(snooze_until(day(2028, 2, 28), 1), "2028-02-29");
+    }
+
+    #[test]
+    fn is_snoozed_only_while_the_date_is_in_the_future() {
+        let today = day(2026, 12, 16);
+        assert!(is_snoozed("2026-12-17", today));
+        assert!(!is_snoozed("2026-12-16", today));
+        assert!(!is_snoozed("2026-12-15", today));
+        assert!(!is_snoozed("", today));
+        assert!(!is_snoozed("not-a-date", today));
     }
 }
