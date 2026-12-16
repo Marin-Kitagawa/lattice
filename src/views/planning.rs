@@ -155,8 +155,7 @@ pub(crate) fn would_create_cycle(
 #[cfg(test)]
 mod tests {
     use super::{
-        due_badge, is_snoozed, parse_iso_date, resolve_date_token, snooze_until, start_note,
-        validate_plan_dates, would_create_cycle, DueTone,
+        due_badge, parse_iso_date, resolve_date_token, start_note, validate_plan_dates, DueTone,
     };
     use chrono::NaiveDate;
 
