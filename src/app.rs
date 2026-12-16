@@ -1318,9 +1318,10 @@ impl Lattice {
                 )
                 .child(self.t(
                     format!(
-                        "{} {}",
+                        "{} {} {}",
                         anchor_date.format("%-d"),
-                        anchor_date.format("%B")
+                        anchor_date.format("%B"),
+                        anchor_date.format("%Y")
                     ),
                     11.5,
                     c(pal.text_2),

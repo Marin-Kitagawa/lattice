@@ -309,11 +309,18 @@ impl Lattice {
         } else {
             format!("{week} WK{} BACK", if week == 1 { "" } else { "S" })
         };
+        let week_end = anchor - chrono::Duration::days(week * 7);
+        let week_year = week_end.format("%Y").to_string();
         let nav = div()
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(7.))
             .child(older_btn)
+            .child(self.mono(
+                week_year,
+                if brass { 7.2 } else { 8.2 },
+                c(pal.accent),
+            ))
             .child(self.mono(
                 range_label,
                 if brass { 6.5 } else { 7.5 },
