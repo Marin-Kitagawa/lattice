@@ -27,6 +27,10 @@ pub(crate) enum PaletteAction {
     ExportInsights,
     NewFromTemplate(String),
     ApplyView(i64),
+    SkipHabit(i64),
+    PauseHabits,
+    ResumeHabits,
+    ExportMoodCsv,
     Mention { kind: &'static str, id: i64 },
 }
 
@@ -146,6 +150,51 @@ impl Lattice {
                 action: PaletteAction::Page(page),
             });
         }
+        let today_key = chrono::Local::now().format("%Y-%m-%d").to_string();
+        for habit in self.root_habits() {
+            let skipped = self.habit_skips.contains(&(habit.id, today_key.clone()));
+            let paused = self.habit_exempt(habit.id, &today_key);
+            items.push(PaletteItem {
+                label: format!(
+                    "{} today · {}",
+                    if skipped {
+                        "Unskip"
+                    } else if paused {
+                        "Paused"
+                    } else {
+                        "Skip"
+                    },
+                    habit.name
+                ),
+                hint: "Exempt this habit day from streaks, averages and heatmaps".to_string(),
+                group: "Wellbeing",
+                icon: "heart",
+                action: PaletteAction::SkipHabit(habit.id),
+            });
+        }
+        items.push(PaletteItem {
+            label: "Pause habit tracking · 7 days".to_string(),
+            hint: "Account-wide pause; exempt days count as kept".to_string(),
+            group: "Wellbeing",
+            icon: "heart",
+            action: PaletteAction::PauseHabits,
+        });
+        if !self.pauses.is_empty() {
+            items.push(PaletteItem {
+                label: "Resume habit tracking".to_string(),
+                hint: format!("Clear {} active pause range(s)", self.pauses.len()),
+                group: "Wellbeing",
+                icon: "heart",
+                action: PaletteAction::ResumeHabits,
+            });
+        }
+        items.push(PaletteItem {
+            label: "Export mood journal CSV".to_string(),
+            hint: "All moods with #tags, scores and notes to exports/ and clipboard".to_string(),
+            group: "Wellbeing",
+            icon: "smile",
+            action: PaletteAction::ExportMoodCsv,
+        });
         for view in &self.saved_views {
             items.push(PaletteItem {
                 label: format!("Open smart list · {}", view.name),
@@ -526,6 +575,10 @@ impl Lattice {
                 self.open_template_editor(&name, window, cx)
             }
             PaletteAction::ApplyView(id) => self.apply_saved_view(id, cx),
+            PaletteAction::SkipHabit(id) => self.toggle_habit_skip_today(id, cx),
+            PaletteAction::PauseHabits => self.pause_habits(7, cx),
+            PaletteAction::ResumeHabits => self.resume_habits(cx),
+            PaletteAction::ExportMoodCsv => self.export_mood_journal_csv(cx),
             PaletteAction::Mention { kind, id } => self.open_mention(kind, id, window, cx),
         }
     }

@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.26.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.27.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -37,6 +37,7 @@
 - [Tasks, in full](#tasks-in-full)
 - [The board](#the-board)
 - [Habits](#habits)
+- [Wellbeing](#wellbeing)
 - [Mood](#mood)
 - [Reading list](#reading-list)
 - [Journeys](#journeys)
@@ -854,6 +855,32 @@ messages - is also collected in a notification log. A bell button sits in the to
   the panel was open.
 - **Toasts still behave normally.** The brief bottom toast still appears and fades after a couple of
   seconds exactly as before; the notification center is an additional durable log, not a replacement.
+
+---
+
+## Wellbeing
+
+<p align="center"><img src="assets/screenshots/wellbeing.png" alt="Command palette showing wellbeing commands: pause habit tracking and export mood journal" width="100%"></p>
+
+**Flexible habit schedules, skips and pauses.** The Habits editor adds a **GRACE** row (0–3 days).
+Grace affects the weekly completion rate: up to N lowest days of the week are forgiven
+(`grace_average`), while at least one day always remains in the average. Grace is stored on the
+habit as `grace_days`.
+
+- **Skip today** is available from the command palette for every top-level habit; toggling it
+  writes or removes a row in `habit_skips`. The palette labels the current state (`Skip`,
+  `Unskip` or `Paused`).
+- **Pause habit tracking · 7 days** stores an account-wide range in `wellbeing_pauses`; clear it
+  with **Resume habit tracking** (which appears while a pause exists). Exempt days — skipped or
+  inside any pause — are treated as kept by the same `habit_day_ratio` used everywhere, so
+  streaks, weekly rhythm, averages and the heatmap do not punish a planned rest or vacation.
+
+**Mood journal tags and export.** Any `#tag` written in a mood note becomes a journal tag:
+tags are lower-cased, deduplicated, sorted, and may contain letters, digits, `_` or `-` (Unicode
+included). **Export mood journal CSV** writes `exports/lattice-mood-journal-YYYYMMDD-HHMMSS.csv`
+with `Day, Timestamp, Mood, Score, Tags, Note` columns (all moods, oldest first), copies the CSV
+to the clipboard and confirms the entry count in a toast. Notes keep commas, quotes and newlines
+through the same RFC-style CSV escaping as Insights exports.
 
 ---
 

@@ -36,6 +36,7 @@ pub(crate) mod task_details;
 pub(crate) mod tasks;
 pub(crate) mod today;
 pub(crate) mod trash;
+pub(crate) mod wellbeing;
 
 use gpui_kit::prelude::*;
 use crate::app::group_color;

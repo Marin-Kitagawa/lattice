@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::model::{
     Account, Attachment, Category, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, NotificationItem,
     Profile, Project, ReadingItem, ReadingList, Reminder, Snapshot, Status, TaskItem, TaskPriority,
-    SavedView, TaskTemplate, TimeEntry, CustomStatusDef,
+    HabitPause, SavedView, TaskTemplate, TimeEntry, CustomStatusDef,
     TrashItem, TrashKind, Workspace,
 };
 
@@ -152,7 +152,8 @@ CREATE TABLE IF NOT EXISTS habits (
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     mode        TEXT NOT NULL DEFAULT 'quantity',
     parent_id   INTEGER REFERENCES habits(id) ON DELETE CASCADE,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    grace_days  INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS habit_logs (
@@ -328,6 +329,19 @@ CREATE TABLE IF NOT EXISTS saved_views (
     created_at  TEXT NOT NULL,
     UNIQUE(account_id, name)
 );
+CREATE TABLE IF NOT EXISTS habit_skips (
+    habit_id    INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    day         TEXT NOT NULL,
+    PRIMARY KEY (habit_id, day)
+);
+CREATE TABLE IF NOT EXISTS wellbeing_pauses (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    start_day   TEXT NOT NULL,
+    end_day     TEXT NOT NULL,
+    label       TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS task_templates (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id  INTEGER NOT NULL,
@@ -438,7 +452,7 @@ impl Database {
     /// losing data. The link tables become the truth; the old *_id columns are
     /// kept as a mirror so nothing that reads them breaks.
     fn migrate(&mut self) -> Result<()> {
-        let columns: [(&str, &str); 32] = [
+        let columns: [(&str, &str); 33] = [
             ("tasks", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("profiles", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("workspaces", "account_id INTEGER NOT NULL DEFAULT 1"),
@@ -471,6 +485,7 @@ impl Database {
             ("tasks", "due_date TEXT NOT NULL DEFAULT ''"),
             ("tasks", "start_date TEXT NOT NULL DEFAULT ''"),
             ("tasks", "snooze_until TEXT NOT NULL DEFAULT ''"),
+            ("habits", "grace_days INTEGER NOT NULL DEFAULT 0"),
         ];
         for (table, decl) in columns {
             let mut present = false;
@@ -2082,6 +2097,73 @@ impl Database {
     pub fn delete_saved_view(&self, id: i64) -> Result<()> {
         self.conn
             .execute("DELETE FROM saved_views WHERE id=?1", params![id])?;
+        Ok(())
+    }
+
+    // --------------------------------------------------------- wellbeing
+
+    pub fn set_habit_grace(&self, id: i64, grace_days: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE habits SET grace_days=?1 WHERE id=?2",
+            params![grace_days.clamp(0, 6), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn load_habit_skips(&self, account: i64) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.habit_id, s.day FROM habit_skips s
+             JOIN habits h ON h.id = s.habit_id WHERE h.account_id=?1",
+        )?;
+        let rows = stmt.query_map(params![account], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn set_habit_skip(&self, habit_id: i64, day: &str, skipped: bool) -> Result<()> {
+        if skipped {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO habit_skips (habit_id,day) VALUES (?1,?2)",
+                params![habit_id, day],
+            )?;
+        } else {
+            self.conn.execute(
+                "DELETE FROM habit_skips WHERE habit_id=?1 AND day=?2",
+                params![habit_id, day],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn load_pauses(&self, account: i64) -> Result<Vec<HabitPause>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,start_day,end_day,label FROM wellbeing_pauses
+             WHERE account_id=?1 ORDER BY start_day DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok(HabitPause {
+                id: r.get(0)?,
+                start_day: r.get(1)?,
+                end_day: r.get(2)?,
+                label: r.get(3)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn add_pause(&self, account: i64, start_day: &str, end_day: &str, label: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO wellbeing_pauses (account_id,start_day,end_day,label,created_at)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![account, start_day, end_day, label, now_stamp()],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_pauses(&self, account: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM wellbeing_pauses WHERE account_id=?1",
+            params![account],
+        )?;
         Ok(())
     }
 
@@ -4421,7 +4503,7 @@ impl Database {
 
     pub fn load_habits(&self, account: i64) -> Result<Vec<Habit>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id,name,unit,goal,step,tone,position,note,reminder,reminder_days,last_notified,category_id,mode,parent_id
+            "SELECT id,name,unit,goal,step,tone,position,note,reminder,reminder_days,last_notified,category_id,mode,parent_id,grace_days
              FROM habits WHERE account_id=?1 ORDER BY position,id",
         )?;
         let rows = stmt.query_map(params![account], |r| {
@@ -4440,6 +4522,7 @@ impl Database {
                 category_id: r.get(11)?,
                 mode: r.get::<_, String>(12).unwrap_or_else(|_| "quantity".into()),
                 parent_id: r.get(13)?,
+                grace_days: r.get::<_, i64>(14).unwrap_or(0),
             })
         })?;
         Ok(rows.flatten().collect())

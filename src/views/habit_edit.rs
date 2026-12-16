@@ -20,7 +20,7 @@ impl Lattice {
         let Some(editor) = self.habit_editor.as_ref() else {
             return div().into_any_element();
         };
-        let (id_opt, name, unit, goal, step, tone, note, days, category_id, mode) = (
+        let (id_opt, name, unit, goal, step, tone, note, days, grace_days, category_id, mode) = (
             editor.id,
             editor.name.clone(),
             editor.unit.clone(),
@@ -29,6 +29,7 @@ impl Lattice {
             editor.tone.clone(),
             editor.note.clone(),
             editor.days,
+            editor.grace_days,
             editor.category_id,
             editor.mode.clone(),
         );
@@ -384,6 +385,43 @@ impl Lattice {
             c(pal.text_3),
         ));
         body = body.child(self.hed_section("SCHEDULE", day_row));
+
+        // grace days: forgive the N lowest days in weekly averages
+        let mut grace_row = div().flex().items_center().gap(px(6.));
+        for option in 0..=3i64 {
+            let active = grace_days == option;
+            grace_row = grace_row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(if brass { 26. } else { 28. }))
+                    .h(px(if brass { 24. } else { 26. }))
+                    .rounded(px(if brass { 0. } else { 8. }))
+                    .border_1()
+                    .border_color(if active { c(pal.accent) } else { a(pal.line, 0.9) })
+                    .bg(if active { a(pal.accent, 0.14) } else { a(0x000000, 0.0) })
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.accent, 0.08)))
+                    .child(self.mono(
+                        option.to_string(),
+                        if brass { 7.4 } else { 8.4 },
+                        if active { c(pal.accent) } else { c(pal.text_3) },
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = this.habit_editor.as_mut() {
+                            editor.grace_days = option;
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        grace_row = grace_row.child(self.mono(
+            "GRACE DAYS · THE LOWEST N DAYS OF EACH WEEK ARE FORGIVEN IN AVERAGES",
+            if brass { 6.2 } else { 7.0 },
+            c(pal.text_3),
+        ));
+        body = body.child(self.hed_section("GRACE", grace_row));
 
         // reminders: as many daily times as the ritual needs
         let mut reminder_rows = div().flex().flex_col().gap(px(6.));

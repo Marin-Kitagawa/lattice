@@ -272,6 +272,31 @@ fn trim_number(value: f64) -> String {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct MoodJournalRow {
+    pub day: String,
+    pub ts: String,
+    pub mood: String,
+    pub score: f64,
+    pub tags: Vec<String>,
+    pub note: String,
+}
+
+pub(crate) fn build_mood_journal_csv(rows: &[MoodJournalRow]) -> String {
+    let mut out = header(&["Day", "Timestamp", "Mood", "Score", "Tags", "Note"]);
+    for row in rows {
+        out.push_str(&super::export::row(&[
+            row.day.clone(),
+            row.ts.clone(),
+            row.mood.clone(),
+            format!("{:.1}", row.score),
+            row.tags.iter().map(|tag| format!("#{tag}")).collect::<Vec<_>>().join(" "),
+            row.note.clone(),
+        ]));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -426,5 +451,26 @@ mod tests {
         let read_pos = csv.find("Read,checklist").unwrap();
         let walk_pos = csv.find("\"Walk, outside\"").unwrap();
         assert!(read_pos < walk_pos);
+    }
+
+    #[test]
+    fn mood_journal_csv_exports_tags_and_escapes_notes() {
+        let rows = vec![super::MoodJournalRow {
+            day: "2026-12-16".to_string(),
+            ts: "2026-12-16 09:05:00".to_string(),
+            mood: "Calm".to_string(),
+            score: 4.0,
+            tags: vec!["calm".to_string(), "work".to_string()],
+            note: "Slow morning #calm #work, \"good\" coffee".to_string(),
+        }];
+        let csv = super::build_mood_journal_csv(&rows);
+        assert!(csv.starts_with("Day,Timestamp,Mood,Score,Tags,Note\r\n"));
+        assert!(csv.contains("2026-12-16,2026-12-16 09:05:00,Calm,4.0,#calm #work,\"Slow morning #calm #work, \"\"good\"\" coffee\"\r\n"));
+    }
+
+    #[test]
+    fn empty_mood_journal_is_header_only() {
+        let csv = super::build_mood_journal_csv(&[]);
+        assert_eq!(csv, "Day,Timestamp,Mood,Score,Tags,Note\r\n");
     }
 }

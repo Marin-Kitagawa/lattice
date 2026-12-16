@@ -735,6 +735,7 @@ pub struct Habit {
     pub category_id: Option<i64>,
     pub mode: String,
     pub parent_id: Option<i64>,
+    pub grace_days: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -998,4 +999,13 @@ pub struct SavedView {
     pub priority: String,
     pub project_id: Option<i64>,
     pub tag: String,
+}
+
+/// An account-wide pause range for habit tracking (vacation / sick leave).
+#[derive(Clone, Debug)]
+pub struct HabitPause {
+    pub id: i64,
+    pub start_day: String,
+    pub end_day: String,
+    pub label: String,
 }

@@ -265,6 +265,7 @@ pub(crate) struct HabitEditor {
     pub note: String,
     pub reminder: String,
     pub days: u8,
+    pub grace_days: i64,
     /// Backfilled progress for a habit that does not exist yet.
     pub pending: HashMap<String, f64>,
     pub editing_day: Option<String>,
@@ -509,6 +510,8 @@ pub(crate) struct Lattice {
     pub(crate) tasks: Vec<TaskItem>,
     pub(crate) habits: Vec<Habit>,
     pub(crate) logs: Vec<HabitLog>,
+    pub(crate) habit_skips: HashSet<(i64, String)>,
+    pub(crate) pauses: Vec<HabitPause>,
     pub(crate) moods: Vec<MoodEntry>,
     pub(crate) trash: Vec<TrashItem>,
 
@@ -767,6 +770,8 @@ impl Lattice {
             tasks: Vec::new(),
             habits: Vec::new(),
             logs: Vec::new(),
+            habit_skips: HashSet::new(),
+            pauses: Vec::new(),
             moods: Vec::new(),
             trash: Vec::new(),
             profiles: Vec::new(),
@@ -907,6 +912,8 @@ impl Lattice {
             self.tasks.clear();
             self.habits.clear();
             self.logs.clear();
+            self.habit_skips.clear();
+            self.pauses.clear();
             self.moods.clear();
             self.trash.clear();
             self.profiles.clear();
@@ -935,6 +942,13 @@ impl Lattice {
         self.saved_views = self.db.saved_views(account).unwrap_or_default();
         self.habits = self.db.load_habits(account).unwrap_or_default();
         self.logs = self.db.load_logs().unwrap_or_default();
+        self.habit_skips = self
+            .db
+            .load_habit_skips(account)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        self.pauses = self.db.load_pauses(account).unwrap_or_default();
         self.moods = self.db.load_moods(account).unwrap_or_default();
         self.trash = self.db.load_trash(account).unwrap_or_default();
         self.custom_statuses = self.db.load_custom_statuses(account).unwrap_or_default();
@@ -3257,6 +3271,7 @@ impl Lattice {
             note: habit.note,
             reminder: habit.reminder,
             days: habit.reminder_days,
+            grace_days: habit.grace_days,
             pending: HashMap::new(),
             editing_day: Some(today),
             day_input: if today_amount > 0.0 {
@@ -3575,6 +3590,7 @@ impl Lattice {
             note: String::new(),
             reminder: String::new(),
             days: 127,
+            grace_days: 0,
             pending: HashMap::new(),
             editing_day: Some(today),
             day_input: String::new(),
@@ -3746,6 +3762,7 @@ impl Lattice {
             .unwrap_or_default();
         let reminder_items_for_save = reminder_items.clone();
         let days = editor.days;
+        let grace_days = editor.grace_days;
         let drafts = if is_checklist {
             editor.pending_items.clone()
         } else {
@@ -3788,6 +3805,10 @@ impl Lattice {
         }
         if let Err(err) = self.db.set_habit_mode(id, &mode_key) {
             self.flash(format!("Could not save the mode: {err}"), cx);
+            return;
+        }
+        if let Err(err) = self.db.set_habit_grace(id, grace_days) {
+            self.flash(format!("Could not save grace days: {err}"), cx);
             return;
         }
         if old_mode.as_deref() == Some("checklist") && !is_checklist {
@@ -5293,6 +5314,9 @@ impl Lattice {
         let Some(habit) = self.habits.iter().find(|h| h.id == id) else {
             return 0.0;
         };
+        if self.habit_exempt(id, day) {
+            return 1.0;
+        }
         let children = self.habit_children(id);
         if !children.is_empty() {
             let (done, total) = self.habit_day_counts(id, day);
@@ -5345,8 +5369,127 @@ impl Lattice {
 
     pub(crate) fn habit_rate(&self, habit_id: i64) -> f32 {
         let week = self.habit_week(habit_id);
-        let count = week.len().max(1) as f32;
-        week.iter().sum::<f32>() / count
+        let grace = self
+            .habits
+            .iter()
+            .find(|habit| habit.id == habit_id)
+            .map(|habit| habit.grace_days.max(0) as usize)
+            .unwrap_or(0);
+        crate::views::wellbeing::grace_average(&week, grace)
+    }
+
+    /// True when a day does not count against a habit: a per-day skip, or any
+    /// account-wide pause range that covers the day.
+    pub(crate) fn habit_exempt(&self, habit_id: i64, day: &str) -> bool {
+        if self.habit_skips.contains(&(habit_id, day.to_string())) {
+            return true;
+        }
+        self.pauses.iter().any(|pause| {
+            day >= pause.start_day.as_str() && day <= pause.end_day.as_str()
+        })
+    }
+
+    pub(crate) fn toggle_habit_skip_today(&mut self, habit_id: i64, cx: &mut Context<Self>) {
+        let Some(habit) = self.habits.iter().find(|h| h.id == habit_id).cloned() else {
+            return;
+        };
+        let today = day_of(0);
+        let key = (habit_id, today.clone());
+        let skipped = !self.habit_skips.contains(&key);
+        let _ = self.db.set_habit_skip(habit_id, &today, skipped);
+        self.reload();
+        self.flash(
+            format!(
+                "{} · {}",
+                if skipped { "Skipped today" } else { "Unskipped today" },
+                habit.name
+            ),
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub(crate) fn pause_habits(&mut self, days: i64, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let today = Local::now().date_naive();
+        let start = today.format("%Y-%m-%d").to_string();
+        let end = (today + Duration::days(days.max(1) - 1))
+            .format("%Y-%m-%d")
+            .to_string();
+        let label = format!("Paused for {days} days");
+        if let Err(err) = self.db.add_pause(account, &start, &end, &label) {
+            self.flash(format!("Could not pause habits: {err}"), cx);
+        } else {
+            self.reload();
+            self.flash(format!("Habits paused through {end} · exempt days count as kept"), cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn resume_habits(&mut self, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let had = !self.pauses.is_empty();
+        let _ = self.db.clear_pauses(account);
+        self.reload();
+        self.flash(
+            if had {
+                "Habit tracking resumed · pauses cleared"
+            } else {
+                "No active habit pauses"
+            },
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub(crate) fn export_mood_journal_csv(&mut self, cx: &mut Context<Self>) {
+        let mut rows: Vec<crate::views::export::MoodJournalRow> = self
+            .moods
+            .iter()
+            .map(|mood| {
+                let def = crate::model::mood_def(&mood.key);
+                crate::views::export::MoodJournalRow {
+                    day: mood.day.clone(),
+                    ts: mood.ts.clone(),
+                    mood: def.label.to_string(),
+                    score: def.score,
+                    tags: crate::views::wellbeing::extract_mood_tags(&mood.note),
+                    note: mood.note.clone(),
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| a.ts.cmp(&b.ts));
+        let csv = crate::views::export::build_mood_journal_csv(&rows);
+        let dir = self.db.exports_dir();
+        let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let write_result = std::fs::create_dir_all(&dir).and_then(|_| {
+            let mut name = format!("lattice-mood-journal-{stamp}.csv");
+            let mut suffix = 1;
+            while dir.join(&name).exists() {
+                name = format!("lattice-mood-journal-{stamp}-{suffix}.csv");
+                suffix += 1;
+            }
+            std::fs::write(dir.join(&name), csv.as_bytes())?;
+            Ok(name)
+        });
+        match write_result {
+            Ok(name) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(csv));
+                self.flash(
+                    format!(
+                        "Mood journal exported · exports/{name} · {} entries · copied",
+                        rows.len()
+                    ),
+                    cx,
+                );
+            }
+            Err(err) => self.flash(format!("Could not export mood journal: {err}"), cx),
+        }
+        cx.notify();
     }
 
     pub(crate) fn habits_done_today(&self) -> usize {
