@@ -3300,7 +3300,7 @@ impl Lattice {
         let Some(habit) = self.habits.iter().find(|h| h.id == id).cloned() else {
             return;
         };
-        let today = day_of(0);
+        let today = self.habit_active_day();
         let complete = self.habit_day_ratio(id, &today) >= 0.999;
         let leaves = self.habit_leaf_ids(id);
         for leaf in &leaves {
@@ -3333,6 +3333,60 @@ impl Lattice {
             .as_deref()
             .and_then(|day| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
             .unwrap_or_else(|| chrono::Local::now().date_naive())
+    }
+
+    /// The day that the Habits page is currently logging to: today by default,
+    /// or the date chosen from the calendar pill. Every habit card, toggle,
+    /// stepper and direct input on the Habits page reads and writes this day.
+    pub(crate) fn habit_active_day(&self) -> String {
+        self.habit_calendar_anchor_date()
+            .format("%Y-%m-%d")
+            .to_string()
+    }
+
+    pub(crate) fn habit_active_is_today(&self) -> bool {
+        self.habit_active_day() == day_of(0)
+    }
+
+    pub(crate) fn habits_done_for_day(&self, day: &str) -> usize {
+        self.root_habits()
+            .iter()
+            .filter(|h| self.habit_day_ratio(h.id, day) >= 0.999)
+            .count()
+    }
+
+    /// Seven-day completion ratio across root habits for the seven days ending
+    /// on `day`.
+    pub(crate) fn week_rhythm_for_day(&self, day: &str) -> f32 {
+        let roots = self.root_habits();
+        let Ok(end) = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d") else {
+            return self.week_rhythm();
+        };
+        if roots.is_empty() {
+            return 0.0;
+        }
+        let mut total = 0.0f32;
+        for offset in 0..7 {
+            let key = (end - chrono::Duration::days(offset)).format("%Y-%m-%d").to_string();
+            for habit in &roots {
+                total += self.habit_day_ratio(habit.id, &key);
+            }
+        }
+        total / (roots.len() as f32 * 7.0)
+    }
+
+    /// Seven-day ratios ending on `day`, oldest first.
+    pub(crate) fn habit_week_for(&self, habit_id: i64, day: &str) -> Vec<f32> {
+        let Ok(end) = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d") else {
+            return self.habit_week(habit_id);
+        };
+        (0..7)
+            .rev()
+            .map(|offset| {
+                let key = (end - chrono::Duration::days(offset)).format("%Y-%m-%d").to_string();
+                self.habit_day_ratio(habit_id, &key)
+            })
+            .collect()
     }
 
     pub(crate) fn open_habit_date_picker(
@@ -3461,6 +3515,7 @@ impl Lattice {
         self.habit_calendar_anchor = Some(parsed.format("%Y-%m-%d").to_string());
         self.habit_calendar_week = 0;
         self.habit_calendar_edit = None;
+        self.habit_value_draft.clear();
         self.habit_calendar_picker_open = false;
         self.habit_calendar_picker_jump = false;
         cx.notify();
@@ -3805,10 +3860,11 @@ impl Lattice {
             .find(|h| h.id == id)
             .map(|h| h.name.clone())
             .unwrap_or_default();
-        match self.db.set_habit_log(id, &day_of(0), value) {
+        let day = self.habit_active_day();
+        match self.db.set_habit_log(id, &day, value) {
             Ok(_) => {
                 self.reload();
-                self.flash(format!("{} — {}", name, trim_num(value)), cx);
+                self.flash(format!("{} — {} · {}", name, trim_num(value), day), cx);
             }
             Err(err) => self.flash(format!("Could not save progress: {err}"), cx),
         }
@@ -3830,17 +3886,20 @@ impl Lattice {
             self.toggle_habit_node(id, cx);
             return;
         }
-        match self.db.add_amount(id, delta) {
-            Ok(amount) => {
+        let day = self.habit_active_day();
+        let amount = (self.raw_habit_amount(id, &day) + delta).max(0.0);
+        match self.db.set_habit_log(id, &day, amount) {
+            Ok(_) => {
                 self.reload();
                 if delta > 0.0 {
                     self.flash(
                         format!(
-                            "{} · {} of {} {}",
+                            "{} · {} of {} {} · {}",
                             habit.name,
                             trim_num(amount),
                             trim_num(habit.goal),
-                            habit.unit
+                            habit.unit,
+                            day
                         ),
                         cx,
                     );

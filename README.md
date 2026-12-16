@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.14.1-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.14.2-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -624,9 +624,17 @@ The Habits page opens with a sliding seven-day window:
   of those days; the earlier-week arrows keep paging backwards from there. Future dates are dimmed
   and locked, and the pill stays a plain label on every other page.
 
+- **The selected date is the logging day.** Everything on the Habits page follows the date pill:
+  habit cards, rings, the header percentage/count, the seven-day bars and every control - direct
+  numeric input, `-` / `+`, Boolean toggles and checklist ticks - read and write that chosen day
+  only. Logging today and then picking another date leaves each day's logs independent; returning to
+  **TODAY** shows today's logs untouched. The week-cell editor still edits whichever cell day you
+  click, independently of the active day. While a past date is active the kicker and counter say
+  `Habits · logging for Friday 14 February 2025` so there is no ambiguity.
+
 Below it, every habit has a ring, seven-day bars, a 30-day kept strip, its reminder times and
 `EDIT`. The progress number on a Quantity card is editable: type a value such as `24` and press
-`Enter`, `Tab` or click away to set today's progress directly; `-` and `+` still step it by the
+`Enter`, `Tab` or click away to set that day's progress directly; `-` and `+` still step it by the
 habit's configured step (for example 5 pages at a time). Every habit can carry a shared category
 chip; the category icon and colour appear on its card and in the habit editor.
 

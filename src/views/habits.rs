@@ -18,9 +18,31 @@ impl Lattice {
     ) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
-        let done = self.habits_done_today();
+        let active_day = self.habit_active_day();
+        let is_today = self.habit_active_is_today();
+        let done = self.habits_done_for_day(&active_day);
         let total = self.root_habit_count();
-        let rhythm = self.week_rhythm();
+        let rhythm = self.week_rhythm_for_day(&active_day);
+        let kicker = if is_today {
+            "Habits · any unit you like".to_string()
+        } else {
+            format!(
+                "Habits · logging for {}",
+                self.habit_calendar_anchor_date()
+                    .format("%A %-d %B %Y")
+            )
+        };
+        let count_label = if is_today {
+            format!("{done}/{total} TODAY")
+        } else {
+            format!(
+                "{done}/{total} · {}",
+                self.habit_calendar_anchor_date()
+                    .format("%a %-d %b %Y")
+                    .to_string()
+                    .to_uppercase()
+            )
+        };
 
         let head = div()
             .flex()
@@ -32,7 +54,7 @@ impl Lattice {
                     .flex_col()
                     .gap(px(5.))
                     .child(self.mono(
-                        "Habits · any unit you like",
+                        kicker,
                         if brass { 7.5 } else { 9.0 },
                         c(pal.text_3),
                     ))
@@ -71,7 +93,7 @@ impl Lattice {
                         .line_height(px(26.)),
                     )
                     .child(self.mono(
-                        format!("{done}/{total} TODAY"),
+                        count_label,
                         if brass { 8. } else { 9. },
                         c(pal.text_3),
                     )),
@@ -684,12 +706,12 @@ impl Lattice {
         let id = habit.id;
         let is_checklist = habit.mode == "checklist";
         let is_boolean = habit.mode == "boolean";
-        let today = day_of(0);
-        let amount = self.habit_today(id);
+        let today = self.habit_active_day();
+        let amount = self.habit_day_value(id, &today);
         let day_goal = self.habit_day_goal_value(id);
         let pct = self.habit_day_ratio(id, &today);
         let tone = habit_tone(&pal, &habit.tone);
-        let week = self.habit_week(id);
+        let week = self.habit_week_for(id, &today);
         let kept = self.habit_days_kept(id);
         let complete = pct >= 0.999;
         let children = self.habit_children(id);
@@ -1132,7 +1154,7 @@ impl Lattice {
     ) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
-        let today = day_of(0);
+        let today = self.habit_active_day();
         let tone = if habit.tone.trim().is_empty() {
             inherited_tone
         } else {
