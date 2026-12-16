@@ -96,27 +96,35 @@ impl Lattice {
             .flex_col()
             .gap(px(if brass { 16. } else { 16. }))
             .child(head)
-            .child(self.habit_week_calendar())
+            .child(self.habit_week_calendar(window, cx))
             .child(grid)
             .child(self.habit_month_card())
             .into_any_element()
     }
 
-    /// The default calendar: the last seven days, per habit. Full tone means
-    /// the goal was met, a wash means partial, an empty cell means no progress.
-    fn habit_week_calendar(&mut self) -> AnyElement {
+    /// The week calendar: seven day cells per habit. Click any cell to edit
+    /// that habit on that day; the arrows move back through previous weeks.
+    fn habit_week_calendar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
         let habits = self.root_habits();
         let now = chrono::Local::now();
+        let week = self.habit_calendar_week.max(0);
+        let selected_edit = self.habit_calendar_edit.clone();
 
         let days: Vec<(String, String, String, bool)> = (0..7)
             .rev()
-            .map(|offset| {
+            .map(|i| {
+                let offset = week * 7 + i;
                 let date = now - chrono::Duration::days(offset);
                 (
                     date.format("%Y-%m-%d").to_string(),
-                    date.format("%a").to_string().chars().next().unwrap_or('·').to_string(),
+                    date.format("%a")
+                        .to_string()
+                        .chars()
+                        .next()
+                        .unwrap_or('·')
+                        .to_string(),
                     date.format("%-d").to_string(),
                     offset == 0,
                 )
@@ -153,23 +161,29 @@ impl Lattice {
         let mut rows = div().flex().flex_col().gap(px(5.));
         for habit in &habits {
             let tone = habit_tone(&pal, &habit.tone);
+            let hid = habit.id;
             let mut cells = div().flex().flex_1().min_w(px(0.)).gap(px(6.));
             for (day, _, _, today) in &days {
                 let amount = self.habit_day_value(habit.id, day);
                 let ratio = self.habit_day_ratio(habit.id, day);
                 let goal_here = self.habit_day_goal_value(habit.id);
                 let is_checklist = habit.mode == "checklist";
+                let selected = selected_edit
+                    .as_ref()
+                    .map(|(edit_id, edit_day)| *edit_id == hid && edit_day == day)
+                    .unwrap_or(false);
                 let mut cell = div()
                     .flex()
                     .flex_1()
                     .min_w(px(0.))
                     .h(px(if brass { 26. } else { 30. }))
-                    .flex()
                     .items_center()
                     .justify_center()
                     .rounded(px(if brass { 0. } else { 7. }))
                     .border_1()
-                    .border_color(if *today {
+                    .border_color(if selected {
+                        c(pal.accent)
+                    } else if *today {
                         if ratio >= 1.0 { tone } else { a(pal.accent, 0.55) }
                     } else if ratio > 0.0 {
                         a(0x000000, 0.0)
@@ -185,6 +199,8 @@ impl Lattice {
                     } else {
                         c(pal.surface_2)
                     })
+                    .cursor_pointer()
+                    .hover(move |s| s.border_color(a(pal.accent, 0.7)))
                     .child(self.mono(
                         if amount > 0.0 {
                             if is_checklist {
@@ -202,9 +218,13 @@ impl Lattice {
                             c(pal.text_2)
                         },
                     ));
-                if *today && ratio <= 0.0 {
-                    cell = cell.border_color(a(pal.accent, 0.55));
-                }
+                let day_key = day.clone();
+                cell = cell.on_mouse_down(MouseButton::Left, cx.listener(
+                    move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_habit_calendar_editor(hid, day_key.clone(), window, cx);
+                    },
+                ));
                 cells = cells.child(cell);
             }
 
@@ -243,28 +263,293 @@ impl Lattice {
             );
         }
 
+        let older_btn = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(22.))
+            .h(px(22.))
+            .rounded(px(if brass { 0. } else { 6. }))
+            .border_1()
+            .border_color(a(pal.line, 0.9))
+            .cursor_pointer()
+            .hover(move |s| s.bg(a(pal.accent, 0.10)))
+            .child(icons::icon("arrow-left", 10.0, c(pal.text_2)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.shift_habit_calendar_week(1, cx)
+            }));
+        let newer_btn = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(22.))
+            .h(px(22.))
+            .rounded(px(if brass { 0. } else { 6. }))
+            .border_1()
+            .border_color(a(pal.line, 0.9))
+            .when(week > 0, |d| {
+                d.cursor_pointer().hover(move |s| s.bg(a(pal.accent, 0.10)))
+            })
+            .child(icons::icon(
+                "arrow-right",
+                10.0,
+                if week > 0 { c(pal.text_2) } else { a(pal.text_3, 0.35) },
+            ))
+            .when(week > 0, |d| {
+                d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.shift_habit_calendar_week(-1, cx)
+                }))
+            });
+        let range_label = if week == 0 {
+            "THIS WEEK".to_string()
+        } else {
+            format!("{week} WK{} BACK", if week == 1 { "" } else { "S" })
+        };
+        let nav = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(older_btn)
+            .child(self.mono(
+                range_label,
+                if brass { 6.5 } else { 7.5 },
+                c(pal.text_2),
+            ))
+            .child(newer_btn);
+
+        let editor = if let Some((hid, day)) = selected_edit {
+            if let Some(habit) = self.habits.iter().find(|h| h.id == hid).cloned() {
+                self.habit_calendar_edit_panel(&habit, &day, window, cx)
+            } else {
+                div().into_any_element()
+            }
+        } else {
+            div().into_any_element()
+        };
+
         self.card()
             .p(px(if brass { 14. } else { 15. }))
             .child(
                 div()
                     .flex()
-                    .items_baseline()
+                    .items_center()
                     .justify_between()
+                    .gap(px(10.))
                     .mb(px(10.))
-                    .child(self.t(
-                        if brass { "The calendar" } else { "This week, in cells" },
-                        if brass { 15. } else { 14. },
-                        c(pal.text),
-                    ))
-                    .child(self.mono(
-                        "FILLED = DONE · WASH = PARTIAL",
-                        if brass { 6.5 } else { 7.5 },
-                        c(pal.text_3),
-                    )),
+                    .child(
+                        self.t(
+                            if brass { "The calendar" } else { "This week, in cells" },
+                            if brass { 15. } else { 14. },
+                            c(pal.text),
+                        )
+                        .font_family(if brass { self.serif() } else { self.sans() })
+                        .font_weight(if brass {
+                            FontWeight::NORMAL
+                        } else {
+                            FontWeight::SEMIBOLD
+                        }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(self.mono(
+                                "CLICK A CELL TO EDIT THAT DAY",
+                                if brass { 6.2 } else { 7.2 },
+                                c(pal.text_3),
+                            ))
+                            .child(nav),
+                    ),
             )
             .child(header)
-            .child(div().mt(px(8.)).child(rows))
+            .child(div().mt(px(8.)).child(editor).child(rows))
             .into_any_element()
+    }
+
+    fn habit_calendar_edit_panel(
+        &mut self,
+        habit: &Habit,
+        day: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pal = self.pal();
+        let brass = pal.diamond;
+        let children = self.habit_children(habit.id);
+        let is_group = !children.is_empty() || habit.mode == "checklist";
+        let is_boolean = habit.mode == "boolean";
+        let mut row = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(px(8.))
+            .w_full()
+            .p(px(10.))
+            .mb(px(9.))
+            .rounded(px(if brass { 1. } else { 10. }))
+            .border_1()
+            .border_color(a(pal.accent, 0.42))
+            .bg(a(pal.accent, if brass { 0.08 } else { 0.06 }))
+            .child(icons::icon("calendar", 11.0, c(pal.accent)))
+            .child(self.mono(
+                format!("EDIT · {day}"),
+                if brass { 6.8 } else { 7.6 },
+                c(pal.accent),
+            ))
+            .child(
+                self.t(
+                    if brass {
+                        habit.name.clone()
+                    } else {
+                        format!("{} — {}", habit.name, day)
+                    },
+                    if brass { 12. } else { 12.5 },
+                    c(pal.text),
+                )
+                .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(div().flex_1());
+
+        if is_group || is_boolean {
+            let done_label = if is_boolean {
+                "MARK DONE"
+            } else {
+                "TICK ALL"
+            };
+            row = row
+                .child(
+                    div()
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded(px(if brass { 1. } else { 999. }))
+                        .bg(c(pal.accent))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(c(pal.accent_2)))
+                        .child(self.mono(
+                            done_label,
+                            if brass { 6.8 } else { 7.6 },
+                            c(pal.on_accent),
+                        ))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.set_habit_calendar_done(true, cx)
+                        })),
+                )
+                .child(
+                    div()
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded(px(if brass { 1. } else { 999. }))
+                        .border_1()
+                        .border_color(a(pal.line_2, 1.0))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.text, 0.05)))
+                        .child(self.mono(
+                            "CLEAR",
+                            if brass { 6.8 } else { 7.6 },
+                            c(pal.text_2),
+                        ))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.set_habit_calendar_done(false, cx)
+                        })),
+                );
+        } else {
+            let focus = self.habit_calendar_focus.clone();
+            let focused = focus.is_focused(window);
+            let draft = self.habit_calendar_value.clone();
+            let input = TextField::new(
+                "habit.calendar.value",
+                draft,
+                "0",
+                focus,
+                focused,
+                self.mono_font(),
+                if brass { 14. } else { 15. },
+                c(pal.text),
+                c(pal.text_3),
+                c(pal.accent),
+                a(pal.accent, 0.22),
+            )
+            .filter(|ch| ch.is_ascii_digit() || ch == '.' || ch == ',')
+            .max_chars(12);
+            let callbacks = TextCallbacks::change(|this, text| {
+                this.habit_calendar_value = text;
+            })
+            .on_enter(|this, _, cx| this.commit_habit_calendar_value(cx))
+            .on_tab(|this, _, _, cx| this.commit_habit_calendar_value(cx))
+            .on_escape(|this, _, cx| this.close_habit_calendar_editor(cx));
+            let field = self.text_input(input, callbacks, cx);
+            row = row
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .w(px(116.))
+                        .h(px(32.))
+                        .px(px(8.))
+                        .rounded(px(if brass { 1. } else { 8. }))
+                        .border_1()
+                        .border_color(if focused {
+                            c(pal.accent)
+                        } else {
+                            a(pal.line_2, 1.0)
+                        })
+                        .bg(if brass { c(pal.surface_2) } else { c(pal.surface) })
+                        .cursor_text()
+                        .child(div().flex_1().min_w(px(0.)).child(field))
+                        .child(self.mono(
+                            habit.unit.clone(),
+                            if brass { 7. } else { 7.8 },
+                            c(pal.text_3),
+                        )),
+                )
+                .child(
+                    div()
+                        .px(px(11.))
+                        .py(px(6.))
+                        .rounded(px(if brass { 1. } else { 999. }))
+                        .bg(c(pal.accent))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(c(pal.accent_2)))
+                        .child(self.mono("SET", if brass { 7. } else { 7.8 }, c(pal.on_accent)))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.commit_habit_calendar_value(cx)
+                        })),
+                )
+                .child(
+                    div()
+                        .px(px(10.))
+                        .py(px(6.))
+                        .rounded(px(if brass { 1. } else { 999. }))
+                        .border_1()
+                        .border_color(a(pal.line_2, 1.0))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.text, 0.05)))
+                        .child(self.mono("CLEAR", if brass { 7. } else { 7.8 }, c(pal.text_2)))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.habit_calendar_value = "0".into();
+                            this.commit_habit_calendar_value(cx)
+                        })),
+                );
+        }
+
+        row = row.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(24.))
+                .h(px(24.))
+                .rounded(px(if brass { 1. } else { 6. }))
+                .cursor_pointer()
+                .hover(move |s| s.bg(a(pal.text, 0.06)))
+                .child(icons::icon("x", 10.0, c(pal.text_3)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.close_habit_calendar_editor(cx)
+                })),
+        );
+        row.into_any_element()
     }
 
     /// A 30-day, per-habit consistency strip.

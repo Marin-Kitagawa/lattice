@@ -316,12 +316,17 @@ pub(crate) struct CategoryForm {
 
 #[derive(Clone)]
 pub(crate) struct StatusForm {
+    pub id: Option<i64>,
     pub name: String,
     pub glyph: String,
+    pub icon: String,
+    pub icon_search: String,
+    pub icon_group: String,
     pub tone: String,
     pub group: StatusGroup,
     pub settled: bool,
     pub focus: FocusHandle,
+    pub icon_focus: FocusHandle,
 }
 
 #[derive(Clone)]
@@ -409,6 +414,10 @@ pub(crate) struct Lattice {
     pub(crate) drag_edit: Option<String>,
     pub(crate) habit_value_draft: HashMap<i64, String>,
     pub(crate) habit_value_focuses: HashMap<i64, FocusHandle>,
+    pub(crate) habit_calendar_week: i64,
+    pub(crate) habit_calendar_edit: Option<(i64, String)>,
+    pub(crate) habit_calendar_value: String,
+    pub(crate) habit_calendar_focus: FocusHandle,
     pub(crate) habit_value_subs: HashMap<i64, Subscription>,
     pub(crate) reading_list: Option<i64>,
     pub(crate) reading_list_form: Option<String>,
@@ -635,6 +644,10 @@ impl Lattice {
             drag_edit: None,
             habit_value_draft: HashMap::new(),
             habit_value_focuses: HashMap::new(),
+            habit_calendar_week: 0,
+            habit_calendar_edit: None,
+            habit_calendar_value: String::new(),
+            habit_calendar_focus: cx.focus_handle(),
             habit_value_subs: HashMap::new(),
             reading_list: None,
             reading_list_form: None,
@@ -1464,14 +1477,54 @@ impl Lattice {
 
     pub(crate) fn open_status_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = cx.focus_handle();
+        let icon_focus = cx.focus_handle();
         focus.focus(window, cx);
         self.status_form = Some(StatusForm {
+            id: None,
             name: String::new(),
             glyph: "◆".into(),
+            icon: String::new(),
+            icon_search: String::new(),
+            icon_group: String::new(),
             tone: "accent".into(),
             group: StatusGroup::Motion,
             settled: false,
             focus,
+            icon_focus,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn open_status_edit_form(
+        &mut self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(def) = self.custom_statuses.iter().find(|d| d.id == id).cloned() else {
+            self.flash("That custom status no longer exists", cx);
+            cx.notify();
+            return;
+        };
+        let focus = cx.focus_handle();
+        let icon_focus = cx.focus_handle();
+        focus.focus(window, cx);
+        self.status_form = Some(StatusForm {
+            id: Some(def.id),
+            name: def.name,
+            glyph: if def.glyph.trim().is_empty() {
+                "◆".into()
+            } else {
+                def.glyph
+            },
+            icon: def.icon,
+            icon_search: String::new(),
+            icon_group: String::new(),
+            tone: def.tone,
+            group: def.group,
+            settled: def.settled,
+            focus,
+            icon_focus,
         });
         cx.notify();
     }
@@ -1494,10 +1547,9 @@ impl Lattice {
             return;
         };
         let lower = name.to_lowercase();
-        if Status::all_with_custom()
-            .iter()
-            .any(|s| s.label().to_lowercase() == lower)
-        {
+        if Status::all_with_custom().iter().any(|s| {
+            s.label().to_lowercase() == lower && s.custom_id() != form.id
+        }) {
             self.flash("A status with that name already exists", cx);
             return;
         }
@@ -1506,10 +1558,33 @@ impl Lattice {
             let src = if g.is_empty() { "◆" } else { g };
             src.chars().take(2).collect()
         };
+        let icon = form.icon.trim().to_string();
+        if let Some(id) = form.id {
+            match self.db.update_custom_status(
+                account,
+                id,
+                &name,
+                &glyph,
+                &icon,
+                &form.tone,
+                form.group.key(),
+                form.settled,
+            ) {
+                Ok(()) => {
+                    self.flash(format!("Status “{name}” updated"), cx);
+                    self.status_form = None;
+                    self.reload();
+                }
+                Err(err) => self.flash(format!("Could not update status: {err}"), cx),
+            }
+            cx.notify();
+            return;
+        }
         match self.db.create_custom_status(
             account,
             &name,
             &glyph,
+            &icon,
             &form.tone,
             form.group.key(),
             form.settled,
@@ -3231,6 +3306,122 @@ impl Lattice {
                 "{} · {}",
                 if complete { "Cleared" } else { "Checked" },
                 habit.name
+            ),
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub(crate) fn shift_habit_calendar_week(&mut self, delta: i64, cx: &mut Context<Self>) {
+        // delta +1 goes one week back in time, -1 comes forward; never past this week.
+        self.habit_calendar_week = (self.habit_calendar_week + delta).clamp(0, 520);
+        self.habit_calendar_edit = None;
+        cx.notify();
+    }
+
+    pub(crate) fn open_habit_calendar_editor(
+        &mut self,
+        id: i64,
+        day: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(habit) = self.habits.iter().find(|h| h.id == id).cloned() else {
+            return;
+        };
+        let value = if habit.mode == "quantity" && habit.parent_id.is_none() {
+            self.raw_habit_amount(id, &day)
+        } else {
+            self.habit_day_value(id, &day)
+        };
+        self.habit_calendar_edit = Some((id, day));
+        self.habit_calendar_value = trim_num(value);
+        self.habit_calendar_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_habit_calendar_editor(&mut self, cx: &mut Context<Self>) {
+        self.habit_calendar_edit = None;
+        self.habit_calendar_value.clear();
+        cx.notify();
+    }
+
+    pub(crate) fn commit_habit_calendar_value(&mut self, cx: &mut Context<Self>) {
+        let Some((id, day)) = self.habit_calendar_edit.clone() else {
+            return;
+        };
+        let Some(habit) = self.habits.iter().find(|h| h.id == id).cloned() else {
+            return;
+        };
+        let raw = self.habit_calendar_value.trim().replace(',', ".");
+        let value = if raw.is_empty() {
+            0.0
+        } else {
+            match raw.parse::<f64>() {
+                Ok(v) if v >= 0.0 && v.is_finite() => v,
+                _ => {
+                    self.flash("Enter a number for that day", cx);
+                    cx.notify();
+                    return;
+                }
+            }
+        };
+        let target = if habit.mode == "boolean" {
+            if value >= 0.5 { 1.0 } else { 0.0 }
+        } else if habit.mode == "checklist" {
+            if value >= 0.5 { 1.0 } else { 0.0 }
+        } else {
+            value
+        };
+        let leaves = self.habit_leaf_ids(id);
+        for leaf in leaves {
+            let Some(leaf_habit) = self.habits.iter().find(|h| h.id == leaf).cloned() else {
+                continue;
+            };
+            let amount = if leaf == id {
+                target
+            } else if leaf_habit.mode == "checklist" || leaf_habit.mode == "boolean" {
+                if value >= 0.5 { 1.0 } else { 0.0 }
+            } else {
+                let goal = leaf_habit.goal.max(0.1);
+                (target / 1.0).clamp(0.0, goal)
+            };
+            let _ = self.db.set_habit_log(leaf, &day, amount);
+        }
+        self.reload();
+        self.habit_calendar_edit = None;
+        self.flash(format!("{} · {} updated", habit.name, day), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_habit_calendar_done(&mut self, done: bool, cx: &mut Context<Self>) {
+        let Some((id, day)) = self.habit_calendar_edit.clone() else {
+            return;
+        };
+        let Some(habit) = self.habits.iter().find(|h| h.id == id).cloned() else {
+            return;
+        };
+        let leaves = self.habit_leaf_ids(id);
+        for leaf in &leaves {
+            let Some(leaf_habit) = self.habits.iter().find(|h| h.id == *leaf).cloned() else {
+                continue;
+            };
+            let target = if leaf_habit.mode == "checklist" || leaf_habit.mode == "boolean" {
+                1.0
+            } else {
+                leaf_habit.goal.max(0.1)
+            };
+            let amount = if done { target } else { 0.0 };
+            let _ = self.db.set_habit_log(*leaf, &day, amount);
+        }
+        self.reload();
+        self.habit_calendar_edit = None;
+        self.flash(
+            format!(
+                "{} · {} {}",
+                habit.name,
+                day,
+                if done { "ticked" } else { "cleared" }
             ),
             cx,
         );

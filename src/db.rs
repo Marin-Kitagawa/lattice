@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS custom_statuses (
     account_id  INTEGER NOT NULL,
     name        TEXT NOT NULL,
     glyph       TEXT NOT NULL DEFAULT '◆',
+    icon        TEXT NOT NULL DEFAULT '',
     tone        TEXT NOT NULL DEFAULT 'accent',
     group_key   TEXT NOT NULL DEFAULT 'motion',
     settled     INTEGER NOT NULL DEFAULT 0,
@@ -380,7 +381,7 @@ impl Database {
     /// losing data. The link tables become the truth; the old *_id columns are
     /// kept as a mirror so nothing that reads them breaks.
     fn migrate(&mut self) -> Result<()> {
-        let columns: [(&str, &str); 26] = [
+        let columns: [(&str, &str); 27] = [
             ("tasks", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("profiles", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("workspaces", "account_id INTEGER NOT NULL DEFAULT 1"),
@@ -407,6 +408,7 @@ impl Database {
             ("tasks", "repeat_anchor TEXT NOT NULL DEFAULT ''"),
             ("habits", "mode TEXT NOT NULL DEFAULT 'quantity'"),
             ("habits", "parent_id INTEGER REFERENCES habits(id) ON DELETE CASCADE"),
+            ("custom_statuses", "icon TEXT NOT NULL DEFAULT ''"),
         ];
         for (table, decl) in columns {
             let mut present = false;
@@ -2522,19 +2524,20 @@ impl Database {
 
     pub fn load_custom_statuses(&self, account: i64) -> Result<Vec<CustomStatusDef>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id,name,glyph,tone,group_key,settled,position
+            "SELECT id,name,glyph,icon,tone,group_key,settled,position
              FROM custom_statuses WHERE account_id=?1 ORDER BY position, id",
         )?;
         let rows = stmt.query_map(params![account], |r| {
-            let group_key: String = r.get(4)?;
+            let group_key: String = r.get(5)?;
             Ok(CustomStatusDef {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 glyph: r.get(2)?,
-                tone: r.get(3)?,
+                icon: r.get(3)?,
+                tone: r.get(4)?,
                 group: CustomStatusDef::parse_group(&group_key),
-                settled: r.get::<_, i64>(5)? != 0,
-                position: r.get(6)?,
+                settled: r.get::<_, i64>(6)? != 0,
+                position: r.get(7)?,
             })
         })?;
         Ok(rows.flatten().collect())
@@ -2545,6 +2548,7 @@ impl Database {
         account: i64,
         name: &str,
         glyph: &str,
+        icon: &str,
         tone: &str,
         group_key: &str,
         settled: bool,
@@ -2555,12 +2559,13 @@ impl Database {
             |r| r.get(0),
         )?;
         self.conn.execute(
-            "INSERT INTO custom_statuses (account_id,name,glyph,tone,group_key,settled,position,created_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            "INSERT INTO custom_statuses (account_id,name,glyph,icon,tone,group_key,settled,position,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![
                 account,
                 name,
                 glyph,
+                icon,
                 tone,
                 group_key,
                 if settled { 1i64 } else { 0i64 },
@@ -2569,6 +2574,36 @@ impl Database {
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_custom_status(
+        &self,
+        account: i64,
+        id: i64,
+        name: &str,
+        glyph: &str,
+        icon: &str,
+        tone: &str,
+        group_key: &str,
+        settled: bool,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE custom_statuses
+             SET name=?3, glyph=?4, icon=?5, tone=?6, group_key=?7, settled=?8
+             WHERE account_id=?1 AND id=?2",
+            params![
+                account,
+                id,
+                name,
+                glyph,
+                icon,
+                tone,
+                group_key,
+                if settled { 1i64 } else { 0i64 }
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn delete_custom_status(&self, account: i64, id: i64) -> Result<()> {

@@ -201,14 +201,27 @@ impl Lattice {
         } else {
             FontWeight::MEDIUM
         };
-        let rendered_title = self.markdown_title(
-            &task.title,
-            title_size,
-            title_color,
-            title_weight,
-            window,
-            cx,
-        );
+        let strike_title = done || canceled;
+        let has_mentions = self.text_has_mentions(&task.title);
+        let rendered_title = if strike_title && has_mentions {
+            self.markdown_title_struck(
+                &task.title,
+                title_size,
+                title_color,
+                title_weight,
+                window,
+                cx,
+            )
+        } else {
+            self.markdown_title(
+                &task.title,
+                title_size,
+                title_color,
+                title_weight,
+                window,
+                cx,
+            )
+        };
         let mut title = div()
             .flex()
             .items_center()
@@ -219,7 +232,7 @@ impl Lattice {
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                 this.open_editor(id, window, cx)
             }));
-        if done || canceled {
+        if strike_title && !has_mentions {
             title = title.line_through();
         }
 

@@ -174,9 +174,14 @@ impl Lattice {
         let (tone, tint) = status_tone(&pal, status);
         let font = self.mono_font();
         let glyph = status.glyph().to_string();
+        let custom_icon = status
+            .custom_id()
+            .and_then(crate::model::custom_status_def)
+            .map(|def| def.icon)
+            .filter(|icon| !icon.trim().is_empty());
 
         if pal.diamond {
-            div()
+            let mut badge = div()
                 .relative()
                 .flex_shrink_0()
                 .w(px(size))
@@ -185,8 +190,19 @@ impl Lattice {
                     size,
                     tint,
                     tone,
-                )))
-                .child(
+                )));
+            badge = if let Some(icon_name) = custom_icon.clone() {
+                badge.child(
+                    div()
+                        .absolute()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(crate::icons::icon(&icon_name, size * 0.58, tone)),
+                )
+            } else {
+                badge.child(
                     div()
                         .absolute()
                         .size_full()
@@ -198,12 +214,14 @@ impl Lattice {
                         .text_color(tone)
                         .child(glyph),
                 )
+            };
+            badge
         } else {
             let solid = matches!(status, Status::Done);
             let bg = if solid { tone } else { tint };
             let fg = if solid { c(pal.bg) } else { tone };
             let radius = size * 0.46;
-            div()
+            let badge = div()
                 .flex_shrink_0()
                 .flex()
                 .items_center()
@@ -216,8 +234,12 @@ impl Lattice {
                 .rounded(px(radius))
                 .text_size(px(size * 0.44))
                 .font_family(self.mono_font())
-                .text_color(fg)
-                .child(glyph)
+                .text_color(fg);
+            if let Some(icon_name) = custom_icon {
+                badge.child(crate::icons::icon(&icon_name, size * 0.62, fg))
+            } else {
+                badge.child(glyph)
+            }
         }
     }
 

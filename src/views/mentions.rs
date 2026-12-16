@@ -163,6 +163,9 @@ impl Lattice {
             .flex()
             .items_center()
             .gap(px(4.))
+            .min_w(px(0.))
+            .max_w_full()
+            .overflow_hidden()
             .px(px(6.))
             .py(px(2.))
             .rounded(px(if brass { 1. } else { 999. }))
@@ -171,12 +174,21 @@ impl Lattice {
             .bg(a(pal.accent, if brass { 0.13 } else { 0.10 }))
             .cursor_pointer()
             .hover(move |s| s.bg(a(pal.accent, 0.20)).border_color(a(pal.accent, 0.8)))
-            .child(icons::icon(info.icon, 9.0, c(pal.accent)))
-            .child(self.mono(
-                info.handle.clone(),
-                if brass { 7.2 } else { 8.0 },
-                c(pal.accent),
-            ));
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .child(icons::icon(info.icon, 9.0, c(pal.accent))),
+            )
+            .child(
+                self.mono(
+                    info.handle.clone(),
+                    if brass { 7.2 } else { 8.0 },
+                    c(pal.accent),
+                )
+                .flex_shrink_0(),
+            );
         if !info.label.is_empty() {
             pill = pill.child(
                 self.t(
@@ -184,7 +196,9 @@ impl Lattice {
                     if brass { 10.6 } else { 11.2 },
                     c(pal.accent),
                 )
+                .min_w(px(0.))
                 .max_w(px(190.))
+                .overflow_hidden()
                 .text_ellipsis(),
             );
         }

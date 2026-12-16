@@ -21,9 +21,13 @@ impl Lattice {
         let Some(form) = self.status_form.clone() else {
             return div().into_any_element();
         };
+        let editing = form.id.is_some();
 
         let label_color = c(pal.text_3);
         let label_size = if brass { 6.8 } else { 7.8 };
+        let section_label = |this: &Self, text: &'static str| {
+            this.mono(text, label_size, label_color)
+        };
 
         let focused = form.focus.is_focused(window);
         let input = TextField::new(
@@ -62,6 +66,281 @@ impl Lattice {
             .bg(if brass { a(0xFFFFFF, 0.015) } else { c(pal.bg_soft) })
             .cursor_text()
             .child(div().flex_1().min_w(px(0.)).child(name_input));
+
+        // icon library picker (same searchable vector icons as categories)
+        let hits = icons::search_icons(&form.icon_search, &form.icon_group);
+        let hit_count = hits.len();
+        let total_icons = icons::CATEGORY_ICONS.len();
+        let icon_search_focused = form.icon_focus.is_focused(window);
+        let icon_search_active =
+            !form.icon_search.trim().is_empty() || !form.icon_group.is_empty();
+        let icon_status_text = if icon_search_active {
+            format!("{hit_count} OF {total_icons} ICONS · ENTER PICKS FIRST")
+        } else {
+            format!("{total_icons} ICONS · SEARCH BY NAME, MEANING OR GROUP")
+        };
+        let icon_input = TextField::new(
+            "status.icon_search",
+            form.icon_search.clone(),
+            "Search icons - try blocked, clock, flag, star, pause...",
+            form.icon_focus.clone(),
+            icon_search_focused,
+            self.sans(),
+            if brass { 10.5 } else { 11.5 },
+            c(pal.text),
+            c(pal.text_3),
+            c(pal.accent),
+            a(pal.accent, 0.22),
+        );
+        let mut icon_search_field = div()
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .h(px(32.))
+            .px(px(9.))
+            .rounded(px(if brass { 0. } else { 8. }))
+            .border_1()
+            .border_color(if icon_search_focused {
+                c(pal.accent)
+            } else {
+                c(pal.line_2)
+            })
+            .bg(if brass {
+                a(0xFFFFFF, 0.015)
+            } else {
+                c(pal.bg_soft)
+            })
+            .cursor_text()
+            .child(icons::icon(
+                "search",
+                11.0,
+                if icon_search_focused {
+                    c(pal.accent)
+                } else {
+                    c(pal.text_3)
+                },
+            ))
+            .child(
+                div().flex_1().min_w(px(0.)).child(self.text_input(
+                    icon_input,
+                    TextCallbacks::change(|this, text| {
+                        if let Some(f) = this.status_form.as_mut() {
+                            f.icon_search = text;
+                        }
+                    })
+                    .on_enter(|this, _, cx| {
+                        let picked = this.status_form.as_ref().and_then(|f| {
+                            icons::search_icons(&f.icon_search, &f.icon_group)
+                                .first()
+                                .map(|name| (*name).to_string())
+                        });
+                        if let (Some(f), Some(name)) = (this.status_form.as_mut(), picked) {
+                            f.icon = name;
+                        }
+                        cx.notify();
+                    })
+                    .on_escape(|this, _, cx| this.close_status_form(cx)),
+                    cx,
+                )),
+            );
+        if !form.icon_search.is_empty() {
+            icon_search_field = icon_search_field.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(18.))
+                    .h(px(18.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.accent, 0.10)))
+                    .child(icons::icon("x", 9.0, c(pal.text_3)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        let focus = if let Some(f) = this.status_form.as_mut() {
+                            f.icon_search.clear();
+                            Some(f.icon_focus.clone())
+                        } else {
+                            None
+                        };
+                        if let Some(focus) = focus {
+                            focus.focus(window, cx);
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+
+        let mut icon_group_row = div().flex().flex_wrap().items_center().gap(px(4.));
+        let mut icon_group_specs: Vec<(String, String)> =
+            vec![(String::new(), "All".to_string())];
+        for (key, label) in icons::ICON_GROUPS.iter().copied() {
+            icon_group_specs.push((key.to_string(), label.to_string()));
+        }
+        for (key, label) in icon_group_specs {
+            let active = form.icon_group == key;
+            let key_owned = key.clone();
+            icon_group_row = icon_group_row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(21.))
+                    .px(px(7.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(if active {
+                        c(pal.accent)
+                    } else {
+                        a(pal.line, 0.75)
+                    })
+                    .bg(if active {
+                        a(pal.accent, 0.13)
+                    } else {
+                        a(0x000000, 0.0)
+                    })
+                    .cursor_pointer()
+                    .hover(move |s| s.border_color(a(pal.accent, 0.6)))
+                    .child(self.mono(
+                        label.to_uppercase(),
+                        if brass { 5.8 } else { 6.6 },
+                        if active { c(pal.accent) } else { c(pal.text_2) },
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(f) = this.status_form.as_mut() {
+                            f.icon_group = key_owned.clone();
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+
+        let mut icon_grid = div().flex().flex_wrap().gap(px(4.));
+        let no_icon_active = form.icon.trim().is_empty();
+        icon_grid = icon_grid.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(30.))
+                .px(px(8.))
+                .rounded(px(if brass { 0. } else { 7. }))
+                .border_1()
+                .border_color(if no_icon_active {
+                    c(pal.accent)
+                } else {
+                    a(pal.line, 0.7)
+                })
+                .bg(if no_icon_active {
+                    a(pal.accent, 0.12)
+                } else if brass {
+                    a(0xFFFFFF, 0.015)
+                } else {
+                    c(pal.bg_soft)
+                })
+                .cursor_pointer()
+                .hover(move |s| s.border_color(a(pal.accent, 0.55)))
+                .child(self.mono(
+                    "NO ICON",
+                    if brass { 5.8 } else { 6.6 },
+                    if no_icon_active {
+                        c(pal.accent)
+                    } else {
+                        c(pal.text_3)
+                    },
+                ))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    if let Some(f) = this.status_form.as_mut() {
+                        f.icon.clear();
+                    }
+                    cx.notify();
+                })),
+        );
+        for (index, name) in hits.iter().enumerate() {
+            let active = form.icon.as_str() == *name;
+            let name_owned = name.to_string();
+            icon_grid = icon_grid.child(
+                div()
+                    .id(("status-icon", index))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(34.))
+                    .h(px(30.))
+                    .rounded(px(if brass { 0. } else { 7. }))
+                    .border_1()
+                    .border_color(if active {
+                        c(pal.accent)
+                    } else {
+                        a(pal.line, 0.7)
+                    })
+                    .bg(if active {
+                        a(pal.accent, 0.14)
+                    } else if brass {
+                        a(0xFFFFFF, 0.015)
+                    } else {
+                        c(pal.bg_soft)
+                    })
+                    .cursor_pointer()
+                    .hover(move |s| s.border_color(a(pal.accent, 0.55)))
+                    .child(icons::icon(
+                        name,
+                        15.0,
+                        if active { c(pal.accent) } else { c(pal.text_2) },
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if let Some(f) = this.status_form.as_mut() {
+                            f.icon = name_owned.clone();
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        if hits.is_empty() {
+            icon_grid = icon_grid.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .py(px(6.))
+                    .child(self.t(
+                        "No icons match that search.",
+                        if brass { 11. } else { 11.5 },
+                        c(pal.text_2),
+                    ))
+                    .child(self.mono(
+                        "TRY A SYNONYM, ANOTHER GROUP CHIP OR FEWER LETTERS",
+                        if brass { 6. } else { 7. },
+                        c(pal.text_3),
+                    )),
+            );
+        }
+        let icon_section = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(section_label(self, "ICON"))
+                    .child(self.mono(
+                        icon_status_text,
+                        if brass { 5.8 } else { 6.8 },
+                        c(pal.text_3),
+                    )),
+            )
+            .child(icon_search_field)
+            .child(icon_group_row)
+            .child(
+                div()
+                    .id("status-icon-scroll")
+                    .max_h(px(104.))
+                    .overflow_y_scroll()
+                    .pr(px(4.))
+                    .child(icon_grid),
+            );
 
         // glyph picker
         let mut glyph_row = div().flex().flex_wrap().items_center().gap(px(5.));
@@ -285,6 +564,22 @@ impl Lattice {
                             .h(px(24.))
                             .rounded(px(if brass { 1. } else { 6. }))
                             .cursor_pointer()
+                            .hover(move |s| s.bg(a(pal.accent, 0.12)))
+                            .child(icons::icon("pencil", 11.0, c(pal.text_3)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.open_status_edit_form(id, window, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(24.))
+                            .h(px(24.))
+                            .rounded(px(if brass { 1. } else { 6. }))
+                            .cursor_pointer()
                             .hover(move |s| s.bg(a(pal.plum, 0.12)))
                             .child(icons::icon("trash", 11.0, c(pal.text_3)))
                             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -294,10 +589,6 @@ impl Lattice {
                     ),
             );
         }
-
-        let section_label = |this: &Self, text: &'static str| {
-            this.mono(text, label_size, label_color)
-        };
 
         let card = div()
             .flex()
@@ -330,7 +621,7 @@ impl Lattice {
                             .child(self.mono("the board", if brass { 7. } else { 8. }, c(pal.accent)))
                             .child(
                                 self.t(
-                                    "New status",
+                                    if editing { "Edit status" } else { "New status" },
                                     if brass { 21. } else { 19. },
                                     c(pal.text),
                                 )
@@ -342,7 +633,11 @@ impl Lattice {
                                 }),
                             )
                             .child(self.mono(
-                                "CUSTOM STATUS · ITS BOARD COLUMN IS CREATED AUTOMATICALLY",
+                                if editing {
+                                    "CUSTOM STATUS · EDIT NAME, ICON, COLOUR, GROUP OR SETTLED"
+                                } else {
+                                    "CUSTOM STATUS · ITS BOARD COLUMN IS CREATED AUTOMATICALLY"
+                                },
                                 if brass { 6.5 } else { 7.5 },
                                 c(pal.text_3),
                             )),
@@ -380,12 +675,13 @@ impl Lattice {
                             .child(section_label(self, "NAME"))
                             .child(name_box),
                     )
+                    .child(icon_section)
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .gap(px(5.))
-                            .child(section_label(self, "GLYPH"))
+                            .child(section_label(self, "GLYPH · FALLBACK WHEN NO ICON"))
                             .child(glyph_row),
                     )
                     .child(
@@ -459,7 +755,11 @@ impl Lattice {
                                     .cursor_pointer()
                                     .hover(move |s| s.bg(c(pal.accent_2)))
                                     .child(self.mono(
-                                        "ADD STATUS & COLUMN",
+                                        if editing {
+                                            "SAVE STATUS"
+                                        } else {
+                                            "ADD STATUS & COLUMN"
+                                        },
                                         if brass { 7. } else { 8. },
                                         c(pal.on_accent),
                                     ))
@@ -470,7 +770,6 @@ impl Lattice {
                     ),
             );
 
-        let _ = window;
         div()
             .absolute()
             .top(px(0.))

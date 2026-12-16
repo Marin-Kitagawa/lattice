@@ -167,22 +167,39 @@ impl Lattice {
                 );
 
                 if let Some(cid) = custom_id {
-                    row = row.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .w(px(22.))
-                            .h(px(22.))
-                            .rounded(px(if brass { 0. } else { 6. }))
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(a(pal.plum, 0.14)))
-                            .child(icons::icon("trash", 10.0, c(pal.text_3)))
-                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.delete_custom_status(cid, cx);
-                            })),
-                    );
+                    row = row
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(px(22.))
+                                .h(px(22.))
+                                .rounded(px(if brass { 0. } else { 6. }))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(a(pal.accent, 0.12)))
+                                .child(icons::icon("pencil", 10.0, c(pal.text_3)))
+                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_status_edit_form(cid, window, cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(px(22.))
+                                .h(px(22.))
+                                .rounded(px(if brass { 0. } else { 6. }))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(a(pal.plum, 0.14)))
+                                .child(icons::icon("trash", 10.0, c(pal.text_3)))
+                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.delete_custom_status(cid, cx);
+                                })),
+                        );
                 }
                 rows = rows.child(row);
             }

@@ -37,6 +37,7 @@ pub struct CustomStatusDef {
     pub id: i64,
     pub name: String,
     pub glyph: String,
+    pub icon: String,
     pub tone: String,
     pub group: StatusGroup,
     pub settled: bool,

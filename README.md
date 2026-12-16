@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.11.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.12.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -220,11 +220,13 @@ Dockerfile, Makefile, GraphQL, diff and Markdown. Unknown or unlabelled fences s
 current account render as clickable inline pills with the entity's icon, handle and title, all
 highlighted in the account's chosen accent colour; clicking one jumps to the task editor, habit
 editor, journey, reading list, mood editor, or the matching page.
-Unknown handles remain plain text. A copyable `@kind-id` chip sits next to the entity itself - in
-the task details header, task editor, habit cards and habit editor, journey and moment headers,
-reading-list panel and reading items, recent mood entries, category cards, and structure
-rows for profiles, workspaces and projects - click it to copy the handle and show a confirmation
-toast.
+Unknown handles remain plain text. Mention pills never inherit strikethrough from a completed task
+title (the rest of the title is still struck through), and they truncate with an ellipsis so a long
+mention never spills out of a board card or narrow column. A copyable `@kind-id` chip sits next to
+the entity itself - in the task details header, task editor, habit cards and habit editor, journey
+and moment headers, reading-list panel and reading items, recent mood entries, category cards, and
+structure rows for profiles, workspaces and projects - click it to copy the handle and show a
+confirmation toast.
 
 ### Board
 
@@ -317,10 +319,11 @@ Finance, Health, Work, Nutrition, Home, Outdoor and Other.
 
 The status manager. Every built-in and custom status is listed in its family card (Flow, Signal,
 Life, Motion) with its badge, bracket code, settled flag, task count and board-column state.
-**New status** in the top bar opens the status builder (name, glyph, colour, group, settled). Each
-row has **REMOVE COLUMN** / **ADD COLUMN** to toggle its board column; custom statuses also carry a
-delete button that moves their tasks back to to-do. Removing a custom status's column keeps the
-status available under `+ COLUMN` on the board.
+**New status** in the top bar opens the status builder (name, searchable icon, glyph fallback,
+colour, group, settled). Each row has **REMOVE COLUMN** / **ADD COLUMN** to toggle its board
+column; custom statuses also carry a pencil to edit every property and a delete button that moves
+their tasks back to to-do. Removing a custom status's column keeps the status available under
+`+ COLUMN` on the board.
 
 ---
 
@@ -433,11 +436,18 @@ the board, filters, counts, and charts all read the same enum.
 
 ### Custom statuses and boards
 
-Any account can add its own statuses from **Board → + NEW STATUS**:
+Any account can add or edit its own statuses from **Board → New → Status**, from **Statuses**, or
+with the pencil on any custom status row:
 
-- **Name, glyph, colour, group.** Give the status a name (for example *blocked*, *waiting*,
-  *review*), pick a one-character glyph (`◆ ● ▲ ■ ★ ✦ ⚑ ✓ ◐ → ♦ ☐`), a tone (Accent, Olive, Blue,
-  Plum, Teal, Rose) and the family it belongs to (Flow, Signal, Life, Motion).
+- **Name, icon, glyph, colour, group.** Give the status a name (for example *blocked*, *waiting*,
+  *review*), pick an icon from the same searchable 111-glyph vector library used by categories
+  (search by meaning or filter by group chip, or choose **NO ICON**), optionally keep a one-character
+  glyph fallback (`◆ ● ▲ ■ ★ ✦ ⚑ ✓ ◐ → ♦ ☐`), a tone (Accent, Olive, Blue, Plum, Teal, Rose) and the
+  family it belongs to (Flow, Signal, Life, Motion). Custom status badges show the chosen icon
+  tinted in the status colour everywhere; built-in statuses stay fixed.
+- **Edit any custom status.** The pencil in the Statuses page or in the builder's existing-status
+  list reopens the builder prefilled; saving updates the name, icon, glyph, colour, group and
+  settled flag in place without touching its board column or tasks.
 - **Settled toggle.** Mark a custom status as settled to make it stop counting toward open, like
   `done` and `canceled`; otherwise it behaves like an open status.
 - **Automatic board column.** Saving writes the definition to `custom_statuses` and immediately
@@ -595,6 +605,12 @@ The Habits page opens with a sliding seven-day window:
 - **wash** — partial progress;
 - **empty** — no progress;
 - today outlined; weekday initials and day numbers on top; the amount inside each cell.
+- **Click a cell to go back in time and edit that day.** Clicking any cell opens an inline editor
+  under the header: Quantity habits show a numeric field pre-filled with that day's amount plus
+  **SET** / **CLEAR** (`Enter`, `Tab`, `Esc` work too); Boolean and Checklist habits offer
+  **MARK DONE / TICK ALL** and **CLEAR**. Saving writes directly to that day's habit log and every
+  ring, bar, consistency cell and insight updates. The arrow buttons beside **THIS WEEK** page back
+  through earlier weeks (up to 10 years), so any past day can be corrected.
 
 Below it, every habit has a ring, seven-day bars, a 30-day kept strip, its reminder times and
 `EDIT`. The progress number on a Quantity card is editable: type a value such as `24` and press

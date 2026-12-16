@@ -474,7 +474,7 @@ impl crate::state::Lattice {
     ) -> AnyElement {
         if self.text_has_mentions(text) {
             return self.md_flow(
-                text, size, family, color, weight, italic, heading, window, cx,
+                text, size, family, color, weight, italic, heading, false, window, cx,
             );
         }
         let base = self.md_inline_base(text, size, family, color, weight, italic, heading);
@@ -592,7 +592,32 @@ impl crate::state::Lattice {
         )
     }
 
-    fn text_has_mentions(&self, text: &str) -> bool {
+    /// Struck-through title used for settled tasks: regular words and inline
+    /// code get a line through them, mention pills stay clean.
+    pub(crate) fn markdown_title_struck(
+        &mut self,
+        text: &str,
+        size: f32,
+        color: Hsla,
+        weight: FontWeight,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.md_flow(
+            text,
+            size,
+            self.sans(),
+            color,
+            weight,
+            false,
+            false,
+            true,
+            window,
+            cx,
+        )
+    }
+
+    pub(crate) fn text_has_mentions(&self, text: &str) -> bool {
         let chars: Vec<char> = text.chars().collect();
         let n = chars.len();
         let mut i = 0usize;
@@ -671,6 +696,7 @@ impl crate::state::Lattice {
         weight: FontWeight,
         italic: bool,
         heading: bool,
+        force_strike: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -703,6 +729,7 @@ impl crate::state::Lattice {
                     weight,
                     italic,
                     heading,
+                    force_strike,
                 ));
                 pending_space = false;
                 continue;
@@ -727,6 +754,7 @@ impl crate::state::Lattice {
                                         weight,
                                         italic,
                                         heading,
+                                        force_strike,
                                     ));
                                     word.clear();
                                 }
@@ -751,6 +779,7 @@ impl crate::state::Lattice {
                                 weight,
                                 italic,
                                 heading,
+                                force_strike,
                             ));
                             pending_space = false;
                         }
@@ -778,6 +807,7 @@ impl crate::state::Lattice {
         weight: FontWeight,
         italic: bool,
         heading: bool,
+        force_strike: bool,
     ) -> AnyElement {
         let pal = self.pal();
         let brass = pal.diamond;
@@ -810,7 +840,7 @@ impl crate::state::Lattice {
         if st.italic || italic {
             el = el.italic();
         }
-        if st.strike {
+        if st.strike || force_strike {
             el = el.line_through();
         }
         if st.code {
