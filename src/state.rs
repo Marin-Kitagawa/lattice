@@ -17,7 +17,23 @@ use crate::bridge::{self, BridgeOp, BridgeRequest};
 use crate::text_input::EditState;
 use crate::update::{self, Update};
 
-actions!(lattice_shortcuts, [OpenCommandPalette, OpenQuickCapture, ShowShortcuts]);
+actions!(
+    lattice_shortcuts,
+    [
+        OpenCommandPalette,
+        OpenQuickCapture,
+        ShowShortcuts,
+        NavOverview,
+        NavToday,
+        NavTasks,
+        NavBoard,
+        NavHabits,
+        NavMood,
+        NavReading,
+        NavJourneys,
+        NavInsights
+    ]
+);
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum BulkAction {
@@ -487,6 +503,9 @@ pub(crate) struct Lattice {
     pub(crate) review_note: String,
     pub(crate) review_focus: FocusHandle,
     pub(crate) overview_widgets: bool,
+    pub(crate) automations_open: bool,
+    pub(crate) automation_rules: HashMap<String, bool>,
+    pub(crate) automation_focus: FocusHandle,
 
     pub(crate) journeys: Vec<Journey>,
     pub(crate) journey_entries: Vec<JourneyEntry>,
@@ -752,6 +771,9 @@ impl Lattice {
             review_note: String::new(),
             review_focus: cx.focus_handle(),
             overview_widgets: true,
+            automations_open: false,
+            automation_rules: HashMap::new(),
+            automation_focus: cx.focus_handle(),
             journeys: Vec::new(),
             journey_entries: Vec::new(),
             journey: None,
@@ -869,6 +891,15 @@ impl Lattice {
             KeyBinding::new("ctrl-shift-space", OpenQuickCapture, None),
             KeyBinding::new("f1", ShowShortcuts, None),
             KeyBinding::new("ctrl-/", ShowShortcuts, None),
+            KeyBinding::new("alt-1", NavOverview, None),
+            KeyBinding::new("alt-2", NavToday, None),
+            KeyBinding::new("alt-3", NavTasks, None),
+            KeyBinding::new("alt-4", NavBoard, None),
+            KeyBinding::new("alt-5", NavHabits, None),
+            KeyBinding::new("alt-6", NavMood, None),
+            KeyBinding::new("alt-7", NavReading, None),
+            KeyBinding::new("alt-8", NavJourneys, None),
+            KeyBinding::new("alt-9", NavInsights, None),
         ]);
         this.reload();
         this.check_reminders(cx);
@@ -941,6 +972,8 @@ impl Lattice {
             self.reviews.clear();
             self.review_open = false;
             self.review_note.clear();
+            self.automations_open = false;
+            self.automation_rules.clear();
             crate::model::set_custom_statuses(Vec::new());
             self.board_columns.clear();
             self.time.clear();
@@ -954,6 +987,12 @@ impl Lattice {
         self.templates = self.db.task_templates(account).unwrap_or_default();
         self.saved_views = self.db.saved_views(account).unwrap_or_default();
         self.reviews = self.db.reviews(account).unwrap_or_default();
+        self.automation_rules = self
+            .db
+            .automation_rules(account)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
         self.overview_widgets = self
             .db
             .get_setting(&format!("overview_widgets_{account}"))
@@ -1160,6 +1199,7 @@ impl Lattice {
             || self.column_edit.is_some()
             || self.column_move.is_some()
             || self.review_open
+            || self.automations_open
     }
 
     pub(crate) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2146,6 +2186,74 @@ impl Lattice {
         cx.notify();
     }
 
+    // ------------------------------------------------------------- automations
+
+    fn automation_enabled(&self, key: &str) -> bool {
+        self.automation_rules.get(key).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn apply_task_automations(
+        &mut self,
+        task_id: i64,
+        status: Status,
+        priority: TaskPriority,
+        due_date: &str,
+    ) {
+        if status.settled() {
+            return;
+        }
+        if self.automation_enabled("high_focus")
+            && matches!(priority, TaskPriority::Critical | TaskPriority::High)
+        {
+            let _ = self.db.add_task_tag(task_id, "focus");
+        }
+        if self.automation_enabled("due_soon") && !due_date.trim().is_empty() {
+            let today = Local::now().date_naive();
+            let soon = (today + Duration::days(1)).format("%Y-%m-%d").to_string();
+            if due_date.trim() <= soon.as_str() {
+                let _ = self.db.add_task_tag(task_id, "due-soon");
+            }
+        }
+        if self.automation_enabled("critical_pin") && priority == TaskPriority::Critical {
+            let _ = self.db.set_task_pinned(task_id, true);
+        }
+    }
+
+    pub(crate) fn open_automations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay_blocked()
+            || self.palette_open
+            || self.quick_capture_open
+            || self.shortcuts_open
+        {
+            return;
+        }
+        self.automations_open = true;
+        self.automation_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_automations(&mut self, cx: &mut Context<Self>) {
+        self.automations_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_automation(&mut self, key: &str, cx: &mut Context<Self>) {
+        let next = !self.automation_enabled(key);
+        if let Some(account) = self.account.as_ref().map(|a| a.id) {
+            let _ = self.db.set_automation(account, key, next);
+        }
+        self.automation_rules.insert(key.to_string(), next);
+        self.flash(
+            format!(
+                "Automation {} · {}",
+                if next { "enabled" } else { "disabled" },
+                key
+            ),
+            cx,
+        );
+        cx.notify();
+    }
+
     // ---------------------------------------------------------- review & widgets
 
     pub(crate) fn open_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2824,6 +2932,7 @@ impl Lattice {
                 return;
             }
         }
+        self.apply_task_automations(id, status, priority, &due_date);
         let created = id_opt.is_none();
         let became_done = status == Status::Done && old_status != Some(Status::Done);
         self.editor = None;

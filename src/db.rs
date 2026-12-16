@@ -342,6 +342,12 @@ CREATE TABLE IF NOT EXISTS wellbeing_pauses (
     label       TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS automation_rules (
+    account_id  INTEGER NOT NULL,
+    rule_key    TEXT NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, rule_key)
+);
 CREATE TABLE IF NOT EXISTS reviews (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id  INTEGER NOT NULL,
@@ -442,10 +448,19 @@ impl Database {
         let dir = data_dir();
         let path = dir.join("lattice.db");
         let conn = Connection::open(&path)?;
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -8000; PRAGMA temp_store = MEMORY;",
+        )?;
         let mut db = Self { conn, path };
         db.conn.execute_batch(SCHEMA)?;
         db.migrate()?;
+        let _ = db.conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id, position);
+             CREATE INDEX IF NOT EXISTS idx_habit_logs_habit ON habit_logs(habit_id, day);
+             CREATE INDEX IF NOT EXISTS idx_moods_account_day ON moods(account_id, day);
+             CREATE INDEX IF NOT EXISTS idx_reminders_owner ON reminders(kind, owner_id);
+             PRAGMA optimize;",
+        );
         db.migrate_habit_reminders()?;
         db.seed_accounts()?;
         db.seed_if_empty()?;
@@ -2193,6 +2208,45 @@ impl Database {
         self.conn.execute(
             "DELETE FROM wellbeing_pauses WHERE account_id=?1",
             params![account],
+        )?;
+        Ok(())
+    }
+
+    pub fn automation_rules(&self, account: i64) -> Result<Vec<(String, bool)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT rule_key, enabled FROM automation_rules WHERE account_id=?1 ORDER BY rule_key",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0))
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn set_automation(&self, account: i64, rule_key: &str, enabled: bool) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO automation_rules (account_id,rule_key,enabled) VALUES (?1,?2,?3)
+             ON CONFLICT(account_id,rule_key) DO UPDATE SET enabled=excluded.enabled",
+            params![account, rule_key, if enabled { 1 } else { 0 }],
+        )?;
+        Ok(())
+    }
+
+    /// Add one tag to a task without disturbing its existing tags.
+    pub fn add_task_tag(&self, task: i64, tag: &str) -> Result<()> {
+        let clean = tag.trim().trim_start_matches('#').to_lowercase();
+        if clean.is_empty() {
+            return Ok(());
+        }
+        self.conn
+            .execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", params![clean])?;
+        let tag_id: i64 = self.conn.query_row(
+            "SELECT id FROM tags WHERE name=?1",
+            params![clean],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO task_tags (task_id,tag_id) VALUES (?1,?2)",
+            params![task, tag_id],
         )?;
         Ok(())
     }

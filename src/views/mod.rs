@@ -1,5 +1,6 @@
 //! Everything that draws inside the main column.
 
+pub(crate) mod automations;
 pub(crate) mod auth;
 pub(crate) mod avatar_crop;
 pub(crate) mod about;

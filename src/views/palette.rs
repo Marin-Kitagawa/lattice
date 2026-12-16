@@ -34,6 +34,7 @@ pub(crate) enum PaletteAction {
     OpenReview,
     ToggleOverviewWidgets,
     ExportInsightsPng,
+    OpenAutomations,
     Mention { kind: &'static str, id: i64 },
 }
 
@@ -153,6 +154,13 @@ impl Lattice {
                 action: PaletteAction::Page(page),
             });
         }
+        items.push(PaletteItem {
+            label: "Automations".to_string(),
+            hint: "Choose built-in rules that run when a task editor saves".to_string(),
+            group: "Actions",
+            icon: "settings",
+            action: PaletteAction::OpenAutomations,
+        });
         items.push(PaletteItem {
             label: "Open weekly review".to_string(),
             hint: "Summarise the week and write a reflection".to_string(),
@@ -609,6 +617,7 @@ impl Lattice {
             PaletteAction::OpenReview => self.open_review(window, cx),
             PaletteAction::ToggleOverviewWidgets => self.toggle_overview_widgets(cx),
             PaletteAction::ExportInsightsPng => self.export_insights_png(cx),
+            PaletteAction::OpenAutomations => self.open_automations(window, cx),
             PaletteAction::Mention { kind, id } => self.open_mention(kind, id, window, cx),
         }
     }

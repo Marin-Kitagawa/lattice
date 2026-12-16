@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.28.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.29.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -965,6 +965,28 @@ clipboard, and confirms both in a toast.
 - **Overview widgets.** Overview carries a **THIS WEEK** widget strip with the week's settled
   count, rhythm and 7-day mood, plus a **WEEKLY REVIEW** shortcut. Toggle it from the palette
   (**Toggle Overview widgets**); the choice is stored per account.
+
+### Automations, page shortcuts, CLI and performance
+
+<p align="center"><img src="assets/screenshots/automations.png" alt="Automations overlay with three built-in rules and toggle switches" width="100%"></p>
+
+- **Automations.** The palette's **Automations** command opens a per-account overlay of three
+  built-in rules stored in `automation_rules`: tag P0/P1 tasks `#focus`, tag tasks due yesterday
+  through tomorrow `#due-soon`, and pin P0 tasks. Enabled rules run whenever the task editor saves
+  an open task, adding tags without disturbing existing ones or pinning without clearing fields.
+- **Keyboard page navigation.** `Alt+1` through `Alt+9` jump to Overview, Today, Tasks, Board,
+  Habits, Mood, Reading, Journeys and Insights from anywhere. The shortcut sheet (`F1` / `Ctrl+/`)
+  documents the new **Pages** group alongside global overlays, palette keys, quick capture and
+  editor fields.
+- **Command-line interface.** `lattice --version` prints the version, `lattice --help` lists usage
+  and `lattice --capture "<quick capture line>"` writes a task straight to the signed-in ledger's
+  SQLite database (using the same title, `#tag`, `!pN`, `@project`, `due:` and `start:` grammar)
+  without opening a window. The existing localhost bridge continues to power the browser
+  extension's save/list/journey actions.
+- **Performance.** SQLite opens with WAL, `synchronous=NORMAL`, an 8 MB page cache and
+  `temp_store=MEMORY`; additional indexes cover task parent/position ordering, habit logs, mood
+  days and reminder owners, and `PRAGMA optimize` runs at startup. The FTS index rebuild and
+  insights/filters stay in-memory or indexed, keeping reloads and palette searches responsive.
 
 ---
 

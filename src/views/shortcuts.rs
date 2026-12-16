@@ -45,6 +45,20 @@ pub(crate) const SHORTCUT_GROUPS: &[ShortcutGroup] = &[
         ],
     },
     ShortcutGroup {
+        title: "Pages",
+        rows: &[
+            ShortcutRow { keys: "Alt + 1", label: "Overview", detail: "Jump straight to the Overview page." },
+            ShortcutRow { keys: "Alt + 2", label: "Today", detail: "Jump to Today and its agenda." },
+            ShortcutRow { keys: "Alt + 3", label: "Tasks", detail: "Jump to the full task list." },
+            ShortcutRow { keys: "Alt + 4", label: "Board", detail: "Jump to the kanban board." },
+            ShortcutRow { keys: "Alt + 5", label: "Habits", detail: "Jump to Habits." },
+            ShortcutRow { keys: "Alt + 6", label: "Mood", detail: "Jump to the mood journal." },
+            ShortcutRow { keys: "Alt + 7", label: "Reading", detail: "Jump to the reading list." },
+            ShortcutRow { keys: "Alt + 8", label: "Journeys", detail: "Jump to journeys." },
+            ShortcutRow { keys: "Alt + 9", label: "Insights", detail: "Jump to Insights." },
+        ],
+    },
+    ShortcutGroup {
         title: "Command palette",
         rows: &[
             ShortcutRow {

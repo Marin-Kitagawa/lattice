@@ -332,6 +332,9 @@ impl Lattice {
         if self.review_open {
             root = root.child(self.review_overlay(window, cx));
         }
+        if self.automations_open {
+            root = root.child(self.automations_overlay(window, cx));
+        }
         if let Some(toast) = &self.toast {
             root = root.child(self.toast_view(toast.clone()));
         }

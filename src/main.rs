@@ -20,7 +20,74 @@ mod views;
 use gpui_kit::*;
 use state::Lattice;
 
+fn run_cli() -> Option<i32> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        return None;
+    }
+    match args[0].as_str() {
+        "--version" | "-V" => {
+            println!("lattice {}", env!("CARGO_PKG_VERSION"));
+            Some(0)
+        }
+        "--help" | "-h" => {
+            println!(
+                "Lattice {}\n\nUSAGE:\n  lattice                       Open the app\n  lattice --capture <text>      Capture a task into the signed-in ledger and exit\n  lattice --version             Print the version\n  lattice --help                Show this help\n\nQuick capture grammar: #tag  !p0..!p5  @project  due:today|tomorrow|YYYY-MM-DD  start:...",
+                env!("CARGO_PKG_VERSION")
+            );
+            Some(0)
+        }
+        "--capture" | "-c" => {
+            let text = args[1..].join(" ");
+            match capture_from_cli(&text) {
+                Ok(id) => {
+                    println!("Captured #{id}");
+                    Some(0)
+                }
+                Err(err) => {
+                    eprintln!("lattice: {err}");
+                    Some(1)
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
+fn capture_from_cli(text: &str) -> Result<i64, String> {
+    let db = db::Database::open().map_err(|err| err.to_string())?;
+    let account: i64 = db
+        .get_setting("session")
+        .and_then(|session| session.parse::<i64>().ok())
+        .ok_or_else(|| "No signed-in account in lattice.db; sign in from the app first.".to_string())?;
+    let (_, _, projects) = db.load_org(account).map_err(|err| err.to_string())?;
+    let parsed = views::quick_capture::parse_quick_capture(text, &projects)
+        .ok_or_else(|| "A task title is required.".to_string())?;
+    let project_ids: Vec<i64> = if !parsed.project_ids.is_empty() {
+        parsed.project_ids.clone()
+    } else {
+        projects.first().map(|project| project.id).into_iter().collect()
+    };
+    let id = db
+        .insert_task(
+            account,
+            None,
+            &project_ids,
+            &parsed.title,
+            parsed.priority,
+            &parsed.tags,
+        )
+        .map_err(|err| err.to_string())?;
+    if !parsed.due_date.is_empty() || !parsed.start_date.is_empty() {
+        let _ = db.set_task_planning(id, &parsed.due_date, &parsed.start_date);
+    }
+    Ok(id)
+}
+
 fn main() {
+    if let Some(code) = run_cli() {
+        std::process::exit(code);
+    }
     gpui_kit::application().run(|cx| {
         gpui_kit::init(cx);
         fonts::load(cx);
@@ -72,6 +139,15 @@ fn main() {
                 this.open_shortcuts(window, cx);
             }
         });
+        palette_action!(state::NavOverview, |this, _window, cx| this.go(state::Page::Overview, cx));
+        palette_action!(state::NavToday, |this, _window, cx| this.go(state::Page::Today, cx));
+        palette_action!(state::NavTasks, |this, _window, cx| this.go(state::Page::Tasks, cx));
+        palette_action!(state::NavBoard, |this, _window, cx| this.go(state::Page::Board, cx));
+        palette_action!(state::NavHabits, |this, _window, cx| this.go(state::Page::Habits, cx));
+        palette_action!(state::NavMood, |this, _window, cx| this.go(state::Page::Mood, cx));
+        palette_action!(state::NavReading, |this, _window, cx| this.go(state::Page::Reading, cx));
+        palette_action!(state::NavJourneys, |this, _window, cx| this.go(state::Page::Journeys, cx));
+        palette_action!(state::NavInsights, |this, _window, cx| this.go(state::Page::Insights, cx));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(1464.), px(944.)), cx)),
             window_min_size: Some(size(px(1380.), px(880.))),
