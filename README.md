@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.13.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.14.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -613,10 +613,13 @@ The Habits page opens with a sliding seven-day window:
   through earlier weeks (up to 10 years), so any past day can be corrected.
 - **Jump to any date with the top-bar calendar pill.** On the Habits page (and only there) the
   calendar pill at the top left - `Wednesday 16 December` - is clickable. It opens a month calendar
-  popover with previous/next month arrows and a **TODAY** shortcut. Choosing a past date updates the
-  pill to that day and moves the seven-day window so it ends on the chosen date, ready to click and
-  edit any habit on any of those days; the earlier-week arrows keep paging backwards from there.
-  Future dates are dimmed and locked, and the pill stays a plain label on every other page.
+  popover with previous/next month arrows and a **TODAY** shortcut. Click the `December 2026` title
+  inside the popover to open **Go to month**: type a four-digit year (1900-2200) directly, step the
+  year with its arrows, and pick any of the twelve month chips to jump straight to that month's day
+  grid - no repeated month-by-month clicking. Choosing a past date updates the pill to that day and
+  moves the seven-day window so it ends on the chosen date, ready to click and edit any habit on any
+  of those days; the earlier-week arrows keep paging backwards from there. Future dates are dimmed
+  and locked, and the pill stays a plain label on every other page.
 
 Below it, every habit has a ring, seven-day bars, a 30-day kept strip, its reminder times and
 `EDIT`. The progress number on a Quantity card is editable: type a value such as `24` and press

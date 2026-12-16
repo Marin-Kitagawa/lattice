@@ -418,6 +418,9 @@ pub(crate) struct Lattice {
     pub(crate) habit_calendar_anchor: Option<String>,
     pub(crate) habit_calendar_picker_open: bool,
     pub(crate) habit_calendar_picker_month: String,
+    pub(crate) habit_calendar_picker_jump: bool,
+    pub(crate) habit_calendar_picker_year: String,
+    pub(crate) habit_calendar_picker_year_focus: FocusHandle,
     pub(crate) habit_calendar_edit: Option<(i64, String)>,
     pub(crate) habit_calendar_value: String,
     pub(crate) habit_calendar_focus: FocusHandle,
@@ -651,6 +654,9 @@ impl Lattice {
             habit_calendar_anchor: None,
             habit_calendar_picker_open: false,
             habit_calendar_picker_month: String::new(),
+            habit_calendar_picker_jump: false,
+            habit_calendar_picker_year: String::new(),
+            habit_calendar_picker_year_focus: cx.focus_handle(),
             habit_calendar_edit: None,
             habit_calendar_value: String::new(),
             habit_calendar_focus: cx.focus_handle(),
@@ -3339,6 +3345,8 @@ impl Lattice {
         }
         let anchor = self.habit_calendar_anchor_date();
         self.habit_calendar_picker_month = anchor.format("%Y-%m").to_string();
+        self.habit_calendar_picker_year = anchor.format("%Y").to_string();
+        self.habit_calendar_picker_jump = false;
         self.habit_calendar_picker_open = true;
         self.habit_calendar_edit = None;
         cx.notify();
@@ -3346,6 +3354,84 @@ impl Lattice {
 
     pub(crate) fn close_habit_date_picker(&mut self, cx: &mut Context<Self>) {
         self.habit_calendar_picker_open = false;
+        self.habit_calendar_picker_jump = false;
+        cx.notify();
+    }
+
+    fn habit_picker_ym(&self) -> (i32, u32) {
+        let anchor = self.habit_calendar_anchor_date();
+        let fallback = (
+            anchor.format("%Y").to_string().parse::<i32>().unwrap_or(2026),
+            anchor.format("%m").to_string().parse::<u32>().unwrap_or(1),
+        );
+        self.habit_calendar_picker_month
+            .split_once('-')
+            .and_then(|(y, m)| Some((y.parse::<i32>().ok()?, m.parse::<u32>().ok()?)))
+            .map(|(y, m)| (y.clamp(1900, 2200), m.clamp(1, 12)))
+            .unwrap_or(fallback)
+    }
+
+    pub(crate) fn open_habit_picker_jump(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (year, _) = self.habit_picker_ym();
+        self.habit_calendar_picker_year = year.to_string();
+        self.habit_calendar_picker_jump = true;
+        self.habit_calendar_picker_year_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_habit_picker_jump(&mut self, cx: &mut Context<Self>) {
+        self.habit_calendar_picker_jump = false;
+        cx.notify();
+    }
+
+    pub(crate) fn habit_picker_year_changed(&mut self, text: String) {
+        self.habit_calendar_picker_year = text;
+        if let Ok(year) = self.habit_calendar_picker_year.trim().parse::<i32>() {
+            if (1900..=2200).contains(&year) {
+                let (_, month) = self.habit_picker_ym();
+                self.habit_calendar_picker_month = format!("{year:04}-{month:02}");
+            }
+        }
+    }
+
+    pub(crate) fn habit_picker_apply_year_input(&mut self, cx: &mut Context<Self>) {
+        let (year, month) = self.habit_picker_ym();
+        let parsed = self
+            .habit_calendar_picker_year
+            .trim()
+            .parse::<i32>()
+            .ok()
+            .map(|value| value.clamp(1900, 2200))
+            .unwrap_or(year);
+        self.habit_calendar_picker_year = parsed.to_string();
+        self.habit_calendar_picker_month = format!("{parsed:04}-{month:02}");
+        cx.notify();
+    }
+
+    pub(crate) fn habit_picker_step_year(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let (year, month) = self.habit_picker_ym();
+        let next = (year + delta).clamp(1900, 2200);
+        self.habit_calendar_picker_year = next.to_string();
+        self.habit_calendar_picker_month = format!("{next:04}-{month:02}");
+        cx.notify();
+    }
+
+    pub(crate) fn habit_picker_set_month(&mut self, month: u32, cx: &mut Context<Self>) {
+        let (current_year, _) = self.habit_picker_ym();
+        let year = self
+            .habit_calendar_picker_year
+            .trim()
+            .parse::<i32>()
+            .ok()
+            .map(|value| value.clamp(1900, 2200))
+            .unwrap_or(current_year);
+        self.habit_calendar_picker_year = year.to_string();
+        self.habit_calendar_picker_month = format!("{year:04}-{:02}", month.clamp(1, 12));
+        self.habit_calendar_picker_jump = false;
         cx.notify();
     }
 
@@ -3376,6 +3462,7 @@ impl Lattice {
         self.habit_calendar_week = 0;
         self.habit_calendar_edit = None;
         self.habit_calendar_picker_open = false;
+        self.habit_calendar_picker_jump = false;
         cx.notify();
     }
 
