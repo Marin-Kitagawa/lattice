@@ -415,6 +415,9 @@ pub(crate) struct Lattice {
     pub(crate) habit_value_draft: HashMap<i64, String>,
     pub(crate) habit_value_focuses: HashMap<i64, FocusHandle>,
     pub(crate) habit_calendar_week: i64,
+    pub(crate) habit_calendar_anchor: Option<String>,
+    pub(crate) habit_calendar_picker_open: bool,
+    pub(crate) habit_calendar_picker_month: String,
     pub(crate) habit_calendar_edit: Option<(i64, String)>,
     pub(crate) habit_calendar_value: String,
     pub(crate) habit_calendar_focus: FocusHandle,
@@ -645,6 +648,9 @@ impl Lattice {
             habit_value_draft: HashMap::new(),
             habit_value_focuses: HashMap::new(),
             habit_calendar_week: 0,
+            habit_calendar_anchor: None,
+            habit_calendar_picker_open: false,
+            habit_calendar_picker_month: String::new(),
             habit_calendar_edit: None,
             habit_calendar_value: String::new(),
             habit_calendar_focus: cx.focus_handle(),
@@ -966,6 +972,9 @@ impl Lattice {
         self.view = view;
         self.picker = None;
         self.board_new_open = false;
+        if view != Page::Habits {
+            self.habit_calendar_picker_open = false;
+        }
         self.kanban_add = None;
         self.drag_task = None;
         self.time_edit = None;
@@ -3309,6 +3318,64 @@ impl Lattice {
             ),
             cx,
         );
+        cx.notify();
+    }
+
+    /// The date the Habits week calendar and top-bar date pill are anchored to.
+    pub(crate) fn habit_calendar_anchor_date(&self) -> chrono::NaiveDate {
+        self.habit_calendar_anchor
+            .as_deref()
+            .and_then(|day| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
+            .unwrap_or_else(|| chrono::Local::now().date_naive())
+    }
+
+    pub(crate) fn open_habit_date_picker(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.view != Page::Habits {
+            return;
+        }
+        let anchor = self.habit_calendar_anchor_date();
+        self.habit_calendar_picker_month = anchor.format("%Y-%m").to_string();
+        self.habit_calendar_picker_open = true;
+        self.habit_calendar_edit = None;
+        cx.notify();
+    }
+
+    pub(crate) fn close_habit_date_picker(&mut self, cx: &mut Context<Self>) {
+        self.habit_calendar_picker_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn shift_habit_picker_month(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let anchor = self.habit_calendar_anchor_date();
+        let fallback = (anchor.format("%Y").to_string().parse::<i32>().unwrap_or(2026), anchor.format("%m").to_string().parse::<i32>().unwrap_or(1));
+        let (year, month) = self
+            .habit_calendar_picker_month
+            .split_once('-')
+            .and_then(|(y, m)| Some((y.parse::<i32>().ok()?, m.parse::<i32>().ok()?)))
+            .unwrap_or(fallback);
+        let total = (year * 12 + (month - 1) + delta).clamp(1900 * 12, 2200 * 12 - 1);
+        let new_year = total.div_euclid(12);
+        let new_month = total.rem_euclid(12) + 1;
+        self.habit_calendar_picker_month = format!("{new_year:04}-{new_month:02}");
+        cx.notify();
+    }
+
+    pub(crate) fn pick_habit_calendar_date(&mut self, day: String, cx: &mut Context<Self>) {
+        let Ok(parsed) = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d") else {
+            return;
+        };
+        let today = chrono::Local::now().date_naive();
+        if parsed > today {
+            return;
+        }
+        self.habit_calendar_anchor = Some(parsed.format("%Y-%m-%d").to_string());
+        self.habit_calendar_week = 0;
+        self.habit_calendar_edit = None;
+        self.habit_calendar_picker_open = false;
         cx.notify();
     }
 

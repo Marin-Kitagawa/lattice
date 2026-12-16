@@ -2,7 +2,7 @@
 
 use gpui_kit::prelude::*;
 use crate::charts;
-use chrono::{Datelike, Local};
+use chrono::Datelike;
 use crate::icons;
 use crate::model::*;
 use crate::state::*;
@@ -293,6 +293,9 @@ impl Lattice {
         );
 
         let mut root = root;
+        if self.view == Page::Habits && self.habit_calendar_picker_open {
+            root = root.child(self.habit_date_picker_overlay(window, cx));
+        }
         if self.status_form.is_some() {
             root = root.child(self.status_modal(window, cx));
         }
@@ -1238,27 +1241,51 @@ impl Lattice {
         let pal = self.pal();
         let brass = pal.diamond;
 
+        let on_habits = self.view == Page::Habits;
+        let anchor_date = if on_habits {
+            self.habit_calendar_anchor_date()
+        } else {
+            chrono::Local::now().date_naive()
+        };
         let leading = if brass {
-            div()
+            let label = format!(
+                "{}  ·  {} {}  ·  {}",
+                anchor_date.format("%A").to_string().to_uppercase(),
+                anchor_date.format("%d"),
+                anchor_date
+                    .format("%B")
+                    .to_string()
+                    .to_uppercase(),
+                roman(anchor_date.year())
+            );
+            let mut el = div()
                 .flex()
                 .items_center()
-                .child(self.mono(
-                    format!(
-                        "{}  ·  {} {}  ·  {}",
-                        Local::now().format("%A").to_string().to_uppercase(),
-                        Local::now().format("%d").to_string(),
-                        Local::now()
-                            .format("%B")
-                            .to_string()
-                            .to_uppercase(),
-                        roman(Local::now().year())
-                    ),
-                    9.0,
-                    c(pal.text_3),
-                ))
-                .into_any_element()
+                .gap(px(6.))
+                .px(px(if on_habits { 9. } else { 0. }))
+                .py(px(if on_habits { 5. } else { 0. }))
+                .rounded(px(if on_habits { 6. } else { 0. }));
+            if on_habits {
+                el = el
+                    .border_1()
+                    .border_color(a(pal.line, 0.9))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.accent, 0.08)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        this.open_habit_date_picker(window, cx)
+                    }));
+            }
+            el.child(self.mono(
+                label,
+                9.0,
+                if on_habits { c(pal.text_2) } else { c(pal.text_3) },
+            ))
+            .when(on_habits, |d| {
+                d.child(icons::icon("chevron-down", 9.0, c(pal.text_3)))
+            })
+            .into_any_element()
         } else {
-            div()
+            let mut pill = div()
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -1267,11 +1294,23 @@ impl Lattice {
                 .rounded(px(999.))
                 .bg(c(pal.surface))
                 .border_1()
-                .border_color(c(pal.line))
-                .child(icons::icon("calendar", 13.0, c(pal.text_2)))
+                .border_color(if on_habits {
+                    a(pal.accent, 0.45)
+                } else {
+                    c(pal.line)
+                })
+                .child(icons::icon(
+                    "calendar",
+                    13.0,
+                    if on_habits {
+                        c(pal.accent)
+                    } else {
+                        c(pal.text_2)
+                    },
+                ))
                 .child(
                     self.t(
-                        Local::now().format("%A").to_string(),
+                        anchor_date.format("%A").to_string(),
                         11.5,
                         c(pal.text),
                     )
@@ -1280,13 +1319,25 @@ impl Lattice {
                 .child(self.t(
                     format!(
                         "{} {}",
-                        Local::now().day(),
-                        Local::now().format("%B")
+                        anchor_date.format("%-d"),
+                        anchor_date.format("%B")
                     ),
                     11.5,
                     c(pal.text_2),
-                ))
-                .into_any_element()
+                ));
+            if on_habits {
+                pill = pill
+                    .cursor_pointer()
+                    .hover(move |s| {
+                        s.bg(a(pal.accent, 0.06))
+                            .border_color(a(pal.accent, 0.6))
+                    })
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        this.open_habit_date_picker(window, cx)
+                    }))
+                    .child(icons::icon("chevron-down", 10.0, c(pal.text_3)));
+            }
+            pill.into_any_element()
         };
 
         let row_pb = if self.view == Page::Board && self.board_new_open {

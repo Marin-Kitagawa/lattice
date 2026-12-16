@@ -108,7 +108,7 @@ impl Lattice {
         let pal = self.pal();
         let brass = pal.diamond;
         let habits = self.root_habits();
-        let now = chrono::Local::now();
+        let anchor = self.habit_calendar_anchor_date();
         let week = self.habit_calendar_week.max(0);
         let selected_edit = self.habit_calendar_edit.clone();
 
@@ -116,7 +116,7 @@ impl Lattice {
             .rev()
             .map(|i| {
                 let offset = week * 7 + i;
-                let date = now - chrono::Duration::days(offset);
+                let date = anchor - chrono::Duration::days(offset);
                 (
                     date.format("%Y-%m-%d").to_string(),
                     date.format("%a")
@@ -125,7 +125,7 @@ impl Lattice {
                         .next()
                         .unwrap_or('·')
                         .to_string(),
-                    date.format("%-d").to_string(),
+                    date.format("%-d %b").to_string(),
                     offset == 0,
                 )
             })
@@ -301,7 +301,11 @@ impl Lattice {
                 }))
             });
         let range_label = if week == 0 {
-            "THIS WEEK".to_string()
+            if anchor == chrono::Local::now().date_naive() {
+                "THIS WEEK".to_string()
+            } else {
+                "SELECTED WEEK".to_string()
+            }
         } else {
             format!("{week} WK{} BACK", if week == 1 { "" } else { "S" })
         };

@@ -7,6 +7,7 @@ pub(crate) mod board;
 pub(crate) mod categories;
 pub(crate) mod column;
 pub(crate) mod editor;
+pub(crate) mod habit_date_picker;
 pub(crate) mod habit_edit;
 pub(crate) mod habits;
 pub(crate) mod insights;
