@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.30.0%20RC1-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v1.0.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -139,6 +139,22 @@ palette). Type one line; the preview strips the grammar and shows the task that 
 global overlays, command palette navigation, quick capture grammar and editor fields. `Esc`,
 `Enter`, `F1`, the close button or the backdrop dismisses it. Every shortcut is also reachable from
 the command palette.
+
+---
+
+## 1.0.0
+
+Lattice is now at **1.0.0**: one native Rust + GPUI desktop ledger, one SQLite file, two skins and
+every feature in the 0.16–0.29 train — command palette, quick capture, shortcut sheet, FTS5 search,
+saved smart lists, due/start dates and Today agenda, snooze and dependency guards, task templates
+and bulk actions with undo, verified rotating backups, portable JSON archive export/import, repair
+and revisions, reading progress and highlights, habit heatmap, grace days / skips / pauses, mood
+journal hashtags and CSV export, weekly review, correlations, offline PNG infographic export,
+Overview widgets, per-account automations, `Alt+1…9` navigation and a `--capture` CLI.
+
+Final gate: `cargo check --offline`, **101 tests passing** (unit + temp-database integration),
+`cargo build --release --offline`, in-place upgrade of the real database, fresh-install smoke on an
+empty data directory (34 tables, seeded ledger, process responsive), and CLI `--version` → `1.0.0`.
 
 ---
 
@@ -1255,8 +1271,9 @@ clean move.
 
 ## Release candidate hardening
 
-**v0.30.0 (RC1)** adds a temp-database integration suite on top of the unit tests. Each test opens a
-fresh SQLite file through the same schema, migration and seed path as the app:
+**v0.30.0 (RC1)** added a temp-database integration suite on top of the unit tests; it is part of
+the **1.0.0** final gate. Each test opens a fresh SQLite file through the same schema, migration and
+seed path as the app:
 
 - portable archive export → mutate → import round-trip preserving task planning dates, snooze,
   tags, templates and the revision log;
