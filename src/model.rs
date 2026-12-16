@@ -885,6 +885,8 @@ pub struct ReadingItem {
     pub url: String,
     pub note: String,
     pub read: bool,
+    pub progress: i64,
+    pub highlights: String,
     pub created_at: String,
 }
 

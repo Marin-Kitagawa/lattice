@@ -255,6 +255,8 @@ CREATE TABLE IF NOT EXISTS reading_items (
     url         TEXT NOT NULL,
     note        TEXT NOT NULL DEFAULT '',
     read        INTEGER NOT NULL DEFAULT 0,
+    progress    INTEGER NOT NULL DEFAULT 0,
+    highlights  TEXT NOT NULL DEFAULT '',
     position    INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL,
     UNIQUE(account_id, list_id, url)
@@ -393,7 +395,7 @@ impl Database {
     /// losing data. The link tables become the truth; the old *_id columns are
     /// kept as a mirror so nothing that reads them breaks.
     fn migrate(&mut self) -> Result<()> {
-        let columns: [(&str, &str); 27] = [
+        let columns: [(&str, &str); 29] = [
             ("tasks", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("profiles", "account_id INTEGER NOT NULL DEFAULT 1"),
             ("workspaces", "account_id INTEGER NOT NULL DEFAULT 1"),
@@ -421,6 +423,8 @@ impl Database {
             ("habits", "mode TEXT NOT NULL DEFAULT 'quantity'"),
             ("habits", "parent_id INTEGER REFERENCES habits(id) ON DELETE CASCADE"),
             ("custom_statuses", "icon TEXT NOT NULL DEFAULT ''"),
+            ("reading_items", "progress INTEGER NOT NULL DEFAULT 0"),
+            ("reading_items", "highlights TEXT NOT NULL DEFAULT ''"),
         ];
         for (table, decl) in columns {
             let mut present = false;
@@ -1890,10 +1894,10 @@ impl Database {
 
     pub fn reading_items(&self, account: i64, list: Option<i64>) -> Result<Vec<ReadingItem>> {
         let sql = if list.is_some() {
-            "SELECT id, list_id, title, url, note, read, created_at FROM reading_items
+            "SELECT id, list_id, title, url, note, read, progress, highlights, created_at FROM reading_items
              WHERE account_id=?1 AND list_id=?2 ORDER BY read, created_at DESC, id DESC"
         } else {
-            "SELECT id, list_id, title, url, note, read, created_at FROM reading_items
+            "SELECT id, list_id, title, url, note, read, progress, highlights, created_at FROM reading_items
              WHERE account_id=?1 ORDER BY read, created_at DESC, id DESC"
         };
         let mut stmt = self.conn.prepare(sql)?;
@@ -1905,7 +1909,9 @@ impl Database {
                 url: row.get(3)?,
                 note: row.get(4)?,
                 read: row.get::<_, i64>(5)? != 0,
-                created_at: row.get(6)?,
+                progress: row.get::<_, i64>(6)?.clamp(0, 100),
+                highlights: row.get(7)?,
+                created_at: row.get(8)?,
             })
         };
         let mut out = Vec::new();
@@ -1960,6 +1966,23 @@ impl Database {
         self.conn.execute(
             "UPDATE reading_items SET read=?1 WHERE id=?2",
             params![if read { 1 } else { 0 }, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_reading_progress(&self, id: i64, progress: i64) -> Result<()> {
+        let progress = progress.clamp(0, 100);
+        self.conn.execute(
+            "UPDATE reading_items SET progress=?1, read=CASE WHEN ?1>=100 THEN 1 ELSE read END WHERE id=?2",
+            params![progress, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_reading_highlights(&self, id: i64, highlights: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE reading_items SET highlights=?1 WHERE id=?2",
+            params![highlights, id],
         )?;
         Ok(())
     }

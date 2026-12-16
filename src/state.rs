@@ -449,6 +449,8 @@ pub(crate) struct Lattice {
     pub(crate) reading_title_focus: FocusHandle,
     pub(crate) reading_url_focus: FocusHandle,
     pub(crate) reading_note_focus: FocusHandle,
+    pub(crate) reading_note_edit: Option<(i64, String)>,
+    pub(crate) reading_note_edit_focus: FocusHandle,
 
     pub(crate) journeys: Vec<Journey>,
     pub(crate) journey_entries: Vec<JourneyEntry>,
@@ -696,6 +698,8 @@ impl Lattice {
             reading_title_focus: cx.focus_handle(),
             reading_url_focus: cx.focus_handle(),
             reading_note_focus: cx.focus_handle(),
+            reading_note_edit: None,
+            reading_note_edit_focus: cx.focus_handle(),
             journeys: Vec::new(),
             journey_entries: Vec::new(),
             journey: None,
@@ -5570,6 +5574,52 @@ impl Lattice {
                 .reading_items(account, self.reading_list)
                 .unwrap_or_default();
         }
+    }
+
+    pub(crate) fn adjust_reading_progress(
+        &mut self,
+        id: i64,
+        delta: i64,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(item) = self.reading_items.iter().find(|item| item.id == id) else {
+            return;
+        };
+        let next = crate::views::reading::step_progress(item.progress, delta);
+        let _ = self.db.set_reading_progress(id, next);
+        self.reload_reading();
+        cx.notify();
+    }
+
+    pub(crate) fn open_reading_highlight_edit(
+        &mut self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self
+            .reading_items
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.highlights.clone())
+            .unwrap_or_default();
+        self.reading_note_edit = Some((id, current));
+        self.reading_note_edit_focus.clone().focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_reading_highlight_edit(&mut self, cx: &mut Context<Self>) {
+        self.reading_note_edit = None;
+        cx.notify();
+    }
+
+    pub(crate) fn save_reading_highlight_edit(&mut self, cx: &mut Context<Self>) {
+        let Some((id, text)) = self.reading_note_edit.take() else {
+            return;
+        };
+        let _ = self.db.set_reading_highlights(id, text.trim());
+        self.reload_reading();
+        cx.notify();
     }
 
     pub(crate) fn select_reading_list(&mut self, list: i64, cx: &mut Context<Self>) {

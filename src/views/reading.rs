@@ -7,6 +7,11 @@ use crate::theme::{a, c};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
+/// Reading progress always stays a whole percentage in 0..=100.
+pub(crate) fn step_progress(current: i64, delta: i64) -> i64 {
+    (current.clamp(0, 100) + delta).clamp(0, 100)
+}
+
 impl Lattice {
     pub(crate) fn view_reading(
         &mut self,
@@ -201,6 +206,12 @@ impl Lattice {
             let id = item.id;
             let url = item.url.clone();
             let read = item.read;
+            let progress = item.progress.clamp(0, 100);
+            let highlights = item.highlights.clone();
+            let editing_highlight = self
+                .reading_note_edit
+                .as_ref()
+                .is_some_and(|(edit_id, _)| *edit_id == id);
             let host = item
                 .url
                 .split("://")
@@ -240,13 +251,14 @@ impl Lattice {
                                 this.toggle_reading_read(id, !read, cx)
                             })),
                     )
-                    .child(
-                        div()
+                    .child({
+                        let bar_color = if read { c(pal.olive) } else { c(pal.accent) };
+                        let mut main_col = div()
                             .flex()
                             .flex_col()
                             .flex_1()
                             .min_w(px(0.))
-                            .gap(px(2.))
+                            .gap(px(3.))
                             .child(
                                 div()
                                     .text_size(px(if brass { 12. } else { 13. }))
@@ -261,8 +273,187 @@ impl Lattice {
                                 },
                                 if brass { 6.5 } else { 7.5 },
                                 c(pal.text_3),
-                            )),
-                    )
+                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .child(
+                                        div()
+                                            .w(px(110.))
+                                            .h(px(4.))
+                                            .rounded(px(999.))
+                                            .bg(a(pal.line, 0.5))
+                                            .child(
+                                                div()
+                                                    .w(px(110.0 * progress as f32 / 100.0))
+                                                    .h(px(4.))
+                                                    .rounded(px(999.))
+                                                    .bg(bar_color),
+                                            ),
+                                    )
+                                    .child(self.mono(
+                                        format!("{progress}%"),
+                                        if brass { 6.4 } else { 7.2 },
+                                        c(pal.text_2),
+                                    ))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .w(px(17.))
+                                            .h(px(17.))
+                                            .rounded(px(if brass { 0. } else { 4. }))
+                                            .border_1()
+                                            .border_color(a(pal.line_2, 0.9))
+                                            .cursor_pointer()
+                                            .hover(move |s| s.bg(a(pal.accent, 0.1)))
+                                            .child(self.mono(
+                                                "−",
+                                                if brass { 7.5 } else { 8.5 },
+                                                c(pal.text_2),
+                                            ))
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.adjust_reading_progress(id, -10, cx)
+                                                }),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .w(px(17.))
+                                            .h(px(17.))
+                                            .rounded(px(if brass { 0. } else { 4. }))
+                                            .border_1()
+                                            .border_color(a(pal.line_2, 0.9))
+                                            .cursor_pointer()
+                                            .hover(move |s| s.bg(a(pal.accent, 0.1)))
+                                            .child(self.mono(
+                                                "+",
+                                                if brass { 7.5 } else { 8.5 },
+                                                c(pal.text_2),
+                                            ))
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.adjust_reading_progress(id, 10, cx)
+                                                }),
+                                            ),
+                                    ),
+                            );
+                        if editing_highlight {
+                            let draft = self
+                                .reading_note_edit
+                                .as_ref()
+                                .map(|(_, text)| text.clone())
+                                .unwrap_or_default();
+                            let focused = self.reading_note_edit_focus.is_focused(window);
+                            let input = TextField::new(
+                                format!("reading.highlight.{id}"),
+                                draft,
+                                "Quote or highlight that matters…",
+                                self.reading_note_edit_focus.clone(),
+                                focused,
+                                self.sans(),
+                                11.0,
+                                c(pal.text),
+                                c(pal.text_3),
+                                c(pal.accent),
+                                a(pal.accent, 0.22),
+                            );
+                            let field = self.text_input(
+                                input,
+                                TextCallbacks::change(|this, text| {
+                                    if let Some((_, draft)) = this.reading_note_edit.as_mut() {
+                                        *draft = text;
+                                    }
+                                })
+                                .on_enter(|this, _, cx| this.save_reading_highlight_edit(cx))
+                                .on_escape(|this, _, cx| {
+                                    this.cancel_reading_highlight_edit(cx)
+                                }),
+                                cx,
+                            );
+                            main_col = main_col.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .w_full()
+                                    .child(div().flex_1().min_w(px(0.)).child(field))
+                                    .child(self.mono(
+                                        "ENTER SAVE · ESC CANCEL",
+                                        if brass { 5.4 } else { 6.2 },
+                                        c(pal.text_3),
+                                    )),
+                            );
+                        } else if !highlights.trim().is_empty() {
+                            main_col = main_col.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .w_full()
+                                    .child(icons::icon("star", 9.0, c(pal.accent)))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.))
+                                            .child(self.t(
+                                                highlights.clone(),
+                                                if brass { 10.4 } else { 11.0 },
+                                                c(pal.text_2),
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .cursor_pointer()
+                                            .p(px(2.))
+                                            .child(icons::icon("pencil", 9.0, c(pal.text_3)))
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |this, _, window, cx| {
+                                                    cx.stop_propagation();
+                                                    this.open_reading_highlight_edit(
+                                                        id, window, cx,
+                                                    )
+                                                }),
+                                            ),
+                                    ),
+                            );
+                        } else {
+                            main_col = main_col.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .cursor_pointer()
+                                    .hover(move |s| s.opacity(0.8))
+                                    .child(icons::icon("pencil", 8.0, c(pal.text_3)))
+                                    .child(self.mono(
+                                        "ADD HIGHLIGHT",
+                                        if brass { 5.6 } else { 6.4 },
+                                        c(pal.text_3),
+                                    ))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, window, cx| {
+                                            cx.stop_propagation();
+                                            this.open_reading_highlight_edit(id, window, cx)
+                                        }),
+                                    ),
+                            );
+                        }
+                        main_col
+                    })
                     .child(self.mono(
                         item.created_at.get(0..10).unwrap_or(""),
                         if brass { 6.5 } else { 7.5 },
@@ -532,4 +723,31 @@ impl Lattice {
             .into_any_element()
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_progress;
+
+    #[test]
+    fn progress_steps_up_and_down_by_ten() {
+        assert_eq!(step_progress(0, 10), 10);
+        assert_eq!(step_progress(40, 10), 50);
+        assert_eq!(step_progress(40, -10), 30);
+    }
+
+    #[test]
+    fn progress_clamps_to_zero_and_one_hundred() {
+        assert_eq!(step_progress(0, -10), 0);
+        assert_eq!(step_progress(5, -10), 0);
+        assert_eq!(step_progress(95, 10), 100);
+        assert_eq!(step_progress(100, 10), 100);
+    }
+
+    #[test]
+    fn out_of_range_stored_values_are_clamped_first() {
+        assert_eq!(step_progress(-50, 10), 10);
+        assert_eq!(step_progress(250, -10), 90);
+        assert_eq!(step_progress(100, 0), 100);
+    }
 }

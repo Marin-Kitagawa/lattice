@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.20.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.21.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -317,6 +317,16 @@ fields under the quick row are gone.
 A queue of pages worth coming back to. Lists sit on the left (Inbox by default), saved links on
 the right; each row can be marked read, opened in the browser, or removed. The page also holds the
 extension bridge token and the `New link` composer.
+
+- **Reading progress.** Every row carries a 0–100% progress bar with `−` / `+` buttons that step by
+  10% and save straight to SQLite. Reaching 100% marks the item read automatically; progress is
+  preserved when an older database migrates (`progress` and `highlights` columns are added in
+  place, so existing items start at 0% with clean highlights).
+- **Highlights.** Each item can hold one highlight or note — click **ADD HIGHLIGHT** (or the pencil
+  beside an existing one), type in the inline field, and press `Enter` to save or `Esc` to cancel.
+  Saved highlights appear under the progress row with a star and can be edited in place.
+
+<p align="center"><img src="assets/screenshots/reading-progress.png" alt="Reading list rows with progress bars, plus/minus controls and inline highlight editor" width="100%"></p>
 
 ### Journeys
 
