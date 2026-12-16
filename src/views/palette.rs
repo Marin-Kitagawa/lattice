@@ -25,6 +25,7 @@ pub(crate) enum PaletteAction {
     QuickCapture,
     Shortcuts,
     ExportInsights,
+    NewFromTemplate(String),
     Mention { kind: &'static str, id: i64 },
 }
 
@@ -142,6 +143,15 @@ impl Lattice {
                 group: "Navigate",
                 icon: page.icon(),
                 action: PaletteAction::Page(page),
+            });
+        }
+        for template in &self.templates {
+            items.push(PaletteItem {
+                label: format!("New from template · {}", template.name),
+                hint: "Start a new task from this saved template".to_string(),
+                group: "Templates",
+                icon: "book",
+                action: PaletteAction::NewFromTemplate(template.name.clone()),
             });
         }
         for (label, hint, icon, action) in [
@@ -443,6 +453,9 @@ impl Lattice {
             PaletteAction::QuickCapture => self.open_quick_capture(window, cx),
             PaletteAction::Shortcuts => self.open_shortcuts(window, cx),
             PaletteAction::ExportInsights => self.export_insights_csv(cx),
+            PaletteAction::NewFromTemplate(name) => {
+                self.open_template_editor(&name, window, cx)
+            }
             PaletteAction::Mention { kind, id } => self.open_mention(kind, id, window, cx),
         }
     }

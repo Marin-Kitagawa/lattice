@@ -482,9 +482,34 @@ impl Lattice {
             .px(px(if brass { 8. } else { 10. }))
             .pl(px(8. + depth as f32 * 20.))
             .rounded(px(if brass { 1. } else { 12. }))
-            .child(chevron)
-            .child(badge)
-            .child(title);
+            .child(chevron);
+        if self.bulk_mode {
+            let picked = self.bulk_selected.contains(&id);
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(18.))
+                    .h(px(18.))
+                    .flex_shrink_0()
+                    .rounded(px(if brass { 0. } else { 5. }))
+                    .border_1()
+                    .border_color(if picked { c(pal.accent) } else { c(pal.line_2) })
+                    .bg(if picked { c(pal.accent) } else { a(0x000000, 0.0) })
+                    .cursor_pointer()
+                    .child(if picked {
+                        icons::icon("check", 10.0, c(pal.on_accent))
+                    } else {
+                        icons::icon("check", 9.0, a(pal.text_3, 0.0))
+                    })
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_bulk_selected(id, cx)
+                    })),
+            );
+        }
+        row = row.child(badge).child(title);
 
         row = row.child(meta).child(div().flex_1()).child(controls);
 

@@ -654,6 +654,83 @@ impl Lattice {
                 )),
         ));
 
+        // templates: apply or save a reusable draft
+        let mut tpl_row = div().flex().flex_wrap().items_center().gap(px(5.));
+        for template in self.templates.clone() {
+            let tpl_name = template.name.clone();
+            tpl_row = tpl_row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .h(px(24.))
+                    .px(px(8.))
+                    .rounded(px(if brass { 0. } else { 999. }))
+                    .border_1()
+                    .border_color(a(pal.line_2, 0.9))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(a(pal.accent, 0.08)).border_color(c(pal.accent)))
+                    .child(icons::icon("book", 9.0, c(pal.accent)))
+                    .child(self.mono(
+                        template.name.to_uppercase(),
+                        if brass { 6.4 } else { 7.2 },
+                        c(pal.text_2),
+                    ))
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .p(px(1.))
+                            .child(icons::icon("x", 7.5, c(pal.text_3)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.delete_template(&tpl_name, cx);
+                                }),
+                            ),
+                    )
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        this.apply_template_to_editor(&template.name, cx)
+                    })),
+            );
+        }
+        tpl_row = tpl_row.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .h(px(24.))
+                .px(px(9.))
+                .rounded(px(if brass { 0. } else { 999. }))
+                .border_1()
+                .border_color(c(pal.accent))
+                .cursor_pointer()
+                .hover(move |s| s.bg(a(pal.accent, 0.1)))
+                .child(icons::icon("plus", 9.0, c(pal.accent)))
+                .child(self.mono(
+                    "SAVE AS TEMPLATE",
+                    if brass { 6.4 } else { 7.2 },
+                    c(pal.accent),
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| this.save_editor_as_template(cx)),
+                ),
+        );
+        body = body.child(self.ed_section(
+            "TEMPLATES",
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(tpl_row)
+                .child(self.mono(
+                    "THE TITLE NAMES THE TEMPLATE · CLICK ONE TO APPLY · X REMOVES IT",
+                    if brass { 6.0 } else { 6.8 },
+                    c(pal.text_3),
+                )),
+        ));
+
         // dependencies: blockers that should finish first
         let mut dep_block = div().flex().flex_col().gap(px(6.));
         if let Some(task_id) = id_opt {

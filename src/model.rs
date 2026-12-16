@@ -969,3 +969,20 @@ pub fn mood_def(key: &str) -> MoodDef {
                 .unwrap()
         })
 }
+
+/// A reusable task draft saved from (or applied to) the task editor.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TaskTemplate {
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    pub notes: String,
+    pub status_key: String,
+    pub priority_key: String,
+    pub tags: Vec<String>,
+    pub project_ids: Vec<i64>,
+    pub category_id: Option<i64>,
+    pub repeat: String,
+    pub repeat_interval: i64,
+    pub repeat_days: u8,
+}

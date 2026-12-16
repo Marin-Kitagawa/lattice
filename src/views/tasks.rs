@@ -329,7 +329,41 @@ impl Lattice {
             }
         }
 
-        let list_card = self
+        let select_toggle = div()
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .px(px(9.))
+            .py(px(5.))
+            .rounded(px(if brass { 0. } else { 999. }))
+            .border_1()
+            .border_color(if self.bulk_mode {
+                c(pal.accent)
+            } else {
+                c(pal.line)
+            })
+            .bg(if self.bulk_mode {
+                a(pal.accent, 0.10)
+            } else {
+                a(0x000000, 0.0)
+            })
+            .cursor_pointer()
+            .hover(move |s| s.bg(a(pal.accent, 0.08)))
+            .child(icons::icon("check", 9.0, c(pal.accent)))
+            .child(self.mono(
+                if self.bulk_mode { "DONE SELECTING" } else { "SELECT" },
+                if brass { 6.6 } else { 7.4 },
+                if self.bulk_mode {
+                    c(pal.accent)
+                } else {
+                    c(pal.text_2)
+                },
+            ))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.toggle_bulk_mode(cx)
+            }));
+
+        let mut list_card = self
             .panel()
             .p(px(if brass { 18. } else { 20. }))
             .child(
@@ -339,11 +373,18 @@ impl Lattice {
                     .justify_between()
                     .pb(px(if brass { 10. } else { 12. }))
                     .child(filters)
-                    .child(self.mono(
-                        format!("{} visible", self.tree_rows().len()),
-                        if brass { 8. } else { 9. },
-                        c(pal.text_3),
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(select_toggle)
+                            .child(self.mono(
+                                format!("{} visible", self.tree_rows().len()),
+                                if brass { 8. } else { 9. },
+                                c(pal.text_3),
+                            )),
+                    ),
             )
             .child(
                 div()
@@ -352,15 +393,92 @@ impl Lattice {
                     .border_t_1()
                     .border_color(a(pal.line, 0.7))
                     .child(facets),
-            )
-            .child(
+            );
+        if self.bulk_mode {
+            let mut bulk_bar = div()
+                .flex()
+                .items_center()
+                .flex_wrap()
+                .gap(px(6.))
+                .px(px(10.))
+                .py(px(8.))
+                .border_t_1()
+                .border_color(a(pal.line, 0.7))
+                .child(self.mono(
+                    format!("{} SELECTED", self.bulk_selected.len()),
+                    if brass { 7.0 } else { 7.8 },
+                    c(pal.accent),
+                ));
+            for (label, action) in [
+                ("COMPLETE", BulkAction::Done),
+                ("REOPEN", BulkAction::Reopen),
+                ("SNOOZE 1D", BulkAction::Snooze),
+                ("HIGH PRIORITY", BulkAction::High),
+            ] {
+                bulk_bar = bulk_bar.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(23.))
+                        .px(px(9.))
+                        .rounded(px(if brass { 0. } else { 999. }))
+                        .border_1()
+                        .border_color(c(pal.line_2))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.accent, 0.1)).border_color(c(pal.accent)))
+                        .child(self.mono(
+                            label,
+                            if brass { 6.2 } else { 7.0 },
+                            c(pal.text_2),
+                        ))
+                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                            this.bulk_apply(action, cx)
+                        })),
+                );
+            }
+            if self.bulk_undo.is_some() {
+                bulk_bar = bulk_bar.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(23.))
+                        .px(px(9.))
+                        .rounded(px(if brass { 0. } else { 999. }))
+                        .border_1()
+                        .border_color(c(pal.plum))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(a(pal.plum, 0.1)))
+                        .child(self.mono(
+                            "UNDO",
+                            if brass { 6.2 } else { 7.0 },
+                            c(pal.plum),
+                        ))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.bulk_undo_last(cx)
+                        })),
+                );
+            }
+            bulk_bar = bulk_bar.child(div().flex_1()).child(
                 div()
-                    .pt(px(4.))
-                    .border_t_1()
-                    .border_color(a(pal.line, 0.7))
-                    .child(tree),
-            )
-;
+                    .cursor_pointer()
+                    .child(self.mono(
+                        "CLEAR SELECTION",
+                        if brass { 6.2 } else { 7.0 },
+                        c(pal.text_3),
+                    ))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.clear_bulk_selection(cx)
+                    })),
+            );
+            list_card = list_card.child(bulk_bar);
+        }
+        let list_card = list_card.child(
+            div()
+                .pt(px(4.))
+                .border_t_1()
+                .border_color(a(pal.line, 0.7))
+                .child(tree),
+        );
 
         let palette = self.status_panel(None, cx);
 

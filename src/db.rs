@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::model::{
     Account, Attachment, Category, Habit, HabitLog, Journey, JourneyEntry, MoodEntry, NotificationItem,
     Profile, Project, ReadingItem, ReadingList, Reminder, Snapshot, Status, TaskItem, TaskPriority,
-    TimeEntry, CustomStatusDef,
+    TaskTemplate, TimeEntry, CustomStatusDef,
     TrashItem, TrashKind, Workspace,
 };
 
@@ -303,6 +303,14 @@ CREATE TABLE IF NOT EXISTS attachments (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_owner ON attachments(kind, owner_id, day);
+CREATE TABLE IF NOT EXISTS task_templates (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id  INTEGER NOT NULL,
+    name        TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    UNIQUE(account_id, name)
+);
 CREATE TABLE IF NOT EXISTS task_dependencies (
     task_id       INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     depends_on_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -1802,6 +1810,38 @@ impl Database {
         self.conn.execute(
             "UPDATE tasks SET due_date=?1, start_date=?2, updated_at=?3 WHERE id=?4",
             params![due_date.trim(), start_date.trim(), now_stamp(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn task_templates(&self, account: i64) -> Result<Vec<TaskTemplate>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT payload FROM task_templates WHERE account_id=?1 ORDER BY name COLLATE NOCASE, name",
+        )?;
+        let rows = stmt.query_map(params![account], |row| row.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for payload in rows.flatten() {
+            if let Ok(template) = serde_json::from_str::<TaskTemplate>(&payload) {
+                out.push(template);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn save_task_template(&self, account: i64, template: &TaskTemplate) -> Result<()> {
+        let payload = serde_json::to_string(template)?;
+        self.conn.execute(
+            "INSERT INTO task_templates (account_id,name,payload,created_at) VALUES (?1,?2,?3,?4)
+             ON CONFLICT(account_id,name) DO UPDATE SET payload=excluded.payload, created_at=excluded.created_at",
+            params![account, template.name.trim(), payload, now_stamp()],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_task_template(&self, account: i64, name: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM task_templates WHERE account_id=?1 AND name=?2",
+            params![account, name],
         )?;
         Ok(())
     }
@@ -4564,5 +4604,39 @@ mod backup_tests {
             select_prune_names(&all, 2),
             names(&["lattice-20261216-100000.db"])
         );
+    }
+}
+
+#[cfg(test)]
+mod template_tests {
+    use crate::model::TaskTemplate;
+
+    #[test]
+    fn template_payload_round_trips_through_json() {
+        let template = TaskTemplate {
+            name: "Monday review".to_string(),
+            title: "Review the week".to_string(),
+            description: "15 minutes".to_string(),
+            notes: "## Wins\n- one".to_string(),
+            status_key: "todo".to_string(),
+            priority_key: "high".to_string(),
+            tags: vec!["weekly".to_string(), "ritual".to_string()],
+            project_ids: vec![7, 9],
+            category_id: Some(3),
+            repeat: "weekly".to_string(),
+            repeat_interval: 1,
+            repeat_days: 0,
+        };
+        let json = serde_json::to_string(&template).unwrap();
+        let back: TaskTemplate = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, template);
+    }
+
+    #[test]
+    fn older_template_payloads_without_optional_fields_still_parse() {
+        let json = r#"{"name":"Old","title":"Old","description":"","notes":"","status_key":"todo","priority_key":"unset","tags":[],"project_ids":[],"category_id":null,"repeat":"none","repeat_interval":1,"repeat_days":0}"#;
+        let back: TaskTemplate = serde_json::from_str(json).unwrap();
+        assert_eq!(back.name, "Old");
+        assert_eq!(back.repeat_days, 0);
     }
 }

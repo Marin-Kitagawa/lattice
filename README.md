@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.23.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.24.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -635,6 +635,23 @@ snapshot restore and travel with tasks to Trash and back through the serialized 
   the same fields through `TaskNode`.
 - Quick tests cover snooze date rollover across month/year/leap boundaries, future-only snoozing
   and cycle detection on chains, diamonds and self edges.
+
+### Templates and bulk actions
+
+<p align="center"><img src="assets/screenshots/task-bulk.png" alt="Tasks page in select mode with row checkboxes and the bulk action bar" width="100%"></p>
+
+- **Task templates.** The editor has a **TEMPLATES** section: **SAVE AS TEMPLATE** stores the
+  current draft (title, description, notes, status, priority, tags, projects, category and repeat
+  rule) under its title in the `task_templates` table as JSON. Click a template chip to apply it to
+  the open draft, or `x` to remove it. Each template also appears in the command palette as
+  **New from template · name**, which opens a fresh task editor pre-filled from it.
+- **Bulk actions.** On the Tasks page, **SELECT** switches rows into checkbox mode and reveals a
+  bulk bar: **COMPLETE**, **REOPEN**, **SNOOZE 1D** and **HIGH PRIORITY** act on every selected task
+  (settled tasks included) and clear nothing until you choose **CLEAR SELECTION**. Counts update
+  after each action.
+- **Undo.** The last bulk action is snapshotted (status, priority and snooze date per task). An
+  **UNDO** button appears in the bulk bar and restores those fields exactly, including tasks that
+  had been snoozed before.
 
 ---
 

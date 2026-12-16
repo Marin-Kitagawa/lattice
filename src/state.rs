@@ -19,6 +19,25 @@ use crate::update::{self, Update};
 
 actions!(lattice_shortcuts, [OpenCommandPalette, OpenQuickCapture, ShowShortcuts]);
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum BulkAction {
+    Done,
+    Reopen,
+    Snooze,
+    High,
+}
+
+impl BulkAction {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            BulkAction::Done => "completed",
+            BulkAction::Reopen => "reopened",
+            BulkAction::Snooze => "snoozed 1 day",
+            BulkAction::High => "raised to high",
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Page {
     Overview,
@@ -455,6 +474,10 @@ pub(crate) struct Lattice {
     pub(crate) reading_note_focus: FocusHandle,
     pub(crate) reading_note_edit: Option<(i64, String)>,
     pub(crate) reading_note_edit_focus: FocusHandle,
+    pub(crate) templates: Vec<TaskTemplate>,
+    pub(crate) bulk_mode: bool,
+    pub(crate) bulk_selected: HashSet<i64>,
+    pub(crate) bulk_undo: Option<Vec<(i64, Status, TaskPriority, String)>>,
 
     pub(crate) journeys: Vec<Journey>,
     pub(crate) journey_entries: Vec<JourneyEntry>,
@@ -706,6 +729,10 @@ impl Lattice {
             reading_note_focus: cx.focus_handle(),
             reading_note_edit: None,
             reading_note_edit_focus: cx.focus_handle(),
+            templates: Vec::new(),
+            bulk_mode: false,
+            bulk_selected: HashSet::new(),
+            bulk_undo: None,
             journeys: Vec::new(),
             journey_entries: Vec::new(),
             journey: None,
@@ -882,6 +909,10 @@ impl Lattice {
             self.custom_statuses.clear();
             self.notifications.clear();
             self.notifications_open = false;
+            self.templates.clear();
+            self.bulk_mode = false;
+            self.bulk_selected.clear();
+            self.bulk_undo = None;
             crate::model::set_custom_statuses(Vec::new());
             self.board_columns.clear();
             self.time.clear();
@@ -892,6 +923,7 @@ impl Lattice {
         };
 
         self.tasks = self.db.load_tasks(account).unwrap_or_default();
+        self.templates = self.db.task_templates(account).unwrap_or_default();
         self.habits = self.db.load_habits(account).unwrap_or_default();
         self.logs = self.db.load_logs().unwrap_or_default();
         self.moods = self.db.load_moods(account).unwrap_or_default();
@@ -2067,6 +2099,161 @@ impl Lattice {
         if let Some(editor) = self.editor.as_mut() {
             editor.blocked_by.push(candidate);
         }
+        cx.notify();
+    }
+
+    // ------------------------------------------------------- templates & bulk
+
+    /// Capture the open editor draft as a named template (name = title).
+    pub(crate) fn save_editor_as_template(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let name = editor.title.trim().to_string();
+        if name.is_empty() {
+            self.flash("Add a title before saving this draft as a template", cx);
+            return;
+        }
+        let template = TaskTemplate {
+            name: name.clone(),
+            title: editor.title.trim().to_string(),
+            description: editor.description.clone(),
+            notes: editor.notes.clone(),
+            status_key: editor.status.key().to_string(),
+            priority_key: editor.priority.key().to_string(),
+            tags: editor.tags.clone(),
+            project_ids: editor.project_ids.clone(),
+            category_id: editor.category_id,
+            repeat: editor.repeat.clone(),
+            repeat_interval: editor.repeat_interval.max(1),
+            repeat_days: editor.repeat_days,
+        };
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        match self.db.save_task_template(account, &template) {
+            Ok(()) => {
+                self.templates = self.db.task_templates(account).unwrap_or_default();
+                self.flash(format!("Template saved · {name}"), cx);
+            }
+            Err(err) => self.flash(format!("Could not save template: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn apply_template_to_editor(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(template) = self.templates.iter().find(|t| t.name == name).cloned() else {
+            return;
+        };
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        editor.title = template.title;
+        editor.description = template.description;
+        editor.notes = template.notes;
+        editor.status = Status::from_key(&template.status_key);
+        editor.priority = TaskPriority::from_key(&template.priority_key);
+        editor.tags = template.tags;
+        editor.project_ids = template.project_ids;
+        editor.category_id = template.category_id;
+        editor.repeat = template.repeat;
+        editor.repeat_interval = template.repeat_interval.max(1);
+        editor.repeat_days = template.repeat_days;
+        editor.error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn delete_template(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(account) = self.account.as_ref().map(|a| a.id) else {
+            return;
+        };
+        let _ = self.db.delete_task_template(account, name);
+        self.templates = self.db.task_templates(account).unwrap_or_default();
+        self.flash(format!("Template removed · {name}"), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_template_editor(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_new_task(window, cx);
+        self.apply_template_to_editor(name, cx);
+    }
+
+    pub(crate) fn toggle_bulk_mode(&mut self, cx: &mut Context<Self>) {
+        self.bulk_mode = !self.bulk_mode;
+        self.bulk_selected.clear();
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_bulk_selected(&mut self, id: i64, cx: &mut Context<Self>) {
+        if !self.bulk_selected.remove(&id) {
+            self.bulk_selected.insert(id);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn clear_bulk_selection(&mut self, cx: &mut Context<Self>) {
+        self.bulk_selected.clear();
+        cx.notify();
+    }
+
+    pub(crate) fn bulk_apply(&mut self, action: BulkAction, cx: &mut Context<Self>) {
+        if self.bulk_selected.is_empty() {
+            self.flash("Select a few tasks first", cx);
+            return;
+        }
+        let ids: Vec<i64> = self.bulk_selected.iter().copied().collect();
+        let today = Local::now().date_naive();
+        let mut undo: Vec<(i64, Status, TaskPriority, String)> = Vec::new();
+        let mut changed = 0usize;
+        for id in ids {
+            let Some(task) = self.tasks.iter().find(|t| t.id == id).cloned() else {
+                continue;
+            };
+            undo.push((task.id, task.status, task.priority, task.snooze_until.clone()));
+            let result = match action {
+                BulkAction::Done => self.db.set_status(task.id, Status::Done),
+                BulkAction::Reopen => self.db.set_status(task.id, Status::Todo),
+                BulkAction::Snooze => {
+                    let until = crate::views::planning::snooze_until(today, 1);
+                    self.db.set_task_snooze(task.id, &until)
+                }
+                BulkAction::High => self.db.set_priority(task.id, TaskPriority::High),
+            };
+            if result.is_ok() {
+                changed += 1;
+            }
+        }
+        if changed == 0 {
+            self.flash("Could not apply the bulk action", cx);
+            cx.notify();
+            return;
+        }
+        self.bulk_undo = Some(undo);
+        self.reload();
+        self.flash(
+            format!("Bulk {} · {changed} tasks · Undo available", action.label()),
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub(crate) fn bulk_undo_last(&mut self, cx: &mut Context<Self>) {
+        let Some(rows) = self.bulk_undo.take() else {
+            return;
+        };
+        let count = rows.len();
+        for (id, status, priority, snooze_until) in rows {
+            let _ = self.db.set_status(id, status);
+            let _ = self.db.set_priority(id, priority);
+            let _ = self.db.set_task_snooze(id, &snooze_until);
+        }
+        self.reload();
+        self.flash(format!("Undid bulk action · {count} tasks restored"), cx);
         cx.notify();
     }
 
