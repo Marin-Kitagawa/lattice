@@ -675,6 +675,7 @@ impl Lattice {
             .flex_col()
             .min_w(px(0.))
             .mx(px(8. + depth as f32 * 20.))
+            .mt(px(if brass { 6. } else { 8. }))
             .mb(px(6.))
             .p(px(if brass { 8. } else { 10. }))
             .rounded(px(if brass { 1. } else { 14. }))

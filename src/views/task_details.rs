@@ -393,6 +393,7 @@ impl Lattice {
             .flex_shrink_0()
             .pl(px(10. + depth as f32 * 20.))
             .pr(px(8.))
+            .pt(px(if brass { 6. } else { 8. }))
             .pb(px(9.))
             .child(panel)
             .into_any_element()
