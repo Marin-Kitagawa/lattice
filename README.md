@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.19.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.20.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -867,6 +867,13 @@ Everything here lives on the **Sync** page, separate from the account Profile.
   so a snapshot taken by an older build still restores.
 - A fresh safety snapshot is taken automatically before every restore.
 - Deleting a snapshot is restricted to the `backups/` folder.
+- **CHECK LIVE** runs SQLite's `PRAGMA integrity_check` on the live database; **CHECK** on any row
+  opens that snapshot read-only and checks it (only `backups/*.db` files are accepted).
+  **VERIFY LATEST** checks the newest snapshot in one click and reports the result in a toast.
+- **KEEP 8** rotates app-created snapshots (`lattice-YYYYMMDD-HHMMSS.db` and same-second `-N`
+  suffixes) down to the newest eight. Hand-placed files such as `manual-copy.db` are never touched.
+
+<p align="center"><img src="assets/screenshots/backup-health.png" alt="Sync page backup card with CHECK LIVE, VERIFY LATEST, KEEP 8 and per-snapshot CHECK buttons" width="100%"></p>
 
 ### Direct cloud sync
 

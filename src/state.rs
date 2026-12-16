@@ -5322,6 +5322,66 @@ impl Lattice {
         cx.notify();
     }
 
+    pub(crate) fn verify_latest_snapshot(&mut self, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.snapshots.first().cloned() else {
+            self.flash("No snapshots to verify — take a snapshot first", cx);
+            cx.notify();
+            return;
+        };
+        match self.db.verify_snapshot(Path::new(&snapshot.path)) {
+            Ok(result) if result.eq_ignore_ascii_case("ok") => {
+                self.flash(format!("Verified · {} passed SQLite integrity check", snapshot.name), cx)
+            }
+            Ok(result) => self.flash(format!("Backup needs attention · {result}"), cx),
+            Err(err) => self.flash(format!("Could not verify backup: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn verify_snapshot_at(&mut self, path: String, cx: &mut Context<Self>) {
+        let name = Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "snapshot".to_string());
+        match self.db.verify_snapshot(Path::new(&path)) {
+            Ok(result) if result.eq_ignore_ascii_case("ok") => {
+                self.flash(format!("Verified · {name} passed SQLite integrity check"), cx)
+            }
+            Ok(result) => self.flash(format!("{name} needs attention · {result}"), cx),
+            Err(err) => self.flash(format!("Could not verify {name}: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn verify_live_database(&mut self, cx: &mut Context<Self>) {
+        match self.db.verify_live() {
+            Ok(result) if result.eq_ignore_ascii_case("ok") => {
+                self.flash("Database is healthy · integrity check passed", cx)
+            }
+            Ok(result) => self.flash(format!("Database needs attention · {result}"), cx),
+            Err(err) => self.flash(format!("Could not check database: {err}"), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn rotate_snapshots(&mut self, cx: &mut Context<Self>) {
+        match self.db.prune_snapshots(8) {
+            Ok(0) => self.flash("Backups already lean — nothing older than the last 8", cx),
+            Ok(removed) => {
+                self.refresh_snapshots();
+                self.flash(
+                    format!(
+                        "Rotated backups · removed {removed} older snapshot{}",
+                        if removed == 1 { "" } else { "s" }
+                    ),
+                    cx,
+                );
+            }
+            Err(err) => self.flash(format!("Could not rotate backups: {err}"), cx),
+        }
+        cx.notify();
+    }
+
     pub(crate) fn remove_snapshot(&mut self, path: String, cx: &mut Context<Self>) {
         match self.db.delete_snapshot(Path::new(&path)) {
             Ok(_) => {

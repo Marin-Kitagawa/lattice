@@ -203,6 +203,12 @@ impl Lattice {
                                 c(pal.text_3),
                             )),
                     )
+                    .child(self.profile_action("CHECK", false, {
+                        let path = path.clone();
+                        move |this: &mut Self, cx: &mut Context<Self>| {
+                            this.verify_snapshot_at(path.clone(), cx)
+                        }
+                    }, cx))
                     .child(self.profile_action("RESTORE", false, {
                         let path = path.clone();
                         move |this: &mut Self, cx: &mut Context<Self>| {
@@ -257,9 +263,31 @@ impl Lattice {
                                 c(pal.text_3),
                             )),
                     )
-                    .child(self.profile_action("SNAPSHOT NOW", true, {
-                        move |this: &mut Self, cx: &mut Context<Self>| this.backup_now(cx)
-                    }, cx)),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .child(self.profile_action("CHECK LIVE", false, {
+                                move |this: &mut Self, cx: &mut Context<Self>| {
+                                    this.verify_live_database(cx)
+                                }
+                            }, cx))
+                            .child(self.profile_action("VERIFY LATEST", false, {
+                                move |this: &mut Self, cx: &mut Context<Self>| {
+                                    this.verify_latest_snapshot(cx)
+                                }
+                            }, cx))
+                            .child(self.profile_action("KEEP 8", false, {
+                                move |this: &mut Self, cx: &mut Context<Self>| {
+                                    this.rotate_snapshots(cx)
+                                }
+                            }, cx))
+                            .child(self.profile_action("SNAPSHOT NOW", true, {
+                                move |this: &mut Self, cx: &mut Context<Self>| this.backup_now(cx)
+                            }, cx)),
+                    ),
             )
             .child(div().pt(px(10.)).child(backup_list));
         col = col.child(backups);

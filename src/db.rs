@@ -3643,6 +3643,52 @@ impl Database {
         Ok(())
     }
 
+    /// Run SQLite's integrity check on the live database.
+    pub fn verify_live(&self) -> Result<String> {
+        let result: String = self
+            .conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        Ok(result)
+    }
+
+    /// Open one snapshot read-only and run SQLite's integrity check on it.
+    /// Only files inside the backups folder with a `.db` extension are opened.
+    pub fn verify_snapshot(&self, path: &Path) -> Result<String> {
+        let dir = self.backup_dir();
+        if !path.starts_with(&dir) {
+            anyhow::bail!("That file is outside the backup folder");
+        }
+        if path.extension().and_then(|ext| ext.to_str()) != Some("db") {
+            anyhow::bail!("Not a snapshot file");
+        }
+        if !path.exists() {
+            anyhow::bail!("Snapshot not found");
+        }
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let result: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        Ok(result)
+    }
+
+    /// Keep only the newest `keep` app-created snapshots (`lattice-*.db`) and
+    /// delete the rest from `backups/`. Returns how many files were removed.
+    pub fn prune_snapshots(&self, keep: usize) -> Result<usize> {
+        let names: Vec<String> = self
+            .list_snapshots()
+            .into_iter()
+            .map(|snapshot| snapshot.name)
+            .collect();
+        let stale = select_prune_names(&names, keep);
+        let dir = self.backup_dir();
+        let mut removed = 0usize;
+        for name in stale {
+            let path = dir.join(&name);
+            if path.starts_with(&dir) && std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
     pub fn verify_account(&self, email: &str, password: &str) -> Result<Option<Account>> {
         let row: Option<(i64, String, String, String, String)> = self
             .conn
@@ -4302,3 +4348,118 @@ fn random_salt() -> String {
 
 #[allow(dead_code)]
 fn _unused(_: NaiveDate) {}
+
+/// Timestamp and numeric collision suffix for an app-created snapshot name, so
+/// `...-100000.db` sorts before `...-100000-1.db` (where a plain string sort
+/// would put `-` before `.` and reverse them).
+fn prune_sort_key(name: &str) -> (String, u32) {
+    let stem = name
+        .strip_prefix("lattice-")
+        .and_then(|rest| rest.strip_suffix(".db"))
+        .unwrap_or(name);
+    let timestamp = stem.get(..15).unwrap_or(stem).to_string();
+    let suffix = stem
+        .get(16..)
+        .and_then(|rest| rest.parse::<u32>().ok())
+        .unwrap_or(0);
+    (timestamp, suffix)
+}
+
+/// Choose the oldest app-created snapshots beyond `keep`. Files not named
+/// `lattice-*.db` are ignored, so hand-placed database copies are never touched.
+pub(crate) fn select_prune_names(names: &[String], keep: usize) -> Vec<String> {
+    let keep = keep.max(1);
+    let mut ours: Vec<&String> = names
+        .iter()
+        .filter(|name| name.starts_with("lattice-") && name.ends_with(".db"))
+        .collect();
+    ours.sort_by_key(|name| prune_sort_key(name));
+    if ours.len() <= keep {
+        return Vec::new();
+    }
+    ours[..ours.len() - keep]
+        .iter()
+        .map(|name| (*name).clone())
+        .collect()
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::select_prune_names;
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| (*name).to_string()).collect()
+    }
+
+    #[test]
+    fn fewer_than_keep_removes_nothing() {
+        let all = names(&[
+            "lattice-20261216-100000.db",
+            "lattice-20261216-110000.db",
+        ]);
+        assert!(select_prune_names(&all, 8).is_empty());
+        assert!(select_prune_names(&all, 2).is_empty());
+    }
+
+    #[test]
+    fn removes_the_oldest_beyond_keep() {
+        let all = names(&[
+            "lattice-20261216-100000.db",
+            "lattice-20261216-120000.db",
+            "lattice-20261216-110000.db",
+            "lattice-20261216-130000.db",
+        ]);
+        assert_eq!(
+            select_prune_names(&all, 2),
+            names(&["lattice-20261216-100000.db", "lattice-20261216-110000.db"])
+        );
+        assert_eq!(
+            select_prune_names(&all, 1),
+            names(&[
+                "lattice-20261216-100000.db",
+                "lattice-20261216-110000.db",
+                "lattice-20261216-120000.db"
+            ])
+        );
+    }
+
+    #[test]
+    fn ignores_foreign_files_in_the_backups_folder() {
+        let all = names(&[
+            "manual-copy.db",
+            "lattice-20261216-090000.db",
+            "lattice-20261216-100000.db",
+            "lattice-20261216-110000.db",
+            "notes.txt",
+        ]);
+        assert_eq!(
+            select_prune_names(&all, 1),
+            names(&["lattice-20261216-090000.db", "lattice-20261216-100000.db"])
+        );
+    }
+
+    #[test]
+    fn keep_zero_still_protects_the_newest_snapshot() {
+        let all = names(&[
+            "lattice-20261216-090000.db",
+            "lattice-20261216-100000.db",
+        ]);
+        assert_eq!(
+            select_prune_names(&all, 0),
+            names(&["lattice-20261216-090000.db"])
+        );
+    }
+
+    #[test]
+    fn suffix_names_sort_after_their_base_at_the_same_second() {
+        let all = names(&[
+            "lattice-20261216-100000.db",
+            "lattice-20261216-100000-1.db",
+            "lattice-20261216-100000-2.db",
+        ]);
+        assert_eq!(
+            select_prune_names(&all, 2),
+            names(&["lattice-20261216-100000.db"])
+        );
+    }
+}
