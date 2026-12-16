@@ -10,6 +10,7 @@ pub(crate) mod editor;
 pub(crate) mod habit_date_picker;
 pub(crate) mod habit_edit;
 pub(crate) mod habits;
+pub(crate) mod heatmap;
 pub(crate) mod insights;
 pub(crate) mod journeys;
 pub(crate) mod markdown;

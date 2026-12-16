@@ -1,5 +1,6 @@
 //! Insights: every chart, one honest page.
 
+use chrono::Local;
 use gpui_kit::prelude::*;
 use crate::app::group_color;
 use crate::charts;
@@ -519,6 +520,150 @@ impl Lattice {
                     .child(week_card),
             );
 
+        // habit heatmap (sixteen weeks, Monday-first columns)
+        let heat = {
+            let roots = self.root_habits();
+            crate::views::heatmap::build_heatmap(Local::now().date_naive(), 30, |day| {
+                if roots.is_empty() {
+                    return 0.0;
+                }
+                roots
+                    .iter()
+                    .map(|habit| self.habit_day_ratio(habit.id, day))
+                    .sum::<f32>()
+                    / roots.len() as f32
+            })
+        };
+        let heat_bg = |level: u8, active: bool| -> Hsla {
+            if !active {
+                a(pal.line, if brass { 0.16 } else { 0.22 })
+            } else {
+                match level {
+                    0 => {
+                        if brass {
+                            a(pal.line, 0.32)
+                        } else {
+                            c(pal.surface_2)
+                        }
+                    }
+                    1 => a(pal.accent, 0.22),
+                    2 => a(pal.accent, 0.42),
+                    3 => a(pal.accent, 0.66),
+                    _ => c(pal.accent),
+                }
+            }
+        };
+        let mut month_row = div().flex().gap(px(3.)).pl(px(15.));
+        for label in &heat.month_labels {
+            month_row = month_row.child(
+                div()
+                    .w(px(14.))
+                    .whitespace_nowrap()
+                    .child(self.mono(label.unwrap_or("").to_string(), 6.2, c(pal.text_3))),
+            );
+        }
+        let weekday_labels = ["M", "", "W", "", "F", "", "S"];
+        let mut day_labels = div().flex().flex_col().gap(px(3.)).w(px(12.));
+        for label in weekday_labels {
+            day_labels = day_labels.child(
+                div()
+                    .h(px(14.))
+                    .flex()
+                    .items_center()
+                    .child(self.mono(label.to_string(), 6.0, c(pal.text_3))),
+            );
+        }
+        let mut heat_cols = div().flex().gap(px(3.));
+        for column in &heat.columns {
+            let mut column_el = div().flex().flex_col().gap(px(3.));
+            for cell in column {
+                let mut square = div()
+                    .w(px(14.))
+                    .h(px(14.))
+                    .rounded(px(if brass { 0. } else { 3. }))
+                    .bg(heat_bg(cell.level, cell.active));
+                if cell.is_today {
+                    square = square
+                        .border_1()
+                        .border_color(if cell.active && cell.level >= 1 {
+                            c(pal.text)
+                        } else {
+                            a(pal.text, 0.55)
+                        });
+                }
+                column_el = column_el.child(square);
+            }
+            heat_cols = heat_cols.child(column_el);
+        }
+        let mut legend = div().flex().items_center().gap(px(4.));
+        legend = legend.child(self.mono("LESS", 6.2, c(pal.text_3)));
+        for level in 0..=4u8 {
+            legend = legend.child(
+                div()
+                    .w(px(9.))
+                    .h(px(9.))
+                    .rounded(px(if brass { 0. } else { 2. }))
+                    .bg(heat_bg(level, true)),
+            );
+        }
+        legend = legend.child(self.mono("MORE", 6.2, c(pal.text_3)));
+
+        let heat_card = self
+            .card()
+            .p(px(if brass { 16. } else { 18. }))
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .justify_between()
+                    .mb(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(
+                                self.t(
+                                    if brass {
+                                        "Thirty weeks of keeping"
+                                    } else {
+                                        "The habit heatmap"
+                                    },
+                                    14.0,
+                                    c(pal.text),
+                                )
+                                .font_family(if brass { self.serif() } else { self.sans() })
+                                .font_weight(if brass {
+                                    FontWeight::NORMAL
+                                } else {
+                                    FontWeight::SEMIBOLD
+                                }),
+                            )
+                            .child(self.mono(
+                                format!(
+                                    "{} PERFECT {} · {:.0}% AVG ON {} LOGGED {}",
+                                    heat.perfect_days,
+                                    if heat.perfect_days == 1 { "DAY" } else { "DAYS" },
+                                    heat.average_logged * 100.0,
+                                    heat.logged_days,
+                                    if heat.logged_days == 1 { "DAY" } else { "DAYS" },
+                                ),
+                                if brass { 6.6 } else { 7.4 },
+                                c(pal.text_3),
+                            )),
+                    )
+                    .child(legend),
+            )
+            .child(month_row)
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(3.))
+                    .child(day_labels)
+                    .child(heat_cols),
+            );
+
         let _ = cx;
         div()
             .flex()
@@ -529,6 +674,7 @@ impl Lattice {
             .child(top)
             .child(middle)
             .child(mood_card)
+            .child(heat_card)
             .into_any_element()
     }
 }

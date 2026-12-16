@@ -11,7 +11,7 @@
   <img alt="GPUI" src="https://img.shields.io/badge/GPUI-native%20window-C4643F?style=flat-square">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-one%20portable%20file-7A8450?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-5F8398?style=flat-square">
-  <img alt="Release" src="https://img.shields.io/badge/release-v0.17.0-A85233?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/release-v0.18.0-A85233?style=flat-square">
 </p>
 
 <p align="center">
@@ -791,7 +791,23 @@ No dashboards that lie. Every chart is computed from the same rows the other pag
 - a count for every built-in and custom status;
 - status-family composition (Flow / Signal / Life / Motion);
 - this week's habit bars;
-- day-by-day kept cells.
+- day-by-day kept cells;
+- a thirty-week habit heatmap.
+
+### Habit heatmap
+
+<p align="center"><img src="assets/screenshots/habit-heatmap.png" alt="Habit heatmap card with thirty weeks of daily completion cells" width="100%"></p>
+
+The bottom of Insights carries a thirty-week, Monday-first calendar heatmap. Each cell averages the
+completion ratio of every top-level habit for that day — quantity progress toward the goal, or a
+ticked boolean / checklist — using the same `habit_day_ratio` the Habits page uses.
+
+- Five intensities run from "nothing kept" to a perfect day; today is outlined and future days are
+  muted placeholders.
+- Month labels mark the first column of each new month, with `M / W / F / S` weekday markers on the
+  left and a LESS → MORE legend on the right.
+- The header counts perfect days and the average across days with any progress, so untracked days
+  never drag the number down; no habits or logs simply renders an empty grid.
 
 ---
 
